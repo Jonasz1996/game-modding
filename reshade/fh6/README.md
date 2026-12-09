@@ -132,3 +132,14 @@ Basis: Jonas' beste eigen `reshade.ini`, opgeschoond tegen crashes bij het opsta
 - Erbij: MXAO (schaduw), AdaptiveFog (nevel), qUINT Bloom met oog-adaptatie (zon en tunnelverblinding).
 - Nat wegdek: Lightroom-highlights -0.16 → -0.08, zodat natte reflecties en spray minder worden afgevlakt.
 - Kleurstapel blijft voorlopig: Lightroom, pColors, Vibrance, DPX en Curves doen deels hetzelfde. Wordt het te fel of te contrastrijk, zet dan eerst DPX en daarna Curves uit.
+
+### Installeren en extra tips
+
+1. Kopieer `FH6_Jonas_Clean.ini` naar de map van `forzahorizon6.exe`.
+2. Zet in je eigen `ReShade.ini` onder `[GENERAL]` `SkipLoadingDisabledEffects=1` (in het menu: Settings → **Load only enabled effects**). Gebruik de meegeleverde `ReShade.ini` alleen als voorbeeld: hij overschrijft anders je eigen toetsen en paden. Zet na het afstellen ook **Performance Mode** aan.
+3. Dubbele namen in de oude ini (zoals `MXAO@MXAO.fx` naast `MXAO@qUINT_mxao.fx`) wijzen erop dat er meerdere shaderpakketten door elkaar in `reshade-shaders` staan. Haal pakketten die je niet gebruikt weg; nodig zijn: Standard, SweetFX, qUINT, prod80, OtisFX en de pakketten met pColors, Clarity2 en CMAA_2.
+4. Controleer de diepte met DisplayDepth (zie hierboven), anders doen MXAO en AdaptiveFog niets of iets raars.
+
+Overlap om in de gaten te houden: verzadiging komt nu uit pColors (0.14), Vibrance (0.14), Lightroom (vibrance 0.09) en DPX; contrast uit Curves (0.20), Lightroom en DPX. DPX staat op sterkte 0.05 en doet dus weinig: de eerste kandidaat om uit te zetten. Clarity2 verscherpt ook een beetje; zie je halo's, zet dan CAS iets lager (0.6).
+
+Verder te proberen: zachte zon/koplampgloed via Bloom `BLOOM_INTENSITY` (nu 0.9), en tunnelverblinding sterker met `BLOOM_ADAPT_STRENGTH` 0.5–0.6. qUINT SSR (natte reflecties) is bij 4K/30 te zwaar en geeft artefacten.
