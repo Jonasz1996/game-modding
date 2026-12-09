@@ -117,3 +117,18 @@ op *Low* en daarna uit; de rest van de look blijft dan gewoon staan.
 - Vibrance, CAS: [SweetFX](https://github.com/CeeJayDK/SweetFX) (CeeJay.dk, CAS naar AMD FidelityFX)
 - AdaptiveFog: [OtisFX](https://github.com/FransBouma/OtisFX) (Otis_Inf)
 - DisplayDepth: [reshade-shaders](https://github.com/crosire/reshade-shaders) (crosire)
+
+---
+
+## Jonas' opgeschoonde preset (`FH6_Jonas_Clean.ini`)
+
+Basis: Jonas' beste eigen `reshade.ini`, opgeschoond tegen crashes bij het opstarten.
+
+- `Techniques` en `TechniqueSorting` bevatten alleen de 14 actieve effecten, zonder dubbele. Er worden dus geen honderden shaders meer meegeladen.
+- `ReShade.ini` hierbij zet `SkipLoadingDisabledEffects=1`, zodat ReShade alleen de shaders uit de preset compileert. F10 = herladen, F9 = effecten aan/uit, Home = menu.
+- Eén scherper: CAS 0.70. AdaptiveSharpen eruit (dubbel verscherpen gaf halo's en ruis).
+- CMAA_2 staat vóór CAS: eerst randen gladmaken, dan pas verscherpen.
+- LevelsPlus eruit (deed bijna niets) en PD80 Filmic Adaptation eruit (botst met de tunneladaptatie van Bloom).
+- Erbij: MXAO (schaduw), AdaptiveFog (nevel), qUINT Bloom met oog-adaptatie (zon en tunnelverblinding).
+- Nat wegdek: Lightroom-highlights -0.16 → -0.08, zodat natte reflecties en spray minder worden afgevlakt.
+- Kleurstapel blijft voorlopig: Lightroom, pColors, Vibrance, DPX en Curves doen deels hetzelfde. Wordt het te fel of te contrastrijk, zet dan eerst DPX en daarna Curves uit.
