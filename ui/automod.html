@@ -18,11 +18,17 @@ a{color:var(--ac)}small{color:#8d869c}#msg{color:var(--ac);margin:.4rem 0}
 .wfwrap{position:relative;height:160px;background:#0d0b12;border-radius:4px;cursor:crosshair;user-select:none;margin:.4rem 0}
 canvas.wf{width:100%;height:100%}
 canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
-.marker{position:absolute;top:0;bottom:0;width:3px;cursor:ew-resize}
+.marker{position:absolute;top:0;bottom:0;width:3px;cursor:ew-resize;z-index:3}
 .marker.idle{background:#5db0ff}.marker.acc{background:#ff7a3c}.marker.dec{background:#6cc24a}
 .marker .lbl{position:absolute;top:-20px;left:50%;transform:translateX(-50%);font-size:11px;color:inherit;white-space:nowrap;
   background:rgba(0,0,0,.6);padding:1px 4px;border-radius:2px}
-.playhead{position:absolute;top:0;bottom:0;width:1px;background:#fff;pointer-events:none}
+.selview{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.08);border-left:1px dashed #fff;
+  border-right:1px dashed #fff;cursor:grab;z-index:2}
+.selview:active{cursor:grabbing}
+.selview .hdl{position:absolute;top:50%;transform:translateY(-50%);width:7px;height:30px;background:#fff;
+  opacity:.85;border-radius:3px;cursor:ew-resize}
+.selview .hdl.l{left:-4px}.selview .hdl.r{right:-4px}
+.playhead{position:absolute;top:0;bottom:0;width:1px;background:#fff;pointer-events:none;z-index:4}
 .timebar{display:flex;justify-content:space-between;font-size:.75rem;color:#8d869c;margin-top:.2rem}
 .region-info{font-size:.8rem;color:#b9b3c6;margin:.2rem 0}
 .region-info .ok{color:var(--ok)}
@@ -37,7 +43,15 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
 <div id="msg"></div>
 
 <div class="panel">
- <h2>1 · Zoek op Freesound (CC0 / CC-BY)</h2>
+ <h2>1 · Kies voertuig en bestaande mod als basis</h2>
+ <div class="row">
+  <div><label>Motorzip (EngineSynth-mod als basis)</label><input type="file" id="modZip" accept=".zip"></div>
+  <div><label>Auto-xml (optioneel)</label><input type="file" id="carXml" accept=".xml"></div>
+  <div><label>Template-xml (optioneel)</label><input type="file" id="tplXml" accept=".xml"></div>
+  <button class="pri" onclick="loadMod()">Upload &amp; analyseer</button>
+ </div>
+ <div id="modInfo"><small>Upload een EngineSynth-zip van een bestaande mod — de motornaam wordt automatisch uit de zip gelezen en de bank + sweeps worden hier geanalyseerd en klaargezet bij <b>4 · Parameters per stuk</b>.</small></div>
+ <details style="margin-top:.6rem"><summary><small>Freesound-kandidaten (CC0 / CC-BY)</small></summary>
  <div class="row">
   <div style="flex:1"><label>Zoekopdracht</label>
    <input id="q" style="width:100%" placeholder="bv. BMW M3 V8 exhaust rev onboard full sweep"></div>
@@ -46,6 +60,7 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
   <button class="pri" onclick="search()">Zoek</button>
  </div>
  <div id="res"></div>
+ </details>
 </div>
 
 <div class="panel">
@@ -61,6 +76,7 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
    <label>cilinders</label><input id="cyl" type="number" value="6" style="width:60px">
    <button onclick="loadRpmCurve()">RPM-curve berekenen</button>
    <button class="pri" onclick="autoDetect()">Auto-detecteer idle/acc/dec</button>
+   <button id="b_analyze" onclick="analyzeSource()" title="RPM-curve + regio's + analyse per segment in één keer">⚡ Analyseer alles</button>
    <button onclick="playFull()">▶ volledig</button>
    <button onclick="stopAudio()">■ Stop</button>
   </div>
@@ -84,6 +100,7 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
    <label style="margin-left:.6rem"><input type="checkbox" id="loopChk" checked> loop</label>
    <span id="segTimes"></span>
   </div>
+  <div class="region-info"><small>Sleep de oranje/groene/blauwe balkjes (of hun randgrepen) om het fragment te verschuiven of groter/kleiner te maken. Klik in de waveform om daar af te spelen.</small></div>
   <audio id="au" style="display:none"></audio>
   <div class="row" style="margin-top:.6rem">
    <button class="pri" onclick="doSplit()">Knip in 3 WAVs</button>
@@ -144,6 +161,7 @@ const say=t=>$('msg').textContent=t;
 let SRC=null, DUR=0, WAVE=[], RPM_TIMES=[], RPM_VALS=[], REGIONS={};
 let MARKS={idle_s:0.02,idle_e:0.15,acc_s:0.20,acc_e:0.48,dec_s:0.52,dec_e:0.80};
 let CUR_SEG='acc', SPLIT=null, au=$('au');
+let BASE=null; // {zipPath,name,cyl,bankId} — mod uit stap 1
 
 // ---------- freesound ----------
 async function search(){
@@ -176,7 +194,9 @@ async function uplSrc(){
   await loadSource(u.path, u.name);
 }
 async function loadSource(path, label){
-  SRC=path;
+  SRC=path; SPLIT=null; RPM_TIMES=[]; RPM_VALS=[]; REGIONS={};
+  $('splitMsg').textContent=''; $('regionInfo').textContent='Klik "Auto-detecteer" (of ⚡ Analyseer alles) om idle/acc/dec te vinden op basis van RPM-gedrag';
+  for(const r of['Acc','Dec','Idle']){$(r+'Info').textContent='—';if($(r+'Ana'))$(r+'Ana').textContent=''}
   const info=await (await fetch('/api/audio/info?path='+encodeURIComponent(path))).json();
   DUR=info.dur; WAVE=info.waveform;
   $('srcInfo').innerHTML=`<span class="ok">✓</span> ${label} — ${DUR.toFixed(1)}s`;
@@ -184,7 +204,55 @@ async function loadSource(path, label){
   $('splitter').style.display='';
   drawWave();
   drawRpm();
-  say(`${label} geladen (${DUR.toFixed(1)}s). Klik "RPM-curve berekenen".`);
+  say(`${label} geladen (${DUR.toFixed(1)}s). Klik "⚡ Analyseer alles" voor curve + regio's + parameters.`);
+}
+
+// ---------- stap 1: bestaande mod als basis ----------
+async function uplOne(el){
+  if(!el||!el.files[0])return null;
+  const fd=new FormData();fd.append('file',el.files[0]);
+  return (await (await fetch('/api/uploads',{method:'POST',body:fd})).json()).path;
+}
+async function loadMod(){
+  if(!$('modZip').files[0]){say('kies eerst een motorzip in stap 1');return}
+  say('zip uploaden…');
+  const zipPath=await uplOne($('modZip'));
+  const carXml=await uplOne($('carXml'));
+  const tplXml=await uplOne($('tplXml'));
+  say('zip analyseren…');
+  let r=await fetch('/api/modbase/load',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({zip:zipPath,car_xml:carXml,template_xml:tplXml})});
+  let j=await r.json();
+  if(!r.ok){say('✗ '+(j.detail||'fout'));return}
+  BASE={zipPath,carXml,tplXml,name:j.name,bankId:j.bank_id,cyl:j.cyl};
+  $('cyl').value=j.cyl;
+  $('name').value=j.name;
+  let h=`<b>${j.name}</b> — ${j.wavs} wav, cyl ${j.cyl}, ${j.loops??0} loops`+
+        ` <a href="/review.html?bank=${j.bank_id}">→ open in Bank review</a>`;
+  if(j.sweeps&&j.sweeps.length){
+    h+=`<div class="row" style="margin-top:.5rem"><label>kloneren als basis:</label>`;
+    j.sweeps.forEach((s,i)=>{h+=`<button onclick="cloneBase(${i})">▶ ${s.channel} ${s.kind} (${s.rpm_start}→${s.rpm_end})</button>`});
+    h+='</div><small>klonen = sweeps uit de mod als basisbron in stap 2/3 (idle blijft je eigen opname)</small>';
+  } else h+='<br><small>geen sweeps (granular .txt) in deze zip gevonden</small>';
+  if(carXml)h+=`<br><small class="ok">✓ auto-xml meegenomen naar build</small>`;
+  if(tplXml)h+=`<br><small class="ok">✓ template-xml meegenomen naar build</small>`;
+  $('modInfo').innerHTML=h;
+  window.BASE_SWEEPS=j.sweeps||[];
+  say(`Basis-mod ${j.name} geanalyseerd en klaargezet bij 4.`);
+}
+async function cloneBase(i){
+  const s=window.BASE_SWEEPS[i];
+  say('sweep klonen…');
+  const r=await fetch('/api/modbase/clone',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({zip:BASE.zipPath,channel:s.channel,kind:s.kind})});
+  const j=await r.json();
+  if(!r.ok){say('✗ '+(j.detail||'fout'));return}
+  await loadSource(j.path,j.name);
+  if(!RPM_TIMES.length)await loadRpmCurve();
+  await autoDetect();
+  await doSplit();
+  for(const role of['Acc','Dec','Idle']){if(SPLIT&&SPLIT[role]&&role!=='Idle')await analyze(role)}
+  say(`Basis-sweep ${s.channel}/${s.kind} geladen, regio's en RPM-analyse klaar. Vervang in stap 2 eventueel door je eigen opname.`);
 }
 
 // ---------- waveform + RPM ----------
@@ -235,6 +303,7 @@ function setMarker(id,pct){
   MARKS[id]=pct;
   const el=$('m_'+id);
   if(el)el.style.left=(pct*100).toFixed(2)+'%';
+  drawViews();
   updateTime();
 }
 function pctFromX(clientX){
@@ -242,16 +311,69 @@ function pctFromX(clientX){
   return (clientX-r.left)/r.width;
 }
 
-// marker drag
-let dragging=null;
+// marker + sleepbare fragment-balk
+let dragging=null;   // {mode:'move'|'resize', side, a, b, d} (breedtes in fractie van DUR)
+const COL={idle:'#5db0ff',acc:'#ff7a3c',dec:'#6cc24a'};
+function ensureViews(){
+  for(const s of['idle','acc','dec']){
+    if($('v_'+s))continue;
+    const v=document.createElement('div');
+    v.className='selview';v.id='v_'+s;v.dataset.seg=s;
+    v.style.borderLeftColor=v.style.borderRightColor=COL[s];
+    v.innerHTML=`<div class="hdl l" data-side="s"></div><div class="hdl r" data-side="e"></div>`;
+    wrap.appendChild(v);
+  }
+}
+function drawViews(){
+  for(const s of['idle','acc','dec']){
+    const v=$('v_'+s);if(!v)continue;
+    const a=Math.min(MARKS[s+'_s'],MARKS[s+'_e']),b=Math.max(MARKS[s+'_s'],MARKS[s+'_e']);
+    v.style.left=(a*100).toFixed(2)+'%';v.style.width=((b-a)*100).toFixed(2)+'%';
+    v.style.background=(CUR_SEG===s)?'rgba(255,255,255,.16)':'rgba(255,255,255,.06)';
+  }
+}
+function setMarks(s,a,b){
+  MARKS[s+'_s']=Math.max(0,Math.min(1,a));
+  MARKS[s+'_e']=Math.max(0,Math.min(1,b));
+  for(const k of['_s','_e']){const el=$('m_'+s+k);if(el)el.style.left=(MARKS[s+k]*100).toFixed(2)+'%'}
+  drawViews();updateTime();
+}
+ensureViews();drawViews();
 document.querySelectorAll('.marker').forEach(el=>{
   const id=el.id.replace('m_','');
-  el.addEventListener('mousedown',e=>{dragging=id;e.preventDefault()});
-  el.addEventListener('touchstart',e=>{dragging=id;e.preventDefault()},{passive:false});
+  const start=e=>{dragging={mode:'resize',side:id,d:pctFromX(evX(e))-MARKS[id]};e.preventDefault();e.stopPropagation()};
+  el.addEventListener('mousedown',start);
+  el.addEventListener('touchstart',start,{passive:false});
 });
-function onMove(cx){if(dragging)setMarker(dragging,pctFromX(cx))}
+wrap.addEventListener('mousedown',segStart);
+wrap.addEventListener('touchstart',segStart,{passive:false});
+function evX(e){return e.touches&&e.touches.length?e.touches[0].clientX:e.clientX}
+function segStart(e){
+  const t=e.target.closest('.selview');if(!t)return;
+  const s=t.dataset.seg,e2=evX(e),r=wrap.getBoundingClientRect(),p=(e2-r.left)/r.width;
+  const a=MARKS[s+'_s'],b=MARKS[s+'_e'];
+  if(e.target.classList.contains('hdl'))dragging={mode:'resize',side:s+e.target.dataset.side,d:0};
+  else dragging={mode:'move',seg:s,d:p-a};
+  CUR_SEG=s;
+  document.querySelectorAll('.segbar button').forEach(x=>x.classList.remove('sel'));
+  if($('b_'+s))$('b_'+s).classList.add('sel');
+  drawViews();updateTime();
+  if(!e.target.classList.contains('hdl'))e.preventDefault();
+}
+function onMove(cx){
+  if(!dragging)return;
+  const p=pctFromX(cx);
+  if(dragging.mode==='move'){
+    const s=dragging.seg,w=MARKS[s+'_e']-MARKS[s+'_s'];
+    let a=Math.max(0,Math.min(1-w,p-dragging.d));
+    setMarks(s,a,a+w);
+  }else{
+    const id=dragging.side,pp=p-(dragging.d||0);
+    setMarker(id,pp);
+  }
+}
 document.addEventListener('mousemove',e=>onMove(e.clientX));
-document.addEventListener('touchmove',e=>onMove(e.touches[0].clientX),{passive:false});
+document.addEventListener('touchmove',e=>{if(dragging){e.preventDefault();onMove(evX(e))}},{passive:false});
 document.addEventListener('mouseup',()=>dragging=null);
 document.addEventListener('touchend',()=>dragging=null);
 
@@ -309,7 +431,21 @@ async function autoDetect(){
   if(!r.idle&&!r.acc&&!r.dec)msg='Geen regio\'s gedetecteerd — pas markers handmatig aan';
   $('regionInfo').textContent=msg;
   drawRpm();
+  drawViews();
   updateTime();
+}
+
+// ---------- one-click analyse ----------
+async function analyzeSource(){
+  if(!SRC){say('eerst bron laden');return}
+  const b=$('b_analyze');b.disabled=true;b.textContent='⚡ analyseren…';
+  try{
+    if(!RPM_TIMES.length)await loadRpmCurve();
+    await autoDetect();
+    await doSplit();
+    for(const role of['Acc','Dec']){if(SPLIT&&SPLIT[role])await analyze(role)}
+    say('✓ analyse compleet — controleer/verstel de fragmenten en parameters bij 4');
+  }finally{b.disabled=false;b.textContent='⚡ Analyseer alles'}
 }
 
 // ---------- audio player ----------
@@ -324,6 +460,7 @@ function playSeg(s){
   CUR_SEG=s;
   document.querySelectorAll('.segbar button').forEach(b=>b.classList.remove('sel'));
   $('b_'+s).classList.add('sel');
+  drawViews();
   const a=MARKS[s+'_s']*DUR, b=MARKS[s+'_e']*DUR;
   au.pause();
   au.src=`/api/audio/stream?path=${encodeURIComponent(SRC)}&start=${a}&end=${b}`;
@@ -333,6 +470,7 @@ function playSeg(s){
 }
 function playFull(){
   CUR_SEG='full';
+  drawViews();
   au.pause();au.src=`/api/audio/stream?path=${encodeURIComponent(SRC)}`;
   au.loop=false;au.play();
 }
@@ -340,7 +478,9 @@ function stopAudio(){au.pause();au.currentTime=0}
 au.addEventListener('timeupdate',()=>{
   if(!DUR)return;
   $('tcur').textContent=au.currentTime.toFixed(2)+'s';
-  $('ph').style.left=(au.currentTime/DUR*100).toFixed(2)+'%';
+  let off=0;
+  if(CUR_SEG!=='full'){off=(MARKS[CUR_SEG+'_s']||0)*DUR}
+  $('ph').style.left=((au.currentTime+off)/DUR*100).toFixed(2)+'%';
 });
 
 // ---------- split ----------
