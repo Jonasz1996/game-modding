@@ -14,7 +14,7 @@ from contextlib import closing
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 DATA = Path(os.environ.get("MODLAB_DATA", "/data"))
@@ -147,6 +147,11 @@ with C.db() as c:
     c.execute("""CREATE TABLE IF NOT EXISTS jobs(
         id TEXT PRIMARY KEY, plugin TEXT, op TEXT, status TEXT, argv TEXT,
         exit_code INTEGER, created REAL)""")
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return Response(status_code=204)
 
 
 @app.get("/api/health")
