@@ -130,6 +130,33 @@ def register(app, C):
         finally:
             await file.close()
 
+    @app.post("/api/workbench/banks/from-library")
+    def wb_import_library(body: dict):
+        kind = str(body.get("kind") or "")
+        group = str(body.get("group") or "").strip()
+        filename = Path(str(body.get("name") or "")).name
+        if kind not in ("original", "modded"):
+            raise HTTPException(400, "Kies origineel of gemod.")
+        if not group or Path(group).name != group or group in (".", ".."):
+            raise HTTPException(400, "Ongeldige bibliotheekgroep.")
+        if not filename.lower().endswith(".zip"):
+            raise HTTPException(400, "Selecteer een EngineSynth ZIP uit de bibliotheek.")
+        library_root = (C.DATA / "audio-library" / kind).resolve()
+        folder = (library_root / group).resolve()
+        source = (folder / filename).resolve()
+        if folder.parent != library_root or source.parent != folder or not source.is_file():
+            raise HTTPException(404, "ZIP niet gevonden in de audiobibliotheek.")
+        bid = uuid.uuid4().hex[:12]
+        (BANKS / bid).mkdir(parents=True)
+        display = f"{group} · {filename}"
+        try:
+            result = parse_bank(source, bid, display)
+            return {"id": bid, "name": display, "samples": len(result["rows"]),
+                    "manifests": result["manifests"], "errors": result["errors"]}
+        except Exception:
+            shutil.rmtree(BANKS / bid, ignore_errors=True)
+            raise
+
     @app.get("/api/workbench/banks")
     def wb_banks():
         out = []
