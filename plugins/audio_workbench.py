@@ -136,10 +136,13 @@ def register(app, C):
         for f in BANKS.glob("*/meta.json"):
             try:
                 m = json.loads(f.read_text())
-                loops = [r for r in m["rows"] if r.get("kind") == "loop" and r.get("rpm")]
+                loops = [r for r in m["rows"] if r.get("kind") == "loop" and r.get("rpm")
+                         and not r["name"].lower().startswith("idle")]
+                idle = [r for r in m["rows"] if r["name"].lower().startswith("idle") and r.get("rpm")]
                 out.append({"id": m["id"], "name": m["name"], "cyl": m["cyl"],
                             "samples": len(m["rows"]), "acc": len([r for r in loops if r["group"].lower() == "acc"]),
                             "dec": len([r for r in loops if r["group"].lower() == "dec"]),
+                            "idle_rpm": idle[0]["rpm"] if idle else None,
                             "rpm_min": min([r["rpm"] for r in loops], default=None),
                             "rpm_max": max([r["rpm"] for r in loops], default=None),
                             "errors": len(m.get("errors", []))})
