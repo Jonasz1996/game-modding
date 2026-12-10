@@ -403,6 +403,8 @@ def register(app, C):
              "cyl": int(body.get("cyl") or cyl_from_name(name))}))
         return {"id": bid, "name": name, "wavs": len(list(o.glob("*.wav")))}
 
+    C.review_create = bank_create  # audio_workbench koppelt hiermee een review-bank aan elke geïmporteerde bank
+
     @app.get("/api/banks")
     def bank_list():
         out = []

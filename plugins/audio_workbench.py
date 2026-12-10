@@ -1,10 +1,12 @@
 """Engine Audio Workbench: ZIP-bankbeheer, vergelijking, templates en build/export."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import shutil
 import subprocess
+import time
 import uuid
 import zipfile
 import xml.etree.ElementTree as ET
@@ -32,10 +34,11 @@ def register(app, C):
         value = SAFE.sub("_", Path(str(value or fallback)).name).strip("._-")
         return value[:100] or fallback
 
-    def vehicle_dir(value):
+    def vehicle_dir(value, create=True):
         name = clean(value, "default_vehicle")
         folder = ASSETS / name
-        folder.mkdir(parents=True, exist_ok=True)
+        if create:
+            folder.mkdir(parents=True, exist_ok=True)
         return folder
 
     def bank_dir(bid):
@@ -46,10 +49,105 @@ def register(app, C):
             raise HTTPException(404, "Bank niet gevonden.")
         return d
 
-    def parse_bank(zpath, bid, display_name):
+    CHANNEL_SUFFIX = re.compile(r"_(Exh|Eng|Int|InL|InR)$", re.I)
+
+    def engine_base(name):
+        """G_I5NM_Foo_Stock_1_Exh -> G_I5NM_Foo_Stock_1"""
+        return CHANNEL_SUFFIX.sub("", str(name or ""))
+
+    def guess_cyl(*names):
+        """Cilinders uit motornamen als G_I5NM_..., D_V6TM_...; None als er niets herkenbaars is."""
+        for n in names:
+            stem = Path(str(n or "")).stem
+            m = re.match(r"^[GDE]_([A-Z]+\d+)", stem)
+            if m:
+                c = audio.LAYOUT_CYL.get(m.group(1).upper())
+                if c:
+                    return c
+        return None
+
+    def xml_info(data, role):
+        """Valideer een upload als <ModularCar> of <EngineSynthParameters> en lees de nuttige velden uit."""
+        try:
+            root = ET.fromstring(data)
+        except ET.ParseError as e:
+            raise HTTPException(400, f"Ongeldige XML: {e}")
+        expected = "EngineSynthParameters" if role == "engine_xml" else "ModularCar"
+        if root.tag != expected:
+            hint = {"ModularCar": " (dit lijkt de EngineSynth-XML; zet hem bij het andere veld)",
+                    "EngineSynthParameters": " (dit lijkt de ModularCars-XML; zet hem bij het andere veld)"}.get(root.tag, "")
+            raise HTTPException(400, f"Verkeerd XML-type: verwacht <{expected}>, gevonden <{root.tag}>.{hint}")
+        info = {}
+        text = data.decode("utf-8-sig", errors="replace")
+        if role == "car_xml":
+            ch = carindex.parse_car_xml(text)["channels"]
+            names = {k: v.get("Stock") or next((x for x in v.values() if x), "") for k, v in ch.items()}
+            info["engines"] = names
+            info["exhaust"] = names.get("Exhaust") or names.get("Engine") or ""
+            info["cyl"] = guess_cyl(info["exhaust"], names.get("Engine"))
+        else:
+            node = root.find("Channel")
+            if node is not None:
+                for key in ("MinRPM", "MaxRPM"):
+                    try:
+                        info[key.lower()] = int(float(node.attrib.get(key, "")))
+                    except ValueError:
+                        pass
+        return info
+
+    def save_asset(vehicle, role, data, filename, info):
+        folder = vehicle_dir(vehicle)
+        (folder / f"{role}.xml").write_bytes(data)
+        (folder / f"{role}.json").write_text(json.dumps({"name": clean(filename, f"{role}.xml"), "info": info,
+                                                         "saved": time.time()}))
+
+    def read_asset(vehicle, role):
+        folder = vehicle_dir(vehicle, create=False)
+        ok = (folder / f"{role}.xml").is_file()
+        meta = {}
+        try:
+            meta = json.loads((folder / f"{role}.json").read_text())
+        except (OSError, ValueError):
+            pass
+        return {"available": ok, "name": (meta.get("name") or f"{role}.xml") if ok else None,
+                "info": meta.get("info") or {}}
+
+    def save_meta(d, meta):
+        tmp = d / "meta.json.tmp"
+        tmp.write_text(json.dumps(meta, indent=2))
+        tmp.replace(d / "meta.json")
+
+    def bank_summary(m, mtime=None):
+        loops = [r for r in m["rows"] if r.get("kind") == "loop" and r.get("rpm")
+                 and not r["name"].lower().startswith("idle")]
+        idle = [r for r in m["rows"] if r["name"].lower().startswith("idle") and r.get("rpm")]
+        return {"id": m["id"], "name": m["name"], "cyl": m["cyl"], "vehicle": m.get("vehicle"),
+                "review_id": m.get("review_id"), "created": m.get("created") or mtime or 0,
+                "samples": len(m["rows"]), "acc": len([r for r in loops if r["group"].lower() == "acc"]),
+                "dec": len([r for r in loops if r["group"].lower() == "dec"]),
+                "idle_rpm": idle[0]["rpm"] if idle else None,
+                "rpm_min": min([r["rpm"] for r in loops], default=None),
+                "rpm_max": max([r["rpm"] for r in loops], default=None),
+                "errors": len(m.get("errors", []))}
+
+    def make_review(bid, meta):
+        """Maak (of vind) de review-bank die bij deze workbench-bank hoort en bewaar de koppeling op id."""
+        rid = meta.get("review_id")
+        if rid and re.fullmatch(r"[0-9a-f]{12}", rid) and (C.DATA / "banks" / rid / "meta.json").is_file():
+            return rid
+        creator = getattr(C, "review_create", None)
+        if creator is None:
+            raise HTTPException(500, "Review-module niet geladen.")
+        made = creator({"name": meta["name"], "cyl": meta["cyl"],
+                        "source": {"type": "zip", "path": str(BANKS / bid / "source.zip")}})
+        meta["review_id"] = made["id"]
+        save_meta(BANKS / bid, meta)
+        return made["id"]
+
+    def parse_bank(zpath, bid, display_name, cyl=None, vehicle=None):
         d = BANKS / bid
         original = d / "source.zip"
-        shutil.copyfile(zpath, original)
+        shutil.move(str(zpath), original)
         try:
             data = core.read_engine_zip(original)
         except Exception as e:
@@ -103,58 +201,122 @@ def register(app, C):
             "files": data["files"], "manifests": list(data["txt"]),
             "dat_files": list(data["dat"]), "xml_files": xml_files,
             "rows": rows, "errors": errors,
-            "cyl": 5 if re.search(r"(?:I5|5.?cyl|sport.?quattro)", display_name, re.I) else 8
+            "cyl": int(cyl) if cyl else (guess_cyl(display_name, Path(zpath).name) or 8),
+            "cyl_guessed": not cyl,
+            "vehicle": vehicle, "created": time.time(), "review_id": None,
         }
-        (d / "meta.json").write_text(json.dumps(meta_out, indent=2))
+        save_meta(d, meta_out)
         return meta_out
 
-    @app.post("/api/workbench/banks")
-    async def wb_import(file: UploadFile = File(...), name: str = Form("")):
+    async def save_upload_zip(file, d, limit=500 * 1024 * 1024):
         filename = clean(file.filename, "engine.zip")
         if not filename.lower().endswith(".zip"):
             raise HTTPException(400, "Upload een EngineSynth .zip-bestand.")
+        tmp = d / filename
+        total = 0
+        with tmp.open("wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                total += len(chunk)
+                if total > limit:
+                    raise HTTPException(413, "ZIP groter dan 500 MB.")
+                out.write(chunk)
+        return tmp
+
+    async def import_bank(file, display, cyl, vehicle):
+        """ZIP opslaan, uitpakken/analyseren en de review-bank koppelen. Zware stappen draaien in een thread
+        zodat de server tijdens het importeren bereikbaar blijft."""
         bid = uuid.uuid4().hex[:12]
         d = BANKS / bid
         d.mkdir(parents=True)
-        tmp = d / filename
         try:
-            with tmp.open("wb") as out:
-                total = 0
-                while chunk := await file.read(1024 * 1024):
-                    total += len(chunk)
-                    if total > 500 * 1024 * 1024:
-                        raise HTTPException(413, "ZIP groter dan 500 MB.")
-                    out.write(chunk)
-            display = (name or Path(filename).stem).strip()[:120]
-            result = parse_bank(tmp, bid, display)
-            tmp.unlink(missing_ok=True)
-            return {"id": bid, "name": display, "samples": len(result["rows"]),
-                    "manifests": result["manifests"], "errors": result["errors"]}
+            tmp = await save_upload_zip(file, d)
+            display = (display or tmp.stem).strip()[:120]
+            meta = await asyncio.to_thread(parse_bank, tmp, bid, display, cyl, vehicle)
+            await asyncio.to_thread(make_review, bid, meta)
+            return meta
         except Exception:
             shutil.rmtree(d, ignore_errors=True)
             raise
         finally:
             await file.close()
 
+    def parse_cyl(value):
+        try:
+            c = int(float(value))
+        except (TypeError, ValueError):
+            return None
+        return c if 1 <= c <= 16 else None
+
+    @app.post("/api/workbench/banks")
+    async def wb_import(file: UploadFile = File(...), name: str = Form(""), cyl: str = Form(""),
+                        vehicle: str = Form("")):
+        meta = await import_bank(file, name, parse_cyl(cyl), clean(vehicle, "") if vehicle else None)
+        return {**bank_summary(meta), "manifests": meta["manifests"], "errors": meta["errors"]}
+
+    @app.post("/api/workbench/import")
+    async def wb_import_all(bank_zip: UploadFile = File(...), car_xml: UploadFile = File(None),
+                            engine_xml: UploadFile = File(None), vehicle: str = Form(""),
+                            name: str = Form(""), cyl: str = Form("")):
+        """Eén stap voor stap 01: ModularCars-XML + EngineSynth-XML + ZIP-bank samen importeren.
+
+        De auto-naam wordt uit de bestanden afgeleid (tenzij opgegeven) zodat de XML's nooit stilzwijgend
+        onder de naam van een andere auto terechtkomen."""
+        assets = {}
+        for role, up in (("car_xml", car_xml), ("engine_xml", engine_xml)):
+            if up is None or not getattr(up, "filename", ""):
+                continue
+            if Path(up.filename).suffix.lower() != ".xml":
+                raise HTTPException(400, f"{up.filename}: alleen XML-bestanden zijn toegestaan.")
+            data = await up.read(5_000_001)
+            await up.close()
+            if len(data) > 5_000_000:
+                raise HTTPException(413, "XML te groot.")
+            assets[role] = (data, up.filename, xml_info(data, role))
+        zip_stem = Path(clean(bank_zip.filename, "engine.zip")).stem
+        derived = (re.sub(r"-Engine$", "", Path(assets["car_xml"][1]).stem, flags=re.I) if "car_xml" in assets
+                   else engine_base(zip_stem))
+        veh = clean(vehicle, "") if vehicle.strip() else clean(derived, "")
+        if not veh:
+            raise HTTPException(400, "Geen autonaam af te leiden; vul het veld 'Auto / voertuigmap' in.")
+        cyl_n = (parse_cyl(cyl)
+                 or (assets.get("car_xml") and assets["car_xml"][2].get("cyl"))
+                 or (assets.get("engine_xml") and guess_cyl(assets["engine_xml"][1]))
+                 or guess_cyl(zip_stem, name))
+        replaced = [r for r in assets if (vehicle_dir(veh, create=False) / f"{r}.xml").is_file()]
+        meta = await import_bank(bank_zip, name.strip() or zip_stem, cyl_n, veh)
+        for role, (data, fname, info) in assets.items():
+            save_asset(veh, role, data, fname, info)
+        return {"bank": bank_summary(meta), "vehicle": veh, "replaced_assets": replaced,
+                "manifests": meta["manifests"], "errors": meta["errors"],
+                "assets": {r: read_asset(veh, r) for r in ("car_xml", "engine_xml")}}
+
     @app.get("/api/workbench/banks")
     def wb_banks():
         out = []
         for f in BANKS.glob("*/meta.json"):
             try:
-                m = json.loads(f.read_text())
-                loops = [r for r in m["rows"] if r.get("kind") == "loop" and r.get("rpm")
-                         and not r["name"].lower().startswith("idle")]
-                idle = [r for r in m["rows"] if r["name"].lower().startswith("idle") and r.get("rpm")]
-                out.append({"id": m["id"], "name": m["name"], "cyl": m["cyl"],
-                            "samples": len(m["rows"]), "acc": len([r for r in loops if r["group"].lower() == "acc"]),
-                            "dec": len([r for r in loops if r["group"].lower() == "dec"]),
-                            "idle_rpm": idle[0]["rpm"] if idle else None,
-                            "rpm_min": min([r["rpm"] for r in loops], default=None),
-                            "rpm_max": max([r["rpm"] for r in loops], default=None),
-                            "errors": len(m.get("errors", []))})
+                out.append(bank_summary(json.loads(f.read_text()), f.stat().st_mtime))
             except Exception:
                 continue
-        return sorted(out, key=lambda x: x["name"].lower())
+        return sorted(out, key=lambda x: (-(x["created"] or 0), x["name"].lower()))
+
+    @app.post("/api/workbench/banks/{bid}/review")
+    async def wb_bank_review(bid: str):
+        """Zorgt dat een (oudere) bank een gekoppelde review-bank heeft."""
+        d = bank_dir(bid)
+        meta = json.loads((d / "meta.json").read_text())
+        rid = await asyncio.to_thread(make_review, bid, meta)
+        return {"id": bid, "review_id": rid}
+
+    @app.delete("/api/workbench/banks/{bid}")
+    def wb_bank_delete(bid: str):
+        d = bank_dir(bid)
+        meta = json.loads((d / "meta.json").read_text())
+        rid = meta.get("review_id") or ""
+        if re.fullmatch(r"[0-9a-f]{12}", rid) and (C.DATA / "banks" / rid / "meta.json").is_file():
+            shutil.rmtree(C.DATA / "banks" / rid, ignore_errors=True)
+        shutil.rmtree(d, ignore_errors=True)
+        return {"deleted": bid, "name": meta.get("name")}
 
     @app.get("/api/workbench/banks/{bid}")
     def wb_bank(bid: str):
@@ -210,27 +372,18 @@ def register(app, C):
         suffix = Path(file.filename or "").suffix.lower()
         if suffix != ".xml":
             raise HTTPException(400, "Alleen XML-bestanden zijn toegestaan.")
-        target = vehicle_dir(vehicle) / f"{role}.xml"
         data = await file.read(5_000_001)
         await file.close()
         if len(data) > 5_000_000:
             raise HTTPException(413, "XML te groot.")
-        try:
-            root = ET.fromstring(data)
-            expected = "EngineSynthParameters" if role == "engine_xml" else "ModularCar"
-            if root.tag != expected:
-                raise HTTPException(400, f"Verkeerd XML-type: verwacht <{expected}>, gevonden <{root.tag}>.")
-        except ET.ParseError as e:
-            raise HTTPException(400, f"Ongeldige XML: {e}")
-        target.write_bytes(data)
-        return {"role": role, "name": file.filename, "vehicle": clean(vehicle, "default_vehicle"), "saved": True}
+        info = xml_info(data, role)
+        save_asset(vehicle, role, data, file.filename, info)
+        return {"role": role, "name": file.filename, "vehicle": clean(vehicle, "default_vehicle"),
+                "saved": True, "info": info}
 
     @app.get("/api/workbench/assets")
     def wb_assets(vehicle: str = "default_vehicle"):
-        folder = vehicle_dir(vehicle)
-        return {role: {"available": (folder / f"{role}.xml").is_file(),
-                       "name": f"{role}.xml" if (folder / f"{role}.xml").is_file() else None}
-                for role in ("engine_xml", "car_xml")}
+        return {role: read_asset(vehicle, role) for role in ("engine_xml", "car_xml")}
 
     @app.post("/api/workbench/validate")
     def wb_validate(body: dict):
@@ -310,14 +463,14 @@ def register(app, C):
         name = (body.get("name") or "").strip()
         if not re.fullmatch(r"[A-Z]_[A-Z0-9]+_[A-Za-z0-9_]+", name):
             raise HTTPException(400, "Motornaam formaat: G_I5_Audi_SportQuattro_86R.")
-        cyl = int(body.get("cyl") or 5)
-        if not 1 <= cyl <= 16:
-            raise HTTPException(400, "Cilinders moet tussen 1 en 16 liggen.")
         reference_id = body.get("reference_id")
         if not reference_id:
             raise HTTPException(400, "Kies een referentiebank; de RPM-punten en loopcycli daarvan worden hergebruikt.")
         reference_meta = json.loads((bank_dir(reference_id) / "meta.json").read_text())
-        vehicle = clean(body.get("vehicle"), "default_vehicle")
+        cyl = int(body.get("cyl") or reference_meta.get("cyl") or 8)
+        if not 1 <= cyl <= 16:
+            raise HTTPException(400, "Cilinders moet tussen 1 en 16 liggen.")
+        vehicle = clean(body.get("vehicle") or reference_meta.get("vehicle"), "default_vehicle")
         asset_root = vehicle_dir(vehicle)
         if reference_meta.get("manifest_missing"):
             raise HTTPException(400, "Referentiebank heeft ontbrekende manifest-bestanden; herstel de bank voordat je bouwt.")
