@@ -250,6 +250,20 @@ def register(app, C):
         return {"valid": not issues, "issues": issues, "warnings": warnings,
                 "reference": {"name": m["name"], "cyl": m["cyl"]} if m else None}
 
+    def post_workbench(cfgdir: Path):
+        audio.post_install(cfgdir)
+        out = cfgdir / "out"
+        archive = out / "EngineAudioMod_Install.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            mediapc = out / "mediapc"
+            if mediapc.is_dir():
+                for item in sorted(mediapc.rglob("*")):
+                    if item.is_file():
+                        z.write(item, item.relative_to(out).as_posix())
+            snippet = out / "zipmanifest_snippet.txt"
+            if snippet.is_file():
+                z.write(snippet, snippet.name)
+
     @app.post("/api/workbench/build")
     async def wb_build(body: dict):
         name = (body.get("name") or "").strip()
@@ -303,6 +317,8 @@ def register(app, C):
                   "out": "out", "channels": {"Exh": channel}}
         engine_template = ASSETS / "engine_xml.xml"
         car_template = ASSETS / "car_xml.xml"
+        if not engine_template.is_file() or not car_template.is_file():
+            raise HTTPException(400, "Upload eerst zowel de EngineSynthParameters XML als de ModularCar XML-template.")
         if engine_template.is_file():
             shutil.copyfile(engine_template, cfg / "template.xml")
             config["template_xml"] = "template.xml"
