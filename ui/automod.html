@@ -33,7 +33,7 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
 .segbar button.sel{border-color:var(--ac);color:var(--ac)}
 .segbar button.detected{border-color:var(--ok)}
 </style>
-<h1>Auto-mod — zoeken, knippen, bouwen</h1>
+<h1>Auto-mod — zoeken, knippen, bouwen</h1><p><a href="/audio-library.html">🎧 Audiobibliotheek — originele en gemodde bestanden beheren</a></p>
 <div id="msg"></div>
 
 <div class="panel">
@@ -140,6 +140,12 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
 
 <script>
 const $=i=>document.getElementById(i);
+async function responseJson(r){
+  const raw=await r.text();
+  try{return raw?JSON.parse(raw):{}}
+  catch(_){return {detail:`Server gaf geen JSON terug (HTTP ${r.status}): ${raw.slice(0,500)||'lege response'}`}}
+}
+window.addEventListener('unhandledrejection',e=>say('✗ '+(e.reason?.message||e.reason||'Onbekende fout')));
 const say=t=>$('msg').textContent=t;
 let SRC=null, DUR=0, WAVE=[], RPM_TIMES=[], RPM_VALS=[], REGIONS={};
 let MARKS={idle_s:0.02,idle_e:0.15,acc_s:0.20,acc_e:0.48,dec_s:0.52,dec_e:0.80};
@@ -149,7 +155,7 @@ let CUR_SEG='acc', SPLIT=null, au=$('au');
 async function search(){
   const q=$('q').value.trim();if(!q)return;say('zoeken…');
   const r=await fetch(`/api/freesound/search?q=${encodeURIComponent(q)}&min_dur=${+$('mind').value}&max_dur=${+$('maxd').value}`);
-  const j=await r.json();
+  const j=await responseJson(r);
   if(!r.ok){say('✗ '+(j.detail||'fout'));return}
   say(`${j.count} kandidaten`);
   $('res').innerHTML='<table><thead><tr><th>score</th><th>naam</th><th>duur</th><th>Hz</th><th>lic.</th><th>door</th><th>▶</th><th>gebruik</th></tr></thead><tbody>'+
@@ -163,7 +169,7 @@ async function useFreesound(x){
   say('preview ophalen…');
   const r=await fetch('/api/freesound/fetch',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({id:x.id,preview:x.preview})});
-  const j=await r.json();
+  const j=await responseJson(r);
   if(!r.ok){say('✗ '+(j.detail||'fout'));return}
   await loadSource(j.path, `${x.name} (${x.license})`);
 }
@@ -172,12 +178,12 @@ async function useFreesound(x){
 async function uplSrc(){
   const el=$('srcFile');if(!el.files[0])return;
   const fd=new FormData();fd.append('file',el.files[0]);
-  const u=await (await fetch('/api/uploads',{method:'POST',body:fd})).json();
+  const u=await responseJson(await fetch('/api/uploads',{method:'POST',body:fd}));
   await loadSource(u.path, u.name);
 }
 async function loadSource(path, label){
   SRC=path;
-  const info=await (await fetch('/api/audio/info?path='+encodeURIComponent(path))).json();
+  const info=await responseJson(await fetch('/api/audio/info?path='+encodeURIComponent(path)));
   DUR=info.dur; WAVE=info.waveform;
   $('srcInfo').innerHTML=`<span class="ok">✓</span> ${label} — ${DUR.toFixed(1)}s`;
   $('ttot').textContent=DUR.toFixed(2)+'s';
@@ -273,7 +279,7 @@ async function loadRpmCurve(){
   say('RPM-curve berekenen… (kan 5-10s duren)');
   const cyl=+$('cyl').value;
   const r=await fetch(`/api/audio/rpm-curve?path=${encodeURIComponent(SRC)}&cyl=${cyl}`);
-  const j=await r.json();
+  const j=await responseJson(r);
   if(!r.ok){say('✗ '+(j.detail||'fout'));return}
   RPM_TIMES=j.times; RPM_VALS=j.rpms; REGIONS=j.regions;
   drawRpm();
@@ -354,7 +360,7 @@ async function doSplit(){
   ];
   const r=await fetch('/api/audio/split',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({source:SRC,segments:segs})});
-  const j=await r.json();
+  const j=await responseJson(r);
   if(!r.ok){$('splitMsg').textContent='✗ '+(j.detail||'fout');return}
   SPLIT=j;
   let msg='✓ geknipt:';
@@ -376,7 +382,7 @@ async function analyze(role){
     cyl:+$('cyl').value};
   const r=await fetch('/api/audio/analyze-region',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(body)});
-  const j=await r.json();
+  const j=await responseJson(r);
   if(!r.ok){$(role+'Ana').textContent='✗ '+(j.detail||'fout');return}
   if(role==='Idle'){
     $('Idle_r').value=j.rpm_start;
@@ -406,13 +412,13 @@ async function build(){
   say('build starten…');
   const r=await fetch('/api/automod/build',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(body)});
-  const j=await r.json();
+  const j=await responseJson(r);
   if(!r.ok){say('✗ '+(j.detail||'fout'));return}
   jid=j.id;$('out').style.display='block';poll();
 }
 let jid=null,timer=null;
 async function poll(){
-  const j=await (await fetch('/api/jobs/'+jid)).json();
+  const j=await responseJson(await fetch('/api/jobs/'+jid));
   $('stat').innerHTML=`<span style="color:${j.status==='done'?'#6cc24a':j.status==='failed'?'#ff5d5d':'#ffc04d'}">${j.status}</span> (exit ${j.exit_code})`;
   $('log').textContent=j.log||'(leeg)';
   $('files').innerHTML=j.artifacts.map(a=>`<div><a href="/api/jobs/${jid}/file?path=${encodeURIComponent(a)}">${a}</a></div>`).join('');
