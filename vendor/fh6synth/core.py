@@ -1,0 +1,447 @@
+"""Kern van fh6synth: opnames -> FH6 EngineSynth-kanaal (loops, sweep, .dat, .txt, zip).
+
+Formaat: zie ../FORMAT.md.
+"""
+import io
+import os
+import re
+import shutil
+import struct
+import subprocess
+import zipfile
+
+import numpy as np
+from scipy.signal import resample
+
+import analysis as an
+import msadpcm
+
+SR = 48000
+BLOCK = 128  # samples per MS-ADPCM-blok bij blockAlign 70
+
+
+# ----------------------------------------------------------------------------- audio in/uit
+def load_audio(path, start=None, end=None):
+    """Audiobestand -> float64 mono 48 kHz (schaal int16). start/end in seconden (optioneel).
+
+    WAV (PCM 8/16/24/32-bit, float, of MS-ADPCM) werkt zonder extra programma's.
+    Andere formaten (flac, mp3, m4a, ogg ...) hebben ffmpeg nodig (in PATH).
+    """
+    path = str(path)
+    with open(path, 'rb') as f:
+        head = f.read(12)
+    if head[:4] == b'RIFF' and head[8:12] == b'WAVE':
+        data = open(path, 'rb').read()
+        w = msadpcm.parse_wav(data)
+        if w['fmt']['tag'] == 2:
+            if w['fmt']['channels'] != 1:
+                raise ValueError(f'{path}: MS-ADPCM stereo wordt niet ondersteund; zet eerst om naar PCM')
+            x = msadpcm.decode(data).astype(np.float64)
+            return _trim(_resample(x, w['fmt']['rate']), start, end)
+        return _trim(_read_pcm_wav(path), start, end)
+    if not shutil.which('ffmpeg'):
+        raise SystemExit(f'{path}: geen WAV. Installeer ffmpeg (Debian: sudo apt install ffmpeg, '
+                         f'Windows: winget install Gyan.FFmpeg) of zet de opname eerst om naar WAV.')
+    cmd = ['ffmpeg', '-v', 'error', '-i', path, '-ac', '1', '-ar', str(SR), '-f', 's16le', '-']
+    raw = subprocess.run(cmd, check=True, capture_output=True).stdout
+    x = np.frombuffer(raw, dtype=np.int16).astype(np.float64)
+    return _trim(x, start, end)
+
+
+def _read_pcm_wav(path):
+    from scipy.io import wavfile
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')  # onbekende chunks (LIST, bext ...) zijn ok
+        rate, x = wavfile.read(path)
+    if x.dtype == np.uint8:
+        x = (x.astype(np.float64) - 128) * 256
+    elif x.dtype == np.int16:
+        x = x.astype(np.float64)
+    elif x.dtype == np.int32:  # 24- en 32-bit PCM komen als int32
+        x = x.astype(np.float64) / 65536
+    else:  # float
+        x = x.astype(np.float64) * 32767
+    if x.ndim == 2:
+        x = x.mean(axis=1)
+    return _resample(x, rate)
+
+
+def _resample(x, rate):
+    if rate == SR:
+        return x
+    from math import gcd
+    from scipy.signal import resample_poly
+    g = gcd(int(rate), SR)
+    return resample_poly(x, SR // g, int(rate) // g)
+
+
+def _trim(x, start, end):
+    a = int(start * SR) if start else 0
+    b = int(end * SR) if end else len(x)
+    return x[a:b]
+
+
+def to_int16(x, gain=1.0):
+    return np.clip(np.round(x * gain), -32768, 32767).astype(np.int16)
+
+
+# ----------------------------------------------------------------------------- loops
+def _piece(x, s, e, target_len, xf):
+    """Bronstuk [s-xf, e+xf) zo resamplen dat de kern (s..e) precies target_len samples wordt."""
+    a, b = max(0, s - xf), min(len(x), e + xf)
+    seg = x[a:b]
+    ratio = target_len / (e - s)
+    n = max(4, int(round(len(seg) * ratio)))
+    out = resample(seg, n)
+    lead = int(round((s - a) * ratio))
+    return out, lead
+
+
+def build_loop(x, offs, gran_idx, total_len, cycles, xf_ms=4.0):
+    """Maak een naadloze loop van `cycles` cycli en precies `total_len` samples.
+
+    gran_idx: lijst granule-indexen (in offs) die cyclisch herhaald worden. Elke cyclus wordt
+    geresampled naar total_len/cycles samples en met een korte cosinus-crossfade circulair
+    overlap-geadd (dus ook de naad einde->begin is vloeiend).
+    """
+    xf = max(8, int(SR * xf_ms / 1000))
+    out = np.zeros(total_len)
+    wsum = np.zeros(total_len)
+    bounds = np.round(np.arange(cycles + 1) * total_len / cycles).astype(int)
+    for k in range(cycles):
+        g = gran_idx[k % len(gran_idx)]
+        s, e = int(offs[g]), int(offs[g + 1])
+        tl = bounds[k + 1] - bounds[k]
+        seg, lead = _piece(x, s, e, tl, xf)
+        # venster: fade-in over de lead, fade-out over de staart
+        n = len(seg)
+        w = np.ones(n)
+        tail = n - lead - tl
+        if lead > 0:
+            fi = min(2 * lead, n)
+            w[:fi] = 0.5 - 0.5 * np.cos(np.pi * np.arange(fi) / fi)
+        if tail > 0:
+            m = min(2 * tail, n)
+            w[n - m:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(m) / m)
+        pos = (bounds[k] - lead + np.arange(n)) % total_len
+        np.add.at(out, pos, seg * w)
+        np.add.at(wsum, pos, w)
+    return out / np.maximum(wsum, 1e-6)
+
+
+def stitch_reversed(seg, dat, xf_ms=3.0):
+    """Granules in omgekeerde volgorde aan elkaar zetten ZONDER klikken.
+
+    Elke granule wordt met een stukje bronmateriaal ervoor/erna verlengd en met een cosinus-crossfade
+    over de grens gelegd (overlap-add). Granulelengtes (en dus de .dat) blijven exact gelijk.
+    """
+    xf = max(8, int(SR * xf_ms / 1000))
+    L = np.diff(dat)
+    order = list(range(len(L)))[::-1]
+    new_dat = np.concatenate([[0], np.cumsum([L[i] for i in order])]).astype(int)
+    total = int(new_dat[-1])
+    out = np.zeros(total + 2 * xf)
+    wsum = np.zeros(total + 2 * xf)
+    for k, i in enumerate(order):
+        s, e = int(dat[i]), int(dat[i + 1])
+        a, b = max(0, s - xf), min(len(seg), e + xf)
+        piece = seg[a:b]
+        lead, n = s - a, b - a
+        w = np.ones(n)
+        if lead > 0:
+            w[:2 * lead if 2 * lead <= n else n] = 0.5 - 0.5 * np.cos(np.pi * np.arange(min(2 * lead, n)) / (2 * lead))
+        tail = b - e
+        if tail > 0:
+            m = min(2 * tail, n)
+            w[n - m:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(m) / m)
+        pos = int(new_dat[k]) - lead + xf
+        out[pos:pos + n] += piece * w
+        wsum[pos:pos + n] += w
+    y = out / np.maximum(wsum, 1e-6)
+    return y[xf:xf + total], new_dat
+
+
+def default_cycles(rpm, rpm_lo, rpm_hi, cmin=32, cmax=64):
+    """Zoals de RST-loops: laagste loop ~32 cycli, hoogste 64, lineair daartussen."""
+    if rpm_hi <= rpm_lo:
+        return cmin
+    return int(round(cmin + (cmax - cmin) * (rpm - rpm_lo) / (rpm_hi - rpm_lo)))
+
+
+def loop_len(rpm, cycles):
+    """Looplengte in samples: cycli * cycluslengte, afgerond op hele ADPCM-blokken (128 samples)."""
+    return max(BLOCK, int(round(cycles * an.rpm_to_len(rpm) / BLOCK)) * BLOCK)
+
+
+def pick_granules(offs, rpm, k=6):
+    """Indexen van de k aaneengesloten granules waarvan het toerental het dichtst bij rpm ligt."""
+    L = np.diff(offs)
+    r = an.K / L
+    # eerste en laatste granule overslaan: daar is geen bronmateriaal vóór/na voor de crossfade
+    lo, hi = 1, len(L) - 1
+    k = max(1, min(k, hi - lo))
+    c = int(np.argmin(np.abs(r[lo:hi] - rpm))) + lo
+    a = max(lo, min(hi - k, c - k // 2))
+    return list(range(a, a + k)), float(np.mean(r[a:a + k]))
+
+
+# ----------------------------------------------------------------------------- kanaal bouwen
+class Channel:
+    """Eén EngineSynth-kanaal (bv. G_V8NM_Jonas_Race_1_Exh)."""
+
+    def __init__(self, engine, ch, cfg, cylinders, log=print):
+        self.engine, self.ch, self.cfg, self.cyl, self.log = engine, ch, cfg, cylinders, log
+        self.base = engine  # zonder kanaal-suffix
+        self.files = {}     # naam in zip -> bytes
+        self.pcm = {}       # naam -> float array (voor normalisatie, vóór encoding)
+        self.txt = {}
+
+    # -- analyse van een sweep
+    def _sweep(self, key):
+        c = self.cfg[key]
+        x = load_audio(c['sweep'], c.get('start_s'), c.get('end_s'))
+        r0, r1 = c['rpm_start'], c['rpm_end']
+        self.log(f'  [{self.ch} {key}] sweep {len(x)/SR:.1f}s, cyclusdetectie {r0}->{r1} rpm, {self.cyl} cil.')
+        offs, sc = an.segment(x, r0, r1, cylinders=self.cyl, verbose=c.get('verbose', False))
+        L = np.diff(offs)
+        self.log(f'     {len(L)} granules, {an.len_to_rpm(L[0]):.0f}->{an.len_to_rpm(L[-1]):.0f} rpm, '
+                 f'NCC gem. {np.mean(sc):.2f}, onzeker {an.segment.weak}, methode {an.segment.mode}')
+        return x, offs
+
+    def _steady(self, path, rpm, start=None, end=None):
+        x = load_audio(path, start, end)
+        offs, sc = an.segment(x, rpm, rpm, cylinders=self.cyl)
+        return x, offs, sc
+
+    def _loops(self, key, x, offs, rpms):
+        c = self.cfg[key]
+        steady = c.get('loops_from', {})  # {"3000": "pad.wav"} optioneel: aparte constante opnames
+        cyc_over = {int(k): v for k, v in c.get('cycles', {}).items()} if isinstance(c.get('cycles'), dict) else {}
+        lo, hi = min(rpms), max(rpms)
+        out = []
+        for rpm in rpms:
+            cyc = cyc_over.get(rpm) or default_cycles(rpm, lo, hi)
+            n = loop_len(rpm, cyc)
+            if str(rpm) in steady:
+                sx, so, sc = self._steady(steady[str(rpm)], rpm)
+                # stabielste stuk van k granules
+                k = min(8, len(so) - 3)
+                best = max(range(1, len(sc) - k), key=lambda i: np.mean(sc[i:i + k]))
+                idx, got = list(range(best, best + k)), an.K / np.mean(np.diff(so[best:best + k + 1]))
+                y = build_loop(sx, so, idx, n, cyc)
+            else:
+                idx, got = pick_granules(offs, rpm, c.get('grains_per_loop', 6))
+                y = build_loop(x, offs, idx, n, cyc)
+            if abs(got - rpm) / rpm > 0.05:
+                self.log(f'     ! loop {rpm} rpm: dichtstbijzijnde bron is {got:.0f} rpm (pitch-correctie {got/rpm:.2f}x)')
+            out.append((rpm, cyc, y))
+        return out
+
+    def build(self):
+        ch, base = self.ch, self.base
+        lines = {}
+        for key in ('Acc', 'Dec'):
+            c = self.cfg[key]
+            x, offs = self._sweep(key)
+            seg = x[offs[0]:offs[-1]]
+            dat = offs - offs[0]
+            # In alle onderzochte FH6/RST-sweeps loopt het toerental OPLOPEND (ook bij Dec).
+            L = np.diff(dat)
+            descending = an.K / L[0] > an.K / L[-1]
+            if descending:
+                order = c.get('dec_order', 'granules')
+                if order == 'granules':
+                    # eerste/laatste granule weglaten: daar ontbreekt bronmateriaal voor de crossfade
+                    seg, dat = stitch_reversed(seg, dat[1:-1] if len(dat) > 6 else dat)
+                elif order == 'audio':
+                    seg = seg[::-1]
+                    dat = (dat[-1] - dat)[::-1]
+                self.log(f'     sweep dalend -> opgeslagen oplopend (dec_order={order})')
+            # loops
+            rlo, rhi = np.percentile(an.K / L, [2, 98])  # robuust tegen uitschieters aan de randen
+            rpms = c.get('loops')
+            if not rpms:
+                n = c.get('num_loops', 13)
+                rpms = [int(round(v)) for v in np.linspace(rlo * 1.01, rhi * 0.99, n)]
+            rpms = sorted(int(r) for r in rpms)
+            if key == 'Dec':
+                rpms = rpms[::-1]
+            loops = self._loops(key, x, offs, rpms)
+            prefix = f'{ch}_{key}_{base}'
+            datn = f'{prefix}_{key}_Sweep_GS.dat'
+            wavn = f'{datn}_ADPCM.wav'
+            self.pcm[wavn] = seg
+            self.files[datn] = ('\r\n'.join(str(int(v)) for v in dat) + '\r\n').encode()
+            ls = [f'ThrottleLevel,{key}', f'Granular,{datn},{wavn}']
+            for i, (rpm, cyc, y) in enumerate(loops, 1):
+                fn = f'{key}_{i:02d}_{key}_{rpm}_ADPCM.wav'
+                self.pcm[fn] = y
+                ls.append(f'Loop,{rpm},{fn},{cyc}')
+            lines[key] = (f'{prefix}.txt', ls)
+        # stationair: als laatste Loop-regel in de Dec-index
+        idle = self.cfg.get('Idle')
+        if idle:
+            rpm = int(idle['rpm'])
+            cyc = int(idle.get('cycles', 32))
+            sx, so, sc = self._steady(idle['file'], rpm, idle.get('start_s'), idle.get('end_s'))
+            k = min(8, len(so) - 3)
+            best = max(range(1, len(sc) - k), key=lambda i: np.mean(sc[i:i + k]))
+            y = build_loop(sx, so, list(range(best, best + k)), loop_len(rpm, cyc), cyc)
+            fn = f'Idle_Dec_{rpm}_ADPCM.wav'
+            self.pcm[fn] = y
+            lines['Dec'][1].append(f'Loop,{rpm},{fn},{cyc}')
+            self.log(f'  [{ch} Idle] {rpm} rpm, {cyc} cycli, {len(y)/SR:.2f}s')
+        for key, (name, ls) in lines.items():
+            self.files[name] = ('\r\n'.join(ls) + '\r\n').encode()
+        self.idle_rpm = int(idle['rpm']) if idle else None
+        sp = self.cfg.get('spectacle')
+        if sp:
+            import spectacle
+            for i, k in enumerate(sorted(self.pcm)):
+                self.pcm[k] = spectacle.process(k, self.pcm[k], sp, seed=i)
+            self.log(f'  [{self.ch}] spektakel: {sp}')
+        eq = self.cfg.get('eq')
+        if eq:
+            self._apply_eq(eq)
+        return self
+
+    def _apply_eq(self, eq):
+        """Eenvoudige klankkleur per kanaal, bv. motorruimte (Eng) dof, inlaat (Int) hoger/zachter.
+
+        eq: {"highpass": Hz, "lowpass": Hz, "gain_db": dB}. Loops blijven naadloos (circulair gefilterd).
+        """
+        from scipy.signal import butter, sosfilt
+        sos = []
+        if eq.get('highpass'):
+            sos.append(butter(2, eq['highpass'], btype='high', fs=SR, output='sos'))
+        if eq.get('lowpass'):
+            sos.append(butter(4, eq['lowpass'], btype='low', fs=SR, output='sos'))
+        g = 10 ** (eq.get('gain_db', 0) / 20)
+        for k, v in self.pcm.items():
+            y = v
+            for so in sos:
+                n = min(len(y), SR // 2)
+                # circulair: staart ervoor plakken zodat begin en einde van een loop blijven aansluiten
+                z = sosfilt(so, np.concatenate([y[-n:], y]))[n:]
+                y = z
+            self.pcm[k] = y * g
+        self.log(f'  [{self.ch}] EQ: {eq}')
+        self.eq_gain_db = eq.get('gain_db', 0)
+
+    def encode(self, peak_db=-3.0):
+        peak = max(np.max(np.abs(v)) for v in self.pcm.values())
+        gain = (32767 * 10 ** (peak_db / 20)) / peak if peak_db is not None and peak > 0 else 1.0
+        # gain_db uit 'eq' moet hoorbaar blijven t.o.v. andere kanalen: normaliseer naar piek + gain_db
+        gain *= 10 ** (min(0, getattr(self, 'eq_gain_db', 0)) / 20)
+        self.log(f'  [{self.ch}] normaliseren: gain {20*np.log10(gain):+.1f} dB (zelfde voor alle bestanden), MS-ADPCM encoderen ...')
+        for k, v in self.pcm.items():
+            v = v - np.mean(v)  # DC-offset weg (voorkomt tikken bij overgangen)
+            self.files[k] = msadpcm.encode(to_int16(v, gain))
+        return self
+
+    def zip_bytes(self):
+        return make_zip(self.files)
+
+
+def make_zip(files):
+    """Deflate-zip zoals de RST-mods: alfabetisch, datum 1980-01-01, MS-DOS, geen extra velden."""
+    bio = io.BytesIO()
+    with zipfile.ZipFile(bio, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for name in sorted(files):
+            zi = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            zi.create_system = 0
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0x20  # archive-bit
+            z.writestr(zi, files[name])
+    return bio.getvalue()
+
+
+# ----------------------------------------------------------------------------- xml
+def engine_xml(template_text, min_rpm=None, master_volume=None):
+    t = template_text
+    if min_rpm is not None:
+        t = re.sub(r'MinRPM="[^"]*"', f'MinRPM="{min_rpm}"', t, count=1)
+    if master_volume is not None:
+        t = re.sub(r'MasterVolume="[^"]*"', f'MasterVolume="{master_volume}"', t, count=1)
+    return t
+
+
+def patch_car_xml(text, channels, levels=('Stock', 'Street', 'Sport', 'Race'), rpm_scalar=None):
+    """Laat Channel Engine/Exhaust/Intake (op gekozen niveaus) naar nieuwe motornamen wijzen.
+
+    channels: {"Exhaust": "G_..._Exh", "Engine": "G_..._Eng", "Intake": "G_..._Int"}
+    """
+    for chname, eng in channels.items():
+        def rep(m):
+            tag = m.group(0)
+            for lv in levels:
+                tag = re.sub(fr'{lv}="[^"]*"', f'{lv}="{eng}"', tag)
+            return tag
+        text, n = re.subn(fr'<Channel Name="{chname}"[^>]*/>', rep, text)
+        if n == 0:
+            raise ValueError(f'Channel {chname} niet gevonden in auto-xml')
+    if rpm_scalar is not None:
+        def rs(m):
+            tag = m.group(0)
+            for lv in levels:
+                tag = re.sub(fr'{lv}="[^"]*"', f'{lv}="{rpm_scalar}"', tag)
+            return tag
+        text = re.sub(r'<Parameter Name="RPMScalar"[^>]*/>', rs, text)
+    return text
+
+
+# ----------------------------------------------------------------------------- inspectie
+def read_engine_zip(path):
+    """Lees een EngineSynth-zip (Deflate) -> dict met txt-regels, dat, gedecodeerde wav's."""
+    z = zipfile.ZipFile(path)
+    res = {'files': z.namelist(), 'txt': {}, 'dat': {}, 'wav': {}}
+    for n in z.namelist():
+        b = z.read(n)
+        if n.endswith('.txt'):
+            res['txt'][n] = b.decode('latin1').replace('\r', '').strip().split('\n')
+        elif n.endswith('.dat'):
+            res['dat'][n] = np.array([int(v) for v in b.split()])
+        elif n.endswith('.wav'):
+            res['wav'][n] = b
+    return res
+
+
+# ----------------------------------------------------------------------------- klonen (alleen Deflate-zips)
+def clone_engine(src_zip, new_engine, ch, spectacle_preset=None, peak_db=-3.0, log=print):
+    """Kopieer een Deflate-motorzip onder een nieuwe naam (alle interne namen + .txt herschreven).
+
+    Optioneel spektakel toepassen op alle wav's (decoderen -> bewerken -> opnieuw MS-ADPCM).
+    new_engine = naam zonder kanaal-suffix. Geeft zip-bytes.
+    """
+    import spectacle
+    z = zipfile.ZipFile(src_zip)
+    names = z.namelist()
+    if any(i.compress_type not in (0, 8) for i in z.infolist()):
+        raise ValueError(f'{src_zip}: geen gewone (Deflate) zip, kan niet klonen')
+    old_base = None
+    for n in names:
+        m = re.match(rf'^{ch}_(Acc|Dec)_(.+)\.txt$', n)
+        if m:
+            old_base = m.group(2)
+    if not old_base:
+        raise ValueError(f'{src_zip}: geen {ch}_Acc/Dec_*.txt gevonden')
+    ren = lambda n: n.replace(old_base, new_engine)
+    files, pcm = {}, {}
+    for n in names:
+        b = z.read(n)
+        if n.endswith('.txt'):
+            files[ren(n)] = b.decode('latin1').replace(old_base, new_engine).encode('latin1')
+        elif n.endswith('.wav') and spectacle_preset:
+            pcm[ren(n)] = msadpcm.decode(b).astype(np.float64)
+        else:
+            files[ren(n)] = b
+    if pcm:
+        for i, k in enumerate(sorted(pcm)):
+            pcm[k] = spectacle.process(k, pcm[k], spectacle_preset, seed=i)
+        peak = max(np.max(np.abs(v)) for v in pcm.values())
+        gain = (32767 * 10 ** (peak_db / 20)) / peak
+        for k, v in pcm.items():
+            files[k] = msadpcm.encode(to_int16(v, gain), fast=True)
+    log(f'  kloon {os.path.basename(src_zip)} -> {new_engine}_{ch}.zip ({len(files)} bestanden, spektakel={spectacle_preset})')
+    return make_zip(files)

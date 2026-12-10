@@ -1,0 +1,38 @@
+{
+  "_beschrijving": "Voorbeeld: eigen V8-uitlaat voor de 370Z. Kopieer deze map, zet je opnames ernaast en pas paden/rpm aan.",
+  "name": "G_V8NM_Jonas_Race_1",
+  "_name": "Motornaam zonder kanaal. Opbouw: G=benzine, V8, N=atmosferisch/T=turbo/TT=biturbo/SC=compressor, M=modern, regio, klasse, nummer.",
+  "cylinders": 8,
+  "_cylinders": "Nodig om de cyclus (720 graden) te onderscheiden van de vuurfrequentie.",
+  "peak_db": -3.0,
+  "_peak_db": "Alle bestanden krijgen dezelfde gain zodat de piek op -3 dBFS ligt (zoals RST). null = niet normaliseren.",
+  "template_xml": "../samples/zips/G_V8RST_FOR_Coyote_Race_1_Exh.xml",
+  "channels": {
+    "Exh": {
+      "Acc": {
+        "sweep": "acc_sweep.wav",
+        "rpm_start": 1500,
+        "rpm_end": 7000,
+        "num_loops": 13,
+        "_tip": "start_s / end_s om stilte of schakelen weg te knippen; loops_from voor constante opnames."
+      },
+      "Dec": {
+        "sweep": "dec_sweep.wav",
+        "rpm_start": 7000,
+        "rpm_end": 1300,
+        "num_loops": 13
+      },
+      "Idle": {
+        "file": "idle.wav",
+        "rpm": 850,
+        "cycles": 32
+      }
+    }
+  },
+  "car": {
+    "_beschrijving": "Optioneel: kopie van de auto-xml (uit media/Audio/ModularCars) die naar de nieuwe motor gaat wijzen.",
+    "engine_xml": "../samples/NIS_370Z_10-Engine.xml",
+    "levels": ["Stock", "Street", "Sport", "Race"],
+    "rpm_scalar": null
+  }
+}

@@ -1,0 +1,242 @@
+"""ModLab — universele mod-server. Elke mod-soort is een plugin die z'n eigen endpoints registreert."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import sqlite3
+import sys
+import time
+import uuid
+import zipfile
+from contextlib import closing
+from pathlib import Path
+
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+DATA = Path(os.environ.get("MODLAB_DATA", "/data"))
+GAME_REF = os.environ.get("MODLAB_GAME_REF", "")
+TOOL = Path(os.environ.get("MODLAB_TOOL", "/app/tools/fh6synth"))
+JOBS, UPLOAD = DATA / "jobs", DATA / "uploads"
+for p in (DATA, JOBS, UPLOAD):
+    p.mkdir(parents=True, exist_ok=True)
+
+sys.path.insert(0, "/app")
+from plugins import fh6_audio, reshade  # noqa: E402
+
+SAFE = re.compile(r"[^A-Za-z0-9._-]")
+
+
+class Ctx:
+    """Gedeelde context voor plugins."""
+    DATA, JOBS, UPLOAD, TOOL, GAME_REF = DATA, JOBS, UPLOAD, TOOL, GAME_REF
+    SEM = asyncio.Semaphore(2)
+    plugins = []
+
+    def db(self):
+        c = sqlite3.connect(DATA / "modlab.db", timeout=30)
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA journal_mode=WAL")
+        return c
+
+    def newjob(self, jid, pid, oid, argv):
+        with closing(self.db()) as c, c:
+            c.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?)",
+                      (jid, pid, oid, "queued", json.dumps(argv), None, time.time()))
+
+    def setstatus(self, jid, status, code=None):
+        with closing(self.db()) as c, c:
+            c.execute("UPDATE jobs SET status=?, exit_code=? WHERE id=?", (status, code, jid))
+
+    def job_dir(self, jid):
+        if not re.fullmatch(r"[0-9a-f]{12}", jid or ""):
+            raise HTTPException(400, "job-id")
+        d = JOBS / jid
+        if not d.is_dir():
+            raise HTTPException(404, "job bestaat niet")
+        return d
+
+    def safe_path(self, p, must_be_dir=False, base=None):
+        q = Path(p).resolve()
+        b = Path(base).resolve() if base else DATA.resolve()
+        try:
+            q.relative_to(b)
+        except ValueError:
+            raise HTTPException(400, f"pad moet onder {b} liggen")
+        if must_be_dir and not q.is_dir():
+            raise HTTPException(400, "geen map")
+        if not must_be_dir and not q.is_file():
+            raise HTTPException(400, "geen bestand")
+        return str(q)
+
+    def stream(self, f: Path, request: Request, mime="application/octet-stream"):
+        size = f.stat().st_size
+        rng = request.headers.get("range", "")
+        if rng.startswith("bytes="):
+            a, _, b = rng[6:].partition("-")
+            start = int(a) if a.isdigit() else 0
+            end = min(int(b) if b.isdigit() else size - 1, size - 1)
+            if start > end:
+                raise HTTPException(416, "range")
+            n = end - start + 1
+
+            def it():
+                with f.open("rb") as fh:
+                    fh.seek(start); left = n
+                    while left > 0:
+                        c = fh.read(min(65536, left))
+                        if not c:
+                            break
+                        left -= len(c); yield c
+
+            return StreamingResponse(it(), 206, media_type=mime,
+                headers={"Content-Range": f"bytes {start}-{end}/{size}",
+                         "Accept-Ranges": "bytes", "Content-Length": str(n),
+                         "Cache-Control": "no-store"})
+        return FileResponse(f, media_type=mime,
+                            headers={"Accept-Ranges": "bytes", "Cache-Control": "no-store"})
+
+    async def run_cli(self, jid, script, args, cwd, append=False, post=None):
+        """Draai een CLI-commando als subprocess; log naar jobs/<id>/log.txt."""
+        async with self.SEM:
+            self.setstatus(jid, "running")
+            code = 0
+            try:
+                mode = "a" if append else "w"
+                with (JOBS / jid / "log.txt").open(mode) as f:
+                    f.write(f"\n=== {script} {' '.join(args)} ===\n"); f.flush()
+                    p = await asyncio.create_subprocess_exec(
+                        sys.executable, str(script), *args, cwd=str(cwd),
+                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+                    async for line in p.stdout:
+                        f.write(line.decode(errors="replace")); f.flush()
+                    code = await p.wait()
+                    f.write(f"[exit {code}]\n"); f.flush()
+                if code == 0 and post:
+                    post(JOBS / jid / "cfg")
+                self.setstatus(jid, "done" if code == 0 else "failed", code)
+            except Exception as e:
+                with (JOBS / jid / "log.txt").open("a") as f:
+                    f.write(f"\n[modlab] {type(e).__name__}: {e}\n")
+                self.setstatus(jid, "failed", -1)
+
+    async def run_plugin(self, jid, plugin, op, argv):
+        d = JOBS / jid
+        cwd, args = TOOL, [op["cli"], *argv]
+        post = None
+        if op.get("pre") == "unzip":
+            cfg = d / "cfg"
+            import shutil as _sh
+            _sh.rmtree(cfg, ignore_errors=True); cfg.mkdir(parents=True)
+            with zipfile.ZipFile(argv[0]) as z:
+                z.extractall(cfg)
+            cwd, args = cfg, ["build", "config.json", "--wav-preview"]
+            post = getattr(plugin, "post_install", None)
+        elif op.get("cwd") == "out":
+            cwd = d / "out"; cwd.mkdir(exist_ok=True)
+        await self.run_cli(jid, TOOL / plugin.SCRIPT, args, cwd, post=post)
+
+
+C = Ctx()
+app = FastAPI(title="ModLab")
+
+with C.db() as c:
+    c.execute("""CREATE TABLE IF NOT EXISTS jobs(
+        id TEXT PRIMARY KEY, plugin TEXT, op TEXT, status TEXT, argv TEXT,
+        exit_code INTEGER, created REAL)""")
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "tool": str(TOOL), "game_ref": GAME_REF or None,
+            "plugins": [p.ID for p in C.plugins]}
+
+
+@app.get("/api/plugins")
+def plugins():
+    return [{k: getattr(p, k) for k in ("ID", "NAME", "OPS")} for p in C.plugins]
+
+
+@app.post("/api/uploads")
+async def upload(file: UploadFile = File(...)):
+    name = SAFE.sub("_", file.filename or "upload.bin")
+    d = UPLOAD / uuid.uuid4().hex[:8]; d.mkdir(parents=True)
+    with (d / name).open("wb") as f:
+        while chunk := await file.read(1 << 20):
+            f.write(chunk)
+    return {"path": str(d / name), "name": name}
+
+
+@app.post("/api/jobs")
+async def create(body: dict):
+    p = next((m for m in C.plugins if m.ID == body.get("plugin")), None)
+    if not p:
+        raise HTTPException(404, "onbekende plugin")
+    op = next((o for o in p.OPS if o["id"] == body.get("op")), None)
+    if not op:
+        raise HTTPException(404, "onbekende operatie")
+    vals = {}
+    for f in op["fields"]:
+        v = body.get("params", {}).get(f["name"])
+        if v in (None, ""):
+            if f.get("required"):
+                raise HTTPException(400, f"{f['name']} ontbreekt")
+            v = None
+        elif f["type"] == "int":
+            v = int(v)
+        elif f["type"] == "float":
+            v = float(v)
+        elif f["type"] == "bool":
+            v = str(v).strip().lower() in ("1", "true", "yes", "on")
+        elif f["type"] == "file":
+            v = C.safe_path(v)
+        elif f["type"] == "dir":
+            v = C.safe_path(v, must_be_dir=True)
+        vals[f["name"]] = v
+    jid = uuid.uuid4().hex[:12]
+    d = JOBS / jid; (d / "out").mkdir(parents=True)
+    argv = op["argv"](vals, d / "out")
+    C.newjob(jid, p.ID, op["id"], argv)
+    asyncio.create_task(C.run_plugin(jid, p, op, argv))
+    return {"id": jid, "argv": argv}
+
+
+@app.get("/api/jobs")
+def jobs():
+    with closing(C.db()) as c:
+        rows = [dict(r) for r in c.execute("SELECT * FROM jobs ORDER BY created DESC LIMIT 100")]
+    for r in rows:
+        d = JOBS / r["id"]
+        r["wavs"] = len(list(d.rglob("*.wav"))) if d.is_dir() else 0
+    return rows
+
+
+@app.get("/api/jobs/{jid}")
+def job(jid: str):
+    with closing(C.db()) as c:
+        row = c.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+    if not row:
+        raise HTTPException(404)
+    d = JOBS / jid; log = d / "log.txt"
+    return {**dict(row),
+            "artifacts": sorted(str(f.relative_to(d)) for f in d.rglob("*") if f.is_file()),
+            "log": log.read_text(errors="replace")[-20000:] if log.exists() else ""}
+
+
+@app.get("/api/jobs/{jid}/file")
+def artifact(jid: str, path: str, request: Request):
+    f = C.job_dir(jid) / path
+    if not f.is_file():
+        raise HTTPException(404)
+    mime = "audio/wav" if f.suffix.lower() == ".wav" else "application/octet-stream"
+    return C.stream(f, request, mime)
+
+
+for _mod in (fh6_audio, reshade):
+    _mod.register(app, C)
+    C.plugins.append(_mod)
+
+app.mount("/", StaticFiles(directory="/app/ui", html=True), name="ui")

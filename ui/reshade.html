@@ -1,0 +1,405 @@
+<!doctype html><html lang="nl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ReShade Editor</title>
+<style>
+:root{--bg:#14121a;--pnl:#1d1a26;--ln:#332f40;--ac:#ff7a3c;--ok:#6cc24a;--bad:#ff5d5d}
+*{box-sizing:border-box}
+body{font:13px system-ui,sans-serif;background:var(--bg);color:#eee;margin:0;padding:.8rem}
+h1{font-size:1.2rem;margin:0 0 .5rem}h2{font-size:.95rem;color:var(--ac);margin:.8rem 0 .3rem}
+.cols{display:grid;grid-template-columns:340px 1fr 380px;gap:.8rem;height:calc(100vh - 70px)}
+.panel{background:var(--pnl);border:1px solid var(--ln);border-radius:8px;padding:.7rem;overflow:auto}
+label{display:block;margin:.35rem 0 .15rem;font-size:.78rem;color:#b9b3c6}
+input,select,button,textarea{font:inherit;padding:.3rem .45rem;background:#26222f;color:#eee;border:1px solid var(--ln);border-radius:4px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);color:#1a1010;border-color:var(--ac);font-weight:600}
+.row{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;margin-bottom:.4rem}
+a{color:var(--ac)}small{color:#8d869c}#msg{color:var(--ac)}
+.fx{border:1px solid var(--ln);border-radius:5px;margin-bottom:.35rem;background:#1a1723}
+.fx .hd{display:flex;justify-content:space-between;align-items:center;padding:.35rem .5rem;cursor:pointer;gap:.3rem}
+.fx .hd b{font-size:.85rem}.fx .hd small{color:#8d869c}
+.fx .bd{padding:.4rem .5rem;border-top:1px solid var(--ln);display:none}
+.fx.open .bd{display:block}
+.par{display:grid;grid-template-columns:110px 1fr 62px;gap:.35rem;align-items:center;margin:.25rem 0}
+.par label{margin:0;font-size:.75rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.par input[type=range]{padding:0}
+.act{border-color:var(--ac)}
+.tree-item{display:flex;gap:.4rem;align-items:center;padding:.15rem .3rem;cursor:pointer;border-radius:3px;font-size:.82rem}
+.tree-item:hover{background:#2a2636}
+#cvwrap{position:relative;background:#0d0b12;border-radius:6px;overflow:hidden;height:calc(100% - 130px)}
+#cv{width:100%;height:100%;object-fit:contain;display:block}
+#split{position:absolute;top:0;bottom:0;width:2px;background:#fff;cursor:ew-resize}
+#split:after{content:"⇔";position:absolute;top:45%;left:-9px;color:#fff}
+.tabs{display:flex;gap:.3rem;margin-bottom:.4rem}
+.tabs button.on{background:var(--ac);color:#1a1010;border-color:var(--ac)}
+textarea{width:100%;font-family:monospace;font-size:.75rem;resize:vertical}
+#vseek{flex:1;min-width:120px}
+</style>
+<h1>ReShade Editor <small>— effects uit .fx op de server, preview is een browser-benadering</small></h1>
+<div class="row"><a href="/">← ModLab</a><span id="msg"></span>
+ <button onclick="loadEffects()">⟳ Effects laden</button>
+ <select id="pack"><option value="">alle packs</option></select>
+ <input id="q" placeholder="zoek effect…" style="width:150px" oninput="renderCatalog()">
+</div>
+<div class="cols">
+ <!-- LINKS: effecten -->
+ <div class="panel">
+  <h2>Actief (<span id="ncount">0</span>)</h2>
+  <div id="active"></div>
+  <h2>Alle effecten</h2>
+  <div id="catalog"></div>
+ </div>
+ <!-- MIDDEN: preview -->
+ <div class="panel">
+  <div class="row">
+   <input type="file" id="srcfile" accept="image/*,video/*" onchange="if(this.files[0])loadFile(this.files[0])">
+   <button onclick="saveToFiles()">💾 bewaar in bestanden</button>
+   <button onclick="rtab(2)">uit bestanden</button>
+   <label style="margin:0"><input type="checkbox" id="showsplit" checked onchange="paint()"> before/after</label>
+   <button title="split omdraaien" onclick="SPLITDIR*=-1;paint()">⇄</button>
+   <label style="margin:0">kwaliteit
+    <select id="qual" onchange="QUAL=+this.value;resetup()">
+     <option value="480">480p</option><option value="720">720p</option>
+     <option value="960" selected>960p</option><option value="1600">vol</option></select></label>
+   <button onclick="process()">⟳</button>
+  </div>
+  <div class="row" id="videobar" style="display:none">
+   <button id="playbtn" onclick="togglePlay()">▶</button>
+   <input type="range" id="vseek" step="0.05" value="0" oninput="seek(+this.value)">
+   <span id="vtime">0.0s</span><span id="vdur"></span>
+   <label style="margin:0"><input type="checkbox" id="vloop" onchange="if(MEDIA)MEDIA.el.loop=this.checked"> loop</label>
+   <button id="recbtn" onclick="toggleRec()">⏺ record</button>
+  </div>
+  <div id="cvwrap"><canvas id="cv"></canvas><div id="split" style="left:50%"></div></div>
+  <small>Sleep de witte lijn voor before/after, ⇄ draait de kanten om. Depth-effects (MXAO/DOF) en LUT
+  hebben geen preview. Video: effecten draaien live per frame op preview-kwaliteit.</small>
+ </div>
+ <!-- RECHTS: ini + bestanden -->
+ <div class="panel">
+  <div class="tabs"><button id="t1" class="on" onclick="rtab(1)">INI</button>
+   <button id="t2" onclick="rtab(2)">Bestanden</button></div>
+  <div id="rp1">
+   <div class="row"><button class="pri" onclick="regen()">Genereer</button>
+    <button onclick="saveINI()">💾 Save</button>
+    <button onclick="loadINIFile()">📂 Load</button>
+    <label style="margin:0"><input type="checkbox" id="auto" checked> auto</label></div>
+   <textarea id="ini" rows="26" oninput="manual=true"></textarea>
+  </div>
+  <div id="rp2" style="display:none">
+   <div class="row"><button onclick="refreshTree()">⟳</button>
+    <button onclick="mkdir()">+ Map</button>
+    <button onclick="uplFile()">↑ Upload</button></div>
+   <div id="tree"></div>
+  </div>
+ </div>
+</div>
+<script>
+const $=i=>document.getElementById(i);const say=t=>$('msg').textContent=t;
+let EFFECTS=[],ACTIVE=[],manual=false,curPath='';
+/* ---- media state ---- */
+let MEDIA=null, ORIGC=document.createElement('canvas'), OCTX=ORIGC.getContext('2d',{willReadFrequently:true});
+let PROC=null, PW=0, PH=0, QUAL=960, SPLITX=.5, SPLITDIR=1, dirty=true, rec=null, chunks=[];
+
+/* ================= bron laden ================= */
+function loadFile(f){
+  const url=URL.createObjectURL(f);
+  if(f.type.startsWith('video')||/\.(mp4|webm|mov|mkv)$/i.test(f.name)) loadVideo(url,f);
+  else loadImage(url,f);
+}
+function loadImage(url,f){
+  const im=new Image();
+  im.onload=()=>{MEDIA={type:'image',el:im,url,file:f};
+    $('videobar').style.display='none';
+    resetup();say('afbeelding geladen');};
+  im.src=url;
+}
+function loadVideo(url,f){
+  const v=document.createElement('video');
+  v.muted=true; v.playsInline=true; v.loop=false;
+  v.onloadedmetadata=()=>{MEDIA={type:'video',el:v,url,file:f};
+    $('videobar').style.display='';
+    $('vdur').textContent=v.duration.toFixed(1)+'s'; $('vseek').max=v.duration;
+    resetup();say('video geladen — ▶ om te spelen');};
+  v.onseeked=()=>{dirty=true};
+  v.onplay=()=>{$('playbtn').textContent='⏸'};
+  v.onpause=()=>{$('playbtn').textContent='▶';dirty=true};
+  v.src=url;
+}
+async function loadServer(path){
+  const r=await fetch('/api/reshade/download?path='+encodeURIComponent(path));
+  const b=await r.blob(); const url=URL.createObjectURL(b);
+  if(/\.(mp4|webm|mov|mkv)$/i.test(path)) loadVideo(url,{name:path});
+  else loadImage(url,{name:path});
+}
+function resetup(){
+  if(!MEDIA)return;
+  const w=MEDIA.type==='image'?MEDIA.el.naturalWidth:MEDIA.el.videoWidth;
+  const h=MEDIA.type==='image'?MEDIA.el.naturalHeight:MEDIA.el.videoHeight;
+  if(!w||!h)return;
+  const s=Math.min(1,QUAL/w);
+  PW=Math.round(w*s); PH=Math.round(h*s);
+  ORIGC.width=PW; ORIGC.height=PH;
+  const cv=$('cv'); cv.width=PW; cv.height=PH;
+  drawOrig(); process();
+}
+function drawOrig(){ if(MEDIA) OCTX.drawImage(MEDIA.el,0,0,PW,PH); }
+function saveToFiles(){
+  if(!MEDIA||!MEDIA.file||!MEDIA.file.name){say('niets te bewaren (bron komt uit bestanden)');return}
+  const sub=MEDIA.type==='video'?'videos':'screenshots';
+  const fd=new FormData(); fd.append('file',MEDIA.file);
+  fetch('/api/reshade/upload?path='+sub,{method:'POST',body:fd})
+   .then(r=>r.ok?say('bewaard in '+sub+'/'):say('bewaren mislukt'))
+   .then(()=>refreshTree());
+}
+/* ---- video besturing ---- */
+function togglePlay(){ if(!MEDIA||MEDIA.type!=='video')return;
+  MEDIA.el.paused?MEDIA.el.play():MEDIA.el.pause(); }
+function seek(t){ if(!MEDIA||MEDIA.type!=='video')return; MEDIA.el.currentTime=t; dirty=true; }
+function toggleRec(){
+  if(rec){rec.stop();return}
+  chunks=[];
+  let mime='video/webm;codecs=vp9';
+  if(!MediaRecorder.isTypeSupported(mime)) mime='video/webm';
+  rec=new MediaRecorder($('cv').captureStream(30),{mimeType:mime});
+  rec.ondataavailable=e=>chunks.push(e.data);
+  rec.onstop=()=>{const b=new Blob(chunks,{type:'video/webm'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(b);
+    a.download='reshade_preview.webm';a.click();
+    rec=null;$('recbtn').textContent='⏺ record';say('opname bewaard als webm');};
+  rec.start(); $('recbtn').textContent='■ stop';
+  if(MEDIA&&MEDIA.type==='video')MEDIA.el.play();
+  say('opnemen… bewerk sliders live mee');
+}
+/* ---- frame loop ---- */
+function tick(){
+  requestAnimationFrame(tick);
+  if(!MEDIA||MEDIA.type!=='video')return;
+  const v=MEDIA.el;
+  if(!v.paused){ drawOrig(); process(); $('vtime').textContent=v.currentTime.toFixed(1)+'s';
+    if(document.activeElement!==$('vseek')) $('vseek').value=v.currentTime; }
+  else if(dirty){ dirty=false; drawOrig(); process();
+    $('vtime').textContent=v.currentTime.toFixed(1)+'s'; }
+}
+requestAnimationFrame(tick);
+
+/* ================= effecten (ongewijzigd) ================= */
+async function loadEffects(){
+ EFFECTS=await (await fetch('/api/reshade/effects')).json();
+ $('pack').innerHTML='<option value="">alle packs</option>'+
+  [...new Set(EFFECTS.map(e=>e.pack))].map(p=>`<option>${p}</option>`).join('');
+ renderCatalog();say(`${EFFECTS.length} effects geladen`);
+}
+function renderCatalog(){
+ const q=$('q').value.toLowerCase(),pk=$('pack').value;
+ const list=EFFECTS.filter(e=>(!pk||e.pack===pk)&&(!q||e.file.toLowerCase().includes(q)||
+  e.techniques.join(' ').toLowerCase().includes(q)));
+ $('catalog').innerHTML=list.map((e)=>{
+  const idx=EFFECTS.indexOf(e);
+  const on=ACTIVE.some(a=>a.file===e.file);
+  return `<div class="fx ${on?'act':''}"><div class="hd">
+   <b>${e.file}</b><small>${e.pack} · ${e.techniques.length} tech · ${e.uniforms.length} par</small>
+   <button onclick="addFx(${idx})">${on?'−':'+'}</button></div></div>`;
+ }).join('')||'<small>geen treffers</small>';
+}
+function addFx(i){
+ const e=EFFECTS[i];
+ const k=ACTIVE.findIndex(a=>a.file===e.file);
+ if(k>=0)ACTIVE.splice(k,1);
+ else{
+  const params={};for(const u of e.uniforms)params[u.name]=u.default;
+  ACTIVE.push({file:e.file,pack:e.pack,techniques:e.techniques,params,open:true,spec:e.uniforms});
+ }
+ renderCatalog();renderActive();regen();process();
+}
+function renderActive(){
+ $('ncount').textContent=ACTIVE.length;
+ $('active').innerHTML=ACTIVE.map((a,i)=>`<div class="fx ${a.open?'open':''}">
+  <div class="hd" onclick="ACTIVE[${i}].open=!ACTIVE[${i}].open;renderActive()">
+   <b>${a.file}</b><small>${a.techniques.join(', ')}</small>
+   <span><button onclick="event.stopPropagation();mv(${i},-1)">↑</button>
+   <button onclick="event.stopPropagation();mv(${i},1)">↓</button>
+   <button onclick="event.stopPropagation();addFx(${EFFECTS.findIndex(e=>e.file===a.file)})">×</button></span></div>
+  <div class="bd">${a.spec.map(u=>parRow(i,u)).join('')}</div>
+ </div>`).join('');
+}
+function mv(i,d){const j=i+d;if(j<0||j>=ACTIVE.length)return;
+ [ACTIVE[i],ACTIVE[j]]=[ACTIVE[j],ACTIVE[i]];renderActive();regen();process()}
+function parRow(i,u){
+ const v=ACTIVE[i].params[u.name];
+ const set=`oninput="setPar(${i},'${u.name}',this)"`;
+ if(u.type==='bool')return `<div class="par"><label title="${u.name}">${u.label}</label>
+  <input type="checkbox" ${v?'checked':''} ${set}><span></span></div>`;
+ if(u.items&&u.items.length)return `<div class="par"><label title="${u.name}">${u.label}</label>
+  <select ${set}>${u.items.map((it,k)=>`<option value="${k}" ${k===(v|0)?'selected':''}>${it}</option>`).join('')}</select><span></span></div>`;
+ if(Array.isArray(v))
+  return v.map((x,k)=>`<div class="par"><label title="${u.name}">${u.label}${v.length>1?' '+['R','G','B','A'][k]:''}</label>
+   <input type="number" step="0.01" value="${x}" oninput="setParVec(${i},'${u.name}',${k},this)"><span></span></div>`).join('');
+ const mn=u.min??0,mx=u.max??(u.type==='int'?10:1),st=u.step??(u.type==='int'?1:0.01);
+ return `<div class="par"><label title="${u.name}">${u.label}</label>
+  <input type="range" min="${mn}" max="${mx}" step="${st}" value="${v}" ${set}>
+  <input type="number" step="${st}" value="${v}" ${set} style="width:60px"></div>`;
+}
+function setPar(i,n,el){
+ const u=ACTIVE[i].spec.find(x=>x.name===n);
+ ACTIVE[i].params[n]=u.type==='bool'?el.checked:+el.value;
+ if(el.type==='range')el.nextElementSibling.value=el.value;
+ if(el.type==='number'&&el.previousElementSibling&&el.previousElementSibling.type==='range')
+  el.previousElementSibling.value=el.value;
+ regen();process();
+}
+function setParVec(i,n,k,el){ACTIVE[i].params[n][k]=+el.value;regen();process()}
+
+/* ================= INI (ongewijzigd) ================= */
+async function regen(){
+ if(manual&&!$('auto').checked)return;
+ manual=false;
+ const r=await fetch('/api/reshade/generate',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({active:ACTIVE})});
+ $('ini').value=(await r.json()).ini;
+}
+async function saveINI(){
+ const p=prompt('Pad onder /data/reshade/','presets/mijn_preset.ini');if(!p)return;
+ await fetch('/api/reshade/ini',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({path:p,content:$('ini').value})});
+ say('opgeslagen: '+p);refreshTree();
+}
+async function loadINIFile(){
+ const p=prompt('INI-pad onder /data/reshade/','presets/mijn_preset.ini');if(!p)return;
+ const r=await fetch('/api/reshade/ini?path='+encodeURIComponent(p));
+ if(!r.ok)return say('niet gevonden');
+ applyINI((await r.json()).content);say('geladen: '+p);
+}
+function applyINI(text){
+ const sec={};const lines=text.split(/\r?\n/);let cur=null;
+ for(const l of lines){
+  const m=l.match(/^\[(.+)\]$/);
+  if(m){cur=m[1];sec[cur]=sec[cur]||{};continue}
+  const kv=l.match(/^([^=]+)=(.*)$/);if(!kv)continue;
+  if(cur)sec[cur][kv[1].trim()]=kv[2].trim();
+ }
+ ACTIVE=[];
+ for(const e of EFFECTS){
+  const s=sec[e.file];if(!s)continue;
+  const params={};for(const u of e.uniforms){
+   let v=u.default;
+   if(s[u.name]!==undefined){
+    const raw=s[u.name];
+    if(u.type==='bool')v=raw==='1'||raw==='true';
+    else if(Array.isArray(v))v=raw.split(',').map(Number);
+    else if(u.type==='int'||u.items)v=parseInt(raw,10);
+    else v=parseFloat(raw);
+   }
+   params[u.name]=v;
+  }
+  ACTIVE.push({file:e.file,pack:e.pack,techniques:e.techniques,params,open:false,spec:e.uniforms});
+ }
+ renderCatalog();renderActive();$('ini').value=text;manual=true;process();
+}
+function rtab(n){$('rp1').style.display=n===1?'':'none';$('rp2').style.display=n===2?'':'none';
+ $('t1').classList.toggle('on',n===1);$('t2').classList.toggle('on',n===2);if(n===2)refreshTree()}
+
+/* ================= bestanden ================= */
+async function refreshTree(){
+ const j=await (await fetch('/api/reshade/files?path='+encodeURIComponent(curPath))).json();
+ let h=curPath?`<div class="tree-item" onclick="nav('${curPath.split('/').slice(0,-1).join('/')}')">📁 ..</div>`:'';
+ h+=j.items.map(it=>`<div class="tree-item" onclick="${it.is_dir?`nav('${it.path}')`:`openF('${it.path}')`}">
+  ${it.is_dir?'📁':(it.name.endsWith('.ini')?'⚙️':(/\.(mp4|webm|mov|mkv)$/i.test(it.name)?'🎬':(/\.(png|jpe?g|webp)$/i.test(it.name)?'🖼️':'📄')))} ${it.name}</div>`).join('');
+ $('tree').innerHTML=h||'<small>leeg</small>';
+}
+function nav(p){curPath=p;refreshTree()}
+function openF(p){
+ if(p.endsWith('.ini')){
+  fetch('/api/reshade/ini?path='+encodeURIComponent(p)).then(r=>r.json())
+   .then(j=>{applyINI(j.content);rtab(1);say('ini geladen')});
+ } else if(/\.(png|jpe?g|webp|mp4|webm|mov|mkv)$/i.test(p)) loadServer(p);
+}
+function mkdir(){const n=prompt('Mapnaam');if(!n)return;
+ fetch('/api/reshade/mkdir',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({path:(curPath?curPath+'/':'')+n})}).then(refreshTree)}
+function uplFile(){const i=document.createElement('input');i.type='file';i.onchange=async()=>{
+ const fd=new FormData();fd.append('file',i.files[0]);
+ await fetch('/api/reshade/upload?path='+encodeURIComponent(curPath),{method:'POST',body:fd});refreshTree()};i.click()}
+
+/* ================= preview pipeline ================= */
+const P=(ps,...n)=>{for(const k of n){for(const u of Object.keys(ps))if(u.toLowerCase().includes(k))return ps[u]}return null};
+function boxblur(d,w,h,r){
+ if(r<1)return d;const o=new Float32Array(d.length),t=new Float32Array(d.length);
+ for(let c=0;c<3;c++){
+  for(let y=0;y<h;y++){let s=0;for(let k=-r;k<=r;k++)s+=d[(y*w+Math.min(w-1,Math.max(0,k)))*3+c];
+   for(let x=0;x<w;x++){t[(y*w+x)*3+c]=s/(2*r+1);
+    s+=d[(y*w+Math.min(w-1,x+r+1))*3+c]-d[(y*w+Math.max(0,x-r))*3+c]}}
+  for(let x=0;x<w;x++){let s=0;for(let k=-r;k<=r;k++)s+=t[(Math.min(h-1,Math.max(0,k))*w+x)*3+c];
+   for(let y=0;y<h;y++){o[(y*w+x)*3+c]=s/(2*r+1);
+    s+=t[(Math.min(h-1,y+r+1)*w+x)*3+c]-t[(Math.max(0,y-r)*w+x)*3+c]}}
+ }
+ return o;
+}
+const HANDLERS=[
+ [/level/i,ps=>(x)=>{const bp=P(ps,'blackpoint')??[0,0,0],wp=P(ps,'whitepoint')??[255,255,255];
+  for(let i=0;i<x.length;i+=3)for(let c=0;c<3;c++){
+   const v=x[i+c]*255;x[i+c]=Math.min(1,Math.max(0,(v-bp[c])/Math.max(1,wp[c]-bp[c])))}}],
+ [/curve/i,ps=>(x)=>{const c=P(ps,'contrast')??0;const k=1/(1-Math.min(.95,c));
+  for(let i=0;i<x.length;i++)x[i]=Math.min(1,Math.max(0,(x[i]-.5)*k+.5))}],
+ [/vibrance|colourful/i,ps=>(x)=>{const v=P(ps,'vibrance','colourfulness')??0;
+  for(let i=0;i<x.length;i+=3){const l=(x[i]+x[i+1]+x[i+2])/3,mx=Math.max(x[i],x[i+1],x[i+2]);
+   const s=v*(1-(mx-l));for(let c=0;c<3;c++)x[i+c]=l+(x[i+c]-l)*(1+s)}}],
+ [/contrastbrightness|cbs/i,ps=>(x)=>{const b=P(ps,'brightness')??0,c=P(ps,'contrast')??0,s=P(ps,'saturation')??0;
+  for(let i=0;i<x.length;i+=3){const l=(x[i]+x[i+1]+x[i+2])/3;
+   for(let cc=0;cc<3;cc++){let v=x[i+cc]+b;v=(v-.5)*(1+c)+.5;v=l+(v-l)*(1+s);
+    x[i+cc]=Math.min(1,Math.max(0,v))}}}],
+ [/bloom/i,ps=>(x,w,h)=>{const i0=P(ps,'intensity')??0,th=P(ps,'threshold')??0.7;
+  const hi=new Float32Array(x.length);
+  for(let i=0;i<x.length;i++){const l=(x[i]+x[i+1]+x[i+2])/3;
+   const f=l>th?(l-th)/(1-th):0;hi[i]=x[i]*f}
+  const b=boxblur(hi,w,h,6);
+  for(let i=0;i<x.length;i++)x[i]=Math.min(1,x[i]+b[i]*i0)}],
+ [/vignette/i,ps=>(x,w,h)=>{const v=P(ps,'intensity')??0,r=P(ps,'radius')??1;
+  const cx=w/2,cy=h/2,mx=Math.hypot(cx,cy);
+  for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){
+   const d=Math.hypot(xx-cx,y-cy)/mx;const f=1-v*Math.max(0,d-(1-r))**2;
+   const i=(y*w+xx)*3;x[i]*=f;x[i+1]*=f;x[i+2]*=f}}],
+ [/grain/i,ps=>(x)=>{const v=(P(ps,'intensity')??0)*0.2;
+  for(let i=0;i<x.length;i++)x[i]=Math.min(1,Math.max(0,x[i]+(Math.random()-.5)*v))}],
+ [/sharpen|cas/i,ps=>(x,w,h)=>{const s=Math.min(1.5,P(ps,'sharp','strength')??0);
+  if(!s)return;const b=boxblur(x,w,h,1);
+  for(let i=0;i<x.length;i++)x[i]=Math.min(1,Math.max(0,x[i]+(x[i]-b[i])*s))}],
+ [/technicolor|sepia|dpx/i,ps=>(x)=>{const p=P(ps,'power','strength')??0,s=P(ps,'saturation')??0;
+  for(let i=0;i<x.length;i+=3){const l=.299*x[i]+.587*x[i+1]+.114*x[i+2];
+   let r=l+(x[i]-l)*(1+s),g=l+(x[i+1]-l)*(1+s),b=l+(x[i+2]-l)*(1*s+0);
+   b=l+(x[i+2]-l)*(1+s);
+   r=r*(1+p*.15)+p*.05;g=g*(1+p*.05);b=b*(1-p*.05);
+   x[i]=Math.min(1,r);x[i+1]=Math.min(1,g);x[i+2]=Math.min(1,b)}}],
+ [/hdr/i,ps=>(x,w,h)=>{const p=P(ps,'power')??0.5;const b=boxblur(x,w,h,12);
+  for(let i=0;i<x.length;i++)x[i]=Math.min(1,Math.max(0,x[i]+(x[i]-b[i])*p))}],
+];
+function process(){
+ if(!MEDIA||!PW)return;
+ const d=OCTX.getImageData(0,0,PW,PH);
+ const x=new Float32Array(PW*PH*3);
+ for(let i=0,p=0;i<x.length;i+=3,p+=4){x[i]=d.data[p]/255;x[i+1]=d.data[p+1]/255;x[i+2]=d.data[p+2]/255}
+ for(const a of ACTIVE){const h0=HANDLERS.find(([re])=>re.test(a.file));if(h0)h0[1](a.params)(x,PW,PH)}
+ const out=new Uint8ClampedArray(PW*PH*4);
+ for(let i=0,p=0;i<x.length;i+=3,p+=4){
+  out[p]=x[i]*255;out[p+1]=x[i+1]*255;out[p+2]=x[i+2]*255;out[p+3]=255}
+ PROC=new ImageData(out,PW,PH);
+ paint();
+}
+function paint(){
+ if(!PROC)return;
+ const ctx=$('cv').getContext('2d');
+ ctx.putImageData(PROC,0,0);
+ if($('showsplit').checked){
+  const sx=Math.round(PW*SPLITX);
+  ctx.save();ctx.beginPath();
+  if(SPLITDIR===1)ctx.rect(0,0,sx,PH);else ctx.rect(sx,0,PW-sx,PH);
+  ctx.clip();ctx.drawImage(ORIGC,0,0);ctx.restore();
+ }
+}
+/* split-sleepen */
+let dragS=false;
+$('split').addEventListener('mousedown',e=>{dragS=true;e.preventDefault()});
+document.addEventListener('mousemove',e=>{if(!dragS)return;
+ const r=$('cvwrap').getBoundingClientRect();
+ SPLITX=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));
+ $('split').style.left=(SPLITX*100)+'%';paint()});
+document.addEventListener('mouseup',()=>dragS=false);
+
+loadEffects();refreshTree();
+</script></html>

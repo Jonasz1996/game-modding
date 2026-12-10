@@ -1,0 +1,172 @@
+# fh6synth: eigen motorgeluid voor Forza Horizon 6
+
+`fh6synth` maakt van je eigen opnames een volledig motorgeluid voor FH6 (één "EngineSynth-kanaal": zip + xml), in hetzelfde formaat als de Revolusound-mods:
+
+1. Het leest een **vol-gas-sweep** (Acc), een **gas-los-sweep** (Dec) en een **stationair**-opname.
+2. Het zoekt in elke opname de motorcycli (2 omwentelingen) en zo het toerental op elk moment.
+3. Het knipt naadloze **loops** op vaste toerentallen.
+4. Het schrijft de `.dat` (cyclusgrenzen) en `.txt` (index) die de game verwacht.
+5. Het codeert alles naar **MS-ADPCM** (48 kHz mono, blockAlign 70, eigen encoder) en pakt het in een **zip**, met een kanaal-**xml** erbij.
+6. Optioneel past het een **kopie** van een auto-xml aan, zodat die auto je nieuwe motor gebruikt.
+
+Het formaat zelf staat in `../FORMAT.md`.
+**Veiligheid:** de tool schrijft nooit in de game-map of op een netwerkshare. Paden met "Forza Horizon", `\\server\…`, `//server/…` of een gvfs/SMB-mount worden geweigerd. Alles komt in een lokale `out/`-map en kopiëren doe je zelf. Een netwerkschijf met een stationsletter (bv. `Z:`) kan de tool niet herkennen, dus gebruik daarvoor zelf een lokale map.
+
+---
+
+## Installatie
+
+Nodig: **Python 3.10 of nieuwer** plus twee pakketten, `numpy` en `scipy` (zie `requirements.txt`).
+Getest met Python 3.14, numpy 2.5 en scipy 1.18.
+**ffmpeg is optioneel.** WAV (8/16/24/32-bit, float, mono of stereo, elke samplerate) werkt zonder ffmpeg. Voor flac/mp3/m4a/ogg heb je ffmpeg nodig, of je zet die bestanden eerst zelf om naar WAV.
+
+Zet de map `fh6-audio` (met daarin `fh6synth/`) ergens neer, bv. `~/fh6-audio` of `C:\Users\<jij>\fh6-audio`. Alle commando's hieronder voer je uit **vanuit die map**.
+
+### Debian / Ubuntu / PikaOS
+```bash
+sudo apt install python3 python3-venv          # eenmalig
+sudo apt install ffmpeg                        # optioneel (alleen voor niet-WAV)
+cd ~/fh6-audio
+python3 -m venv .venv
+.venv/bin/pip install -r fh6synth/requirements.txt
+.venv/bin/python fh6synth/fh6synth.py --help
+```
+Heb je geen sudo maar wel `uv`? Dan werkt `uv venv .venv && uv pip install --python .venv/bin/python -r fh6synth/requirements.txt` ook. Zo is het op pikaosz4 geïnstalleerd.
+
+### Windows 10/11
+1. Installeer Python 3.11 of nieuwer, op een van twee manieren:
+   - van https://www.python.org/downloads/: zet in het installatiescherm het vinkje **"Add python.exe to PATH"** aan;
+   - of in PowerShell: `winget install Python.Python.3.12`.
+2. Optioneel ffmpeg: `winget install Gyan.FFmpeg` (open daarna een nieuw venster).
+3. In PowerShell of cmd:
+```powershell
+cd C:\Users\<jij>\fh6-audio
+py -m venv .venv
+.venv\Scripts\pip install -r fh6synth\requirements.txt
+.venv\Scripts\python fh6synth\fh6synth.py --help
+```
+Je hoeft de venv niet te "activeren". Roep altijd `.venv\Scripts\python` aan, zoals hierboven.
+Gebruik je toch `.venv\Scripts\Activate.ps1`, dan moet PowerShell scripts toestaan: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. Zonder Activate is dat niet nodig.
+
+> In de voorbeelden hieronder staat `PY` voor `.venv/bin/python` (Linux) of `.venv\Scripts\python` (Windows), en `/` mag op Windows `\` zijn.
+
+---
+
+## Snel testen (offline, zonder eigen opnames)
+```bash
+PY fh6synth/fh6synth.py synth-test testmotor --cyl 8 --template samples/zips/G_V8RST_FOR_Coyote_Race_1_Exh.xml
+cd testmotor
+PY ../fh6synth/fh6synth.py build config.json --dry-run      # toont wat er zou gebeuren
+PY ../fh6synth/fh6synth.py build config.json --wav-preview  # bouwt echt (~1 min)
+```
+Dit maakt een kunstmatige V8 (sweeps + idle) en bouwt er een motor van in `testmotor/out/`. Er is geen internet of game voor nodig.
+Heb je de map `samples/` niet (alleen op pikaosz4), laat `--template` dan weg. Dan maakt de tool geen kanaal-xml en geeft hij daar een melding over.
+
+---
+
+## Wat je opneemt
+Per kanaal (meestal de uitlaat `Exh`, eventueel motorruimte `Eng` en inlaat `Int`):
+| opname | hoe | duur |
+|---|---|---|
+| Acc-sweep | vol gas van laag naar hoog toerental, zonder te schakelen (dyno, of 2e/3e versnelling) | 5–15 s |
+| Dec-sweep | gas los van hoog naar laag | 5–15 s |
+| Stationair | motor in z'n vrij | 5–10 s |
+| (optioneel) constante opnames | vast toerental, bv. 3000 rpm | 3–5 s per stuk |
+
+Tips: houd rijwind, muziek en praten weg. Een vaste microfoonpositie (achter de uitlaat, op ±1 m) werkt het best. Noteer ongeveer bij welk toerental elke sweep begint en eindigt; ±15% nauwkeurig is genoeg.
+
+---
+
+## Commando's
+| commando | wat het doet | voorbeeld |
+|---|---|---|
+| `build <config> [--dry-run] [--wav-preview] [--out MAP]` | bouwt zip(s), xml en optioneel een auto-xml | `PY fh6synth/fh6synth.py build mijnv8/config.json --dry-run` |
+| `analyze <audio> --cyl N --rpm-start R [--rpm-end R] [--start s] [--end s]` | toont het gedetecteerde toerental door de opname heen. Gebruik dit eerst om je opname te controleren | `PY fh6synth/fh6synth.py analyze mijnv8/acc.wav --cyl 8 --rpm-start 1500 --rpm-end 7000` |
+| `inspect <zip>` | toont de inhoud van een motorzip (bestanden, .txt, rpm-bereik) | `PY fh6synth/fh6synth.py inspect mijnv8/out/mediapc/Audio/EngineSynth/G_V8NM_Jonas_Race_1_Exh.zip` |
+| `extract <zip> <map>` | pakt een (Deflate-)motorzip uit en zet de wav's om naar gewone PCM om te beluisteren | `PY fh6synth/fh6synth.py extract samples/zips/G_V8RST_FOR_Coyote_Race_1_Exh.zip coyote_wavs` |
+| `synth-test <map> [--cyl N] [--template xml]` | maakt een synthetische testmotor + config | zie hierboven |
+| `roundtrip <zip> --cyl N [--out MAP]` | herbouwt een bestaande motor uit zijn eigen sweeps en vergelijkt (zelftest) | `PY fh6synth/fh6synth.py roundtrip samples/zips/G_V8RST_FOR_Coyote_Race_1_Exh.zip --cyl 8` |
+
+`extract` en `roundtrip` werken alleen op Deflate-zips, zoals die van mods. De originele game-zips gebruiken een eigen Forza-compressie.
+
+---
+
+## config.json
+Begin met een kopie van `config_voorbeeld.json`, in een eigen map naast je opnames. Velden die met `_` beginnen zijn commentaar. Paden zijn relatief ten opzichte van de config.
+
+```json
+{
+  "name": "G_V8NM_Jonas_Race_1",
+  "cylinders": 8,
+  "peak_db": -3.0,
+  "template_xml": "../samples/zips/G_V8RST_FOR_Coyote_Race_1_Exh.xml",
+  "channels": {
+    "Exh": {
+      "Acc":  { "sweep": "acc.wav", "rpm_start": 1500, "rpm_end": 7000, "num_loops": 13 },
+      "Dec":  { "sweep": "dec.wav", "rpm_start": 7000, "rpm_end": 1300, "num_loops": 13 },
+      "Idle": { "file": "idle.wav", "rpm": 850, "cycles": 32 }
+    }
+  },
+  "car": { "engine_xml": "NIS_370Z_10-Engine.xml", "levels": ["Stock","Street","Sport","Race"] }
+}
+```
+
+Algemeen:
+| veld | betekenis |
+|---|---|
+| `name` | motornaam zonder kanaal. De gewoonte is `G_<cil><aanzuiging><tijdperk>_<regio>_<klasse>_<nr>`: G=benzine/D=diesel, N=atmosferisch, T=turbo, TT=biturbo, SC=compressor, M/C/V=modern/klassiek/vintage. Kies een naam die nog niet bestaat |
+| `cylinders` | aantal cilinders. Helpt de cyclus te onderscheiden van de ontstekingsfrequentie |
+| `peak_db` | normalisatie: alle bestanden krijgen dezelfde gain, zodat de piek op −3 dBFS ligt (zoals RST). `null` = niet normaliseren |
+| `template_xml` | bestaande motor-xml als basis voor de kanaal-xml (volume- en mixcurves). `MinRPM` wordt het stationair toerental. Kan ook per kanaal |
+| `car.engine_xml` | optioneel: kopie van `media/Audio/ModularCars/<AUTO>-Engine.xml`. De tool zet daarin Engine/Exhaust/Intake op je nieuwe kanalen, op de niveaus in `levels`. `rpm_scalar` overschrijft de RPMScalar |
+
+Per kanaal (`Exh`, `Eng`, `Int`), in `Acc` en `Dec`:
+| veld | betekenis |
+|---|---|
+| `sweep` | de opname |
+| `rpm_start`, `rpm_end` | toerental bij begin en eind van de opname, ongeveer |
+| `start_s`, `end_s` | knip de opname (seconden), bv. om schakelen of stilte weg te halen |
+| `num_loops` / `loops` | aantal loops (standaard 13, gelijk verdeeld) of een exacte lijst, bv. `[2000, 2500, 3000]` |
+| `cycles` | `{ "3000": 44 }`: cycli per loop. Standaard 32 (laagste) tot 64 (hoogste), zoals RST |
+| `grains_per_loop` | uit hoeveel opeenvolgende cycli een loop gemaakt wordt (standaard 6) |
+| `loops_from` | `{ "3000": "constant_3000.wav" }`: maak die loop uit een aparte constante opname. Klinkt levendiger |
+| `dec_order` | `granules` (standaard), `audio` of `keep`: hoe een dalende Dec-sweep oplopend wordt opgeslagen |
+| `master_volume` | (op kanaalniveau) overschrijft MasterVolume in de xml |
+| `eq` | (op kanaalniveau) klankkleur, bv. `{"lowpass": 1800, "gain_db": -4}` voor motorruimte (Eng) of `{"highpass": 250, "lowpass": 7000, "gain_db": -8}` voor inlaat (Int). Zo kun je Eng en Int uit dezelfde opname maken, en heeft de auto een volledig eigen motor: geen gedeelde standaardmotor meer, dus geen andere auto die meeverandert |
+
+En `Idle`: `file`, `rpm` (wordt ook `MinRPM`), `cycles` (standaard 32).
+
+---
+
+## Installeren in de game (doe je zelf)
+De tool schrijft naar `<config-map>/out/mediapc/Audio/…`. Zo zet je het in de game:
+
+1. **Back-up** van wat je gaat overschrijven, bv. in PowerShell op de gaming-pc:
+```powershell
+$g = "C:\Games\Forza Horizon 6\mediapc\Audio"
+$b = "C:\Games\FH6_backup_$(Get-Date -Format yyyyMMdd_HHmmss)"
+New-Item -ItemType Directory $b | Out-Null
+Copy-Item "$g\EngineSynth" "$b\EngineSynth" -Recurse
+Copy-Item "$g\ModularCars" "$b\ModularCars" -Recurse
+```
+2. **Kopiëren**: `out\mediapc\Audio\EngineSynth\*.zip` en `*.xml` naar `C:\Games\Forza Horizon 6\mediapc\Audio\EngineSynth\`. Kopieer ook de aangepaste auto-xml naar `…\mediapc\Audio\ModularCars\`. Let op: die map heet `ModularCars`, met een s.
+```powershell
+Copy-Item "C:\Users\<jij>\fh6-audio\mijnv8\out\mediapc\*" "C:\Games\Forza Horizon 6\mediapc\" -Recurse
+```
+   Vanaf Linux kan dat via de gemounte share met `cp -r`. Doe dat met de hand, de tool doet het niet.
+3. Start de game. Nieuwe motornamen worden door de ZipLoader (`wevtapi.dll`) ingeladen. Controleer `fh6_ziploader.log` op een `APPENDED`-regel met je motornaam.
+4. **Terugdraaien**: zet de mappen uit de back-up terug, of verwijder je eigen zip, xml en auto-xml.
+
+Gebruik je Vortex: dat beheert `mediapc` ook (hardlinks). Zet je eigen bestanden er liever als eigen Vortex-mod in, anders kan Vortex ze bij een "purge" weghalen of overschrijven.
+
+---
+
+## Delen
+Deel alleen audio die van **jezelf** is of die een vrije licentie heeft (**CC0** of een licentie die herverdelen toestaat). Vermeld de licentie in je mod. Geluid uit games, video's of betaalde sample packs mag je niet zomaar doorgeven. Dat geldt ook voor de zips van andere mods (bv. Revolusound): gebruik die alleen lokaal als voorbeeld of template.
+
+## Bekende beperkingen
+- Loops die uit een sweep gemaakt worden, zijn een paar herhaalde cycli. Ze klinken iets statischer dan constante opnames (`loops_from`).
+- Onder het laagste of boven het hoogste toerental van de sweep wordt gepitcht. Boven 5% krijg je een waarschuwing.
+- Bij veel bijgeluid kan de detectie het spoor kwijtraken. Controleer met `analyze` en geef `rpm_start`/`rpm_end` op.
+- Een volledige build duurt ongeveer een minuut per kanaal, door de encoder in pure Python.
+- Nog niet in de game getest; zie de open punten in `../FORMAT.md`.

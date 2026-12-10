@@ -1,0 +1,10 @@
+services:
+  modlab:
+    build: .
+    image: modlab:latest
+    restart: unless-stopped
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["./data:/data"]
+    environment:
+      MODLAB_DATA: /data
+      FREESOUND_API_KEY: ${FREESOUND_API_KEY}
