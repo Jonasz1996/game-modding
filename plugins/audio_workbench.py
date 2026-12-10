@@ -176,7 +176,7 @@ def register(app, C):
                     raw = data["wav"][name]
                     wav = msadpcm.parse_wav(raw)
                     if wav["fmt"]["tag"] == 2:
-                        pcm = msadpcm.decode(raw).astype(np.float64)
+                        pcm = msadpcm.decode(raw).astype(np.float64) / 32768.0  # int16 -> -1..1 (anders hard geclipt)
                         audio.write_pcm16(decoded / (Path(name).stem + ".wav"), pcm, wav["fmt"]["rate"])
                         row["metrics"] = audio.wav_metrics(decoded / (Path(name).stem + ".wav"))
                     elif wav["fmt"]["tag"] == 1:
@@ -203,10 +203,35 @@ def register(app, C):
             "rows": rows, "errors": errors,
             "cyl": int(cyl) if cyl else (guess_cyl(display_name, Path(zpath).name) or 8),
             "cyl_guessed": not cyl,
-            "vehicle": vehicle, "created": time.time(), "review_id": None,
+            "vehicle": vehicle, "created": time.time(), "review_id": None, "decode_v": 2,
         }
         save_meta(d, meta_out)
         return meta_out
+
+    def migrate_banks():
+        """Oudere banken zijn met hard geclipte WAV's opgeslagen (decode_v < 2): opnieuw decoderen uit source.zip
+        en de bijbehorende review-bank laten opnieuw aanmaken (die bevatte dezelfde geclipte audio)."""
+        for f in list(BANKS.glob("*/meta.json")):
+            try:
+                old = json.loads(f.read_text())
+                d = f.parent
+                if old.get("decode_v", 1) >= 2 or not (d / "source.zip").is_file():
+                    continue
+                tmp = d / "_redecode.zip"
+                shutil.copyfile(d / "source.zip", tmp)
+                shutil.rmtree(d / "audio", ignore_errors=True)
+                (d / "audio").mkdir()
+                new = parse_bank(tmp, d.name, old.get("name"), old.get("cyl"), old.get("vehicle"))
+                new.update(cyl_guessed=old.get("cyl_guessed", new.get("cyl_guessed")), created=old.get("created", new["created"]))
+                rid = old.get("review_id") or ""
+                if re.fullmatch(r"[0-9a-f]{12}", rid):
+                    shutil.rmtree(C.DATA / "banks" / rid, ignore_errors=True)
+                new["review_id"] = None
+                save_meta(d, new)
+            except Exception as e:  # een kapotte bank mag het opstarten niet blokkeren
+                print(f"[audio_workbench] migratie bank {f.parent.name} mislukt: {e}")
+
+    migrate_banks()
 
     async def save_upload_zip(file, d, limit=500 * 1024 * 1024):
         filename = clean(file.filename, "engine.zip")
@@ -289,6 +314,37 @@ def register(app, C):
         return {"bank": bank_summary(meta), "vehicle": veh, "replaced_assets": replaced,
                 "manifests": meta["manifests"], "errors": meta["errors"],
                 "assets": {r: read_asset(veh, r) for r in ("car_xml", "engine_xml")}}
+
+    class PathUpload:
+        """Laat een bestand op schijf zich gedragen als een UploadFile (voor import_bank)."""
+        def __init__(self, path):
+            self.filename, self._f = Path(path).name, open(path, "rb")
+
+        async def read(self, n=-1):
+            return self._f.read(n)
+
+        async def close(self):
+            self._f.close()
+
+    @app.post("/api/workbench/import-car")
+    async def wb_import_car(body: dict):
+        """Stap 01 vanuit de game-bron: originele motor van een auto (zip + EngineSynth-xml + auto-xml) als basis."""
+        export = getattr(C, "cars_export_for_base", None)
+        if export is None:
+            raise HTTPException(500, "Game-koppeling niet geladen.")
+        got = await asyncio.to_thread(export, str(body.get("code") or ""), body.get("engine") or None)
+        veh = clean(got["code"], "")
+        assets = {}
+        for role, key in (("car_xml", "car_xml"), ("engine_xml", "engine_xml")):
+            data = Path(got[key]).read_bytes()
+            assets[role] = (data, Path(got[key]).name, xml_info(data, role))
+        replaced = [r for r in assets if (vehicle_dir(veh, create=False) / f"{r}.xml").is_file()]
+        up = PathUpload(got["engine_zip"])
+        meta = await import_bank(up, Path(got["engine_zip"]).stem, got.get("cyl") or assets["car_xml"][2].get("cyl"), veh)
+        for role, (data, fname, info) in assets.items():
+            save_asset(veh, role, data, fname, info)
+        return {"bank": bank_summary(meta), "vehicle": veh, "replaced_assets": replaced, "errors": meta["errors"],
+                "suggested_name": got.get("suggested_name")}
 
     @app.get("/api/workbench/banks")
     def wb_banks():
@@ -437,6 +493,68 @@ def register(app, C):
         return {"valid": not issues, "issues": issues, "warnings": warnings,
                 "reference": {"name": m["name"], "cyl": m["cyl"]} if m else None}
 
+    # ---------------------------------------------------------- naamgeving
+    NAME_FORMAT = re.compile(r"[A-Z]_[A-Z0-9]+_[A-Za-z0-9_]+")
+
+    def suggest_engine_name(vehicle, exhaust=""):
+        """Zelfde voorvoegsel als de originele motor (G_V10NM) + auto + _Mod_1, bv. G_V10NM_AUD_R8_Mod_1."""
+        m = re.match(r"^([GDE])_([A-Z0-9]+)_", exhaust or "")
+        prefix = f"{m.group(1)}_{m.group(2)}" if m else "G_V8NM"
+        tail = re.sub(r"[^A-Za-z0-9]+", "_", str(vehicle or "")).strip("_") or "Auto"
+        return f"{prefix}_{tail}_Mod_1"[:60]
+
+    def check_name(name, cyl=None, avoid=()):
+        """Controleer een motornaam (zonder kanaalsuffix). -> (problems, warnings, parsed)."""
+        name, problems, warnings = str(name or "").strip(), [], []
+        parsed = {}
+        if not name:
+            return ["Vul een naam in."], warnings, parsed
+        if CHANNEL_SUFFIX.search(name):
+            problems.append("Laat het kanaal weg (_Exh/_Eng/_Int): dat wordt automatisch toegevoegd.")
+        if re.search(r"\s", name):
+            problems.append("Geen spaties: gebruik _ (bv. G_V10NM_AudiR8_Mod_1).")
+        elif not re.fullmatch(r"[A-Za-z0-9_]+", name):
+            problems.append("Alleen letters, cijfers en _ zijn toegestaan.")
+        elif not NAME_FORMAT.fullmatch(name):
+            problems.append("Formaat: <brandstof G/D/E>_<cilinders+aanzuiging+tijdperk, bv. V10NM>_<naam>, bv. G_V10NM_AudiR8_Mod_1.")
+        if len(name) > 60:
+            problems.append("Naam is te lang (max. 60 tekens).")
+        if not problems:
+            info = carindex.parse_engine_name(name + "_Exh") or {}
+            parsed = {k: info.get(k, "") for k in ("fuel", "layout", "aspiration", "era")}
+            if not parsed.get("layout"):
+                warnings.append("Het tweede deel (bv. V10NM) wordt niet als motorindeling herkend; de game laadt de motor "
+                                "wel, maar de naam volgt niet de gewoonte G_<indeling+aanzuiging+tijdperk>_…")
+            else:
+                n = audio.LAYOUT_CYL.get(str(parsed["layout"]).upper())
+                if n and cyl and int(cyl) != n:
+                    warnings.append(f"De naam zegt {parsed['layout']} ({n} cilinders), maar de bank/instelling heeft {cyl} cilinders.")
+        low = name.lower()
+        if any(low == str(a).lower() for a in avoid if a):
+            warnings.append("Deze naam is al in gebruik (originele motor of eerdere bank): de build zou die motor overschrijven. Kies een eigen naam.")
+        return problems, warnings, parsed
+
+    @app.get("/api/workbench/name-check")
+    def wb_name_check(name: str = "", vehicle: str = "", bank_id: str = "", cyl: int = 0):
+        exhaust, avoid, rcyl = "", [], cyl or None
+        if re.fullmatch(r"[0-9a-f]{12}", bank_id or "") and (BANKS / bank_id / "meta.json").is_file():
+            m = json.loads((BANKS / bank_id / "meta.json").read_text())
+            rcyl = rcyl or m.get("cyl")
+            avoid.append(engine_base(m.get("name")))
+        if vehicle:
+            info = read_asset(vehicle, "car_xml").get("info") or {}
+            exhaust = info.get("exhaust") or ""
+            avoid += [engine_base(v) for v in (info.get("engines") or {}).values()]
+        exists = getattr(C, "engine_exists", None)
+        if exists and name and exists(name):
+            avoid.append(name)
+        problems, warnings, parsed = check_name(name, rcyl, avoid)
+        base = (name or "").strip()
+        return {"valid": not problems, "problems": problems, "warnings": warnings, "parsed": parsed,
+                "suggestion": suggest_engine_name(vehicle, exhaust),
+                "files": [f"{base}_Exh.zip", f"{base}_Exh.xml"] if not problems else [],
+                "car_xml": (re.sub(r"[^A-Za-z0-9._-]+", "_", vehicle) + "-Engine.xml") if vehicle else None}
+
     def post_workbench(cfgdir: Path):
         audio.post_install(cfgdir)
         out = cfgdir / "out"
@@ -450,7 +568,9 @@ def register(app, C):
             snippet = out / "zipmanifest_snippet.txt"
             if snippet.is_file():
                 z.write(snippet, snippet.name)
-            for filename in ("config.json", "template.xml", "car.xml"):
+            car_files = [Path(f).name for f in (json.loads((cfgdir / "config.json").read_text()).get("car") or {}).values()
+                         if isinstance(f, str) and f.lower().endswith(".xml")] if (cfgdir / "config.json").is_file() else []
+            for filename in ("config.json", "template.xml", *car_files):
                 source = cfgdir / filename
                 if source.is_file():
                     z.write(source, f"config/{filename}")
@@ -458,11 +578,126 @@ def register(app, C):
             if installer_file.is_file():
                 z.write(installer_file, "install.ps1")
 
+    # ---------------------------------------------------------- review van een build (stap 04)
+    PREVIEW_RE = re.compile(r"^(Acc|Dec)_\d+_(?:Acc|Dec)_(\d+)\.wav$", re.I)
+
+    def sample_stats(x, sr, rpm, cyl):
+        m = audio.arr_metrics(x, sr)
+        f = audio.feats(x, sr, rpm, cyl) if m.get("playable") else {}
+        return {**m, **f}
+
+    def band_dist(a, b):
+        """Spectrale afstand 0..1 tussen twee bandvectoren (1 - cosinus)."""
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        n = np.linalg.norm(a) * np.linalg.norm(b)
+        return round(float(1 - (a @ b) / n), 4) if n else None
+
+    def neighbor_table(rows):
+        """Per groep op RPM gesorteerd: niveau- en spectrumsprong naar de vorige/volgende buur."""
+        for grp in {r["group"] for r in rows}:
+            g = sorted([r for r in rows if r["group"] == grp and r.get("rpm")], key=lambda r: r["rpm"])
+            for i, r in enumerate(g):
+                for key, j in (("prev", i - 1), ("next", i + 1)):
+                    if 0 <= j < len(g) and r.get("bands") and g[j].get("bands"):
+                        r[f"{key}_ddb"] = round(r["db"] - g[j]["db"], 2)
+                        r[f"{key}_spec"] = band_dist(r["bands"], g[j]["bands"])
+        return rows
+
+    def ref_rows(bank_id, cyl):
+        meta = json.loads((bank_dir(bank_id) / "meta.json").read_text())
+        out = []
+        for r in meta["rows"]:
+            p = BANKS / bank_id / "audio" / (Path(r["name"]).stem + ".wav")
+            if not (r.get("rpm") and r.get("kind") == "loop" and p.is_file()):
+                continue
+            try:
+                x, sr = audio.read_pcm16(p)
+            except Exception:
+                continue
+            out.append({"name": r["name"], "group": r["group"].capitalize(), "rpm": r["rpm"], **sample_stats(x, sr, r["rpm"], cyl)})
+        return meta, neighbor_table(out)
+
+    @app.post("/api/workbench/review-build")
+    def wb_review_build(body: dict):
+        """Vergelijk de gebouwde mod (job) met de basisbank: loop-click, niveau/spectrum t.o.v. het originele
+        sample op dezelfde RPM en t.o.v. de buren, plus de bronopnames uit stap 02/03."""
+        jid = str(body.get("job_id") or "")
+        if not re.fullmatch(r"[0-9a-f]{12}", jid):
+            raise HTTPException(400, "Ongeldig job-id.")
+        pdirs = sorted((C.JOBS / jid / "cfg" / "out" / "preview").glob("*/"))
+        if not pdirs:
+            raise HTTPException(404, "Deze build heeft geen preview-samples (nog bezig of mislukt).")
+        ref_meta, refs = ref_rows(body.get("bank_id"), int(body.get("cyl") or 0) or 8)
+        cyl = int(body.get("cyl") or ref_meta.get("cyl") or 8)
+        built = []
+        for w in sorted(pdirs[0].glob("*.wav")):
+            m = PREVIEW_RE.match(w.name)
+            if not m:
+                continue
+            try:
+                x, sr = audio.read_pcm16(w)
+            except Exception:
+                continue
+            built.append({"name": w.name, "group": m.group(1).capitalize(), "rpm": int(m.group(2)),
+                          **sample_stats(x, sr, int(m.group(2)), cyl)})
+        neighbor_table(built)
+        for r in built:
+            same = [q for q in refs if q["group"] == r["group"]]
+            near = min(same, key=lambda q: abs(q["rpm"] - r["rpm"]), default=None)
+            flags = []
+            if near:
+                r["ref_name"], r["ref_rpm"] = near["name"], near["rpm"]
+                r["ref_loop_click"], r["ref_db"] = near.get("loop_click"), near.get("db")
+                r["d_db"] = round(r["db"] - near["db"], 2) if near.get("db") is not None else None
+                r["spec_vs_ref"] = band_dist(r["bands"], near["bands"]) if r.get("bands") and near.get("bands") else None
+                lim = max(1.0, (near.get("loop_click") or 0) * 1.5)
+                if (r.get("loop_click") or 0) > max(1.5, lim):
+                    flags.append("loop-click")
+                if r["d_db"] is not None and abs(r["d_db"]) > 6:
+                    flags.append("niveau wijkt af")
+                if r["spec_vs_ref"] is not None and r["spec_vs_ref"] > 0.25:
+                    flags.append("klankkleur wijkt af")
+            if r.get("clipped"):
+                flags.append("clipping")
+            for k in ("prev", "next"):
+                if abs(r.get(f"{k}_ddb") or 0) > 4:
+                    flags.append(f"niveausprong naar {k == 'prev' and 'vorige' or 'volgende'} buur")
+            r["flags"] = list(dict.fromkeys(flags))
+            for q in (r, ):
+                q.pop("bands", None)
+        for q in refs:
+            q.pop("bands", None)
+        # referentie-mediaan voor buren: wat is bij het origineel 'normaal'?
+        def med(rows, key):
+            v = [abs(r[key]) for r in rows if r.get(key) is not None]
+            return round(float(np.median(v)), 3) if v else None
+        summary = {"built": len(built), "flagged": sum(1 for r in built if r["flags"]),
+                   "loop_click_built": med(built, "loop_click"), "loop_click_ref": med(refs, "loop_click"),
+                   "neighbor_ddb_built": med(built, "next_ddb"), "neighbor_ddb_ref": med(refs, "next_ddb"),
+                   "neighbor_spec_built": med(built, "next_spec"), "neighbor_spec_ref": med(refs, "next_spec")}
+        sources = []
+        for s in body.get("sources") or []:
+            try:
+                p = C.safe_path(s["path"])
+                x, sr = audio.read_pcm16(p)
+                a, b = int(float(s.get("start", 0)) * sr), int(float(s.get("end", 0)) * sr) or x.size
+                seg = x[a:b] if b > a else x
+                st = audio.feats(seg, sr, None, cyl)
+                grp = str(s.get("role") or "").capitalize()
+                rr = [q for q in refs if q["group"] == grp]
+                sources.append({"role": grp, "dur": round(seg.size / sr, 2), "db": st["db"], "centroid": st["centroid"],
+                                "ref_db": round(float(np.mean([q["db"] for q in rr])), 2) if rr else None,
+                                "ref_centroid": round(float(np.mean([q["centroid"] for q in rr]))) if rr else None})
+            except Exception as e:
+                sources.append({"role": s.get("role"), "error": str(e)[:120]})
+        return {"job": jid, "dir": pdirs[0].name, "built": built, "reference": refs, "summary": summary, "sources": sources}
+
     @app.post("/api/workbench/build")
     async def wb_build(body: dict):
         name = (body.get("name") or "").strip()
-        if not re.fullmatch(r"[A-Z]_[A-Z0-9]+_[A-Za-z0-9_]+", name):
-            raise HTTPException(400, "Motornaam formaat: G_I5_Audi_SportQuattro_86R.")
+        problems, _w, _p = check_name(name)
+        if problems:
+            raise HTTPException(400, "Motornaam: " + " ".join(problems))
         reference_id = body.get("reference_id")
         if not reference_id:
             raise HTTPException(400, "Kies een referentiebank; de RPM-punten en loopcycli daarvan worden hergebruikt.")
@@ -531,8 +766,13 @@ def register(app, C):
             shutil.copyfile(engine_template, cfg / "template.xml")
             config["template_xml"] = "template.xml"
         if car_template.is_file():
-            shutil.copyfile(car_template, cfg / "car.xml")
-            config["car"] = {"engine_xml": "car.xml",
+            # De game zoekt <AUTO>-Engine.xml: behoud de oorspronkelijke bestandsnaam (niet 'car.xml').
+            car_name = read_asset(vehicle, "car_xml").get("name") or ""
+            if not car_name.lower().endswith("-engine.xml"):
+                car_name = clean(vehicle, "auto") + "-Engine.xml"
+            car_name = clean(car_name, "auto-Engine.xml")
+            shutil.copyfile(car_template, cfg / car_name)
+            config["car"] = {"engine_xml": car_name,
                              "levels": body.get("levels") or ["Stock", "Street", "Sport", "Race"]}
         (cfg / "config.json").write_text(json.dumps(config, indent=2))
         (cfg / "install.ps1").write_text("param(\n  [string]$SourceDir = (Join-Path $PSScriptRoot 'mediapc'),\n  [string]$GameDir = 'C:\\Games\\Forza Horizon 6',\n  [switch]$DryRun,\n  [string]$Restore\n)\n$ErrorActionPreference = 'Stop'\n$target = Join-Path $GameDir 'mediapc'\nfunction Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c }\nif ($Restore) {\n  if (-not (Test-Path $Restore)) { throw \"Back-upmap niet gevonden: $Restore\" }\n  $added = Join-Path $Restore 'added.txt'\n  if (Test-Path $added) { foreach ($rel in Get-Content $added) { $p = Join-Path $target $rel; if (Test-Path $p) { Say \"Verwijder nieuw bestand: $rel\" 'Yellow'; if (-not $DryRun) { Remove-Item $p -Force } } } }\n  $bk = Join-Path $Restore 'mediapc'\n  if (Test-Path $bk) { Get-ChildItem $bk -Recurse -File | ForEach-Object { $rel = $_.FullName.Substring($bk.Length).TrimStart('\\'); $dst = Join-Path $target $rel; Say \"Terugzetten: $rel\" 'Cyan'; if (-not $DryRun) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $_.FullName $dst -Force } } }\n  Say ($(if ($DryRun) { 'DRY-RUN: niets gewijzigd.' } else { 'Terugzetten klaar.' })) 'Green'\n  return\n}\nif (-not (Test-Path $SourceDir)) { throw \"SourceDir niet gevonden: $SourceDir\" }\nif (-not (Test-Path (Join-Path $GameDir 'forzahorizon6.exe'))) { throw \"Geen forzahorizon6.exe in $GameDir\" }\nif (-not (Test-Path (Join-Path $GameDir 'wevtapi.dll'))) { Say 'LET OP: wevtapi.dll niet gevonden; custom motornamen worden mogelijk niet geladen.' 'Yellow' }\nif (Get-Process -Name 'forzahorizon6' -ErrorAction SilentlyContinue) { throw 'Sluit eerst de game.' }\n$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'\n$backup = Join-Path (Split-Path $GameDir) \"FH6_audio_backup_$stamp\"\n$files = Get-ChildItem $SourceDir -Recurse -File\nif (-not $files) { throw \"Geen bestanden in $SourceDir\" }\nSay \"Bron: $SourceDir\"; Say \"Doel: $target\"; Say \"Back-up: $backup\"\nif ($DryRun) { Say '*** DRY-RUN: er wordt niets gekopieerd ***' 'Yellow' }\n$added = @()\nforeach ($f in $files) {\n  $rel = $f.FullName.Substring((Resolve-Path $SourceDir).Path.Length).TrimStart('\\')\n  $dst = Join-Path $target $rel\n  if (Test-Path $dst) { Say \"Overschrijf (met back-up): $rel\" 'Cyan'; if (-not $DryRun) { $b = Join-Path (Join-Path $backup 'mediapc') $rel; New-Item -ItemType Directory -Force (Split-Path $b) | Out-Null; Copy-Item $dst $b -Force } }\n  else { Say \"Nieuw: $rel\" 'Green'; $added += $rel }\n  if (-not $DryRun) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $f.FullName $dst -Force }\n}\nif (-not $DryRun) { New-Item -ItemType Directory -Force $backup | Out-Null; $added | Set-Content (Join-Path $backup 'added.txt'); Say \"Installatie klaar. Back-up: $backup\" 'Green' }\nelse { Say \"DRY-RUN klaar: $($files.Count) bestanden, $($added.Count) nieuw.\" 'Yellow' }\n", encoding="utf-8")

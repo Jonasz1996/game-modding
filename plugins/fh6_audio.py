@@ -374,7 +374,7 @@ def register(app, C):
                 w = msadpcm.parse_wav(b)
                 out = o / n.replace("_ADPCM.wav", ".wav")
                 if w["fmt"]["tag"] == 2:
-                    write_pcm16(out, msadpcm.decode(b).astype(np.float64), w["fmt"]["rate"])
+                    write_pcm16(out, msadpcm.decode(b).astype(np.float64) / 32768.0, w["fmt"]["rate"])
                 else:
                     out.write_bytes(b)
             srcs.append(f"zip:{Path(zp).name}")
@@ -386,7 +386,7 @@ def register(app, C):
                 data = f.read_bytes(); w = msadpcm.parse_wav(data)
                 out = o / f.name.replace("_ADPCM.wav", ".wav")
                 if w["fmt"]["tag"] == 2:
-                    write_pcm16(out, msadpcm.decode(data).astype(np.float64), w["fmt"]["rate"])
+                    write_pcm16(out, msadpcm.decode(data).astype(np.float64) / 32768.0, w["fmt"]["rate"])
                 elif w["fmt"]["tag"] == 1 and w["fmt"]["channels"] == 1 and w["fmt"]["bits"] == 16:
                     shutil.copyfile(f, out)
                 else:
@@ -803,3 +803,10 @@ def register(app, C):
             shutil.copy2(target, backup)
         target.write_text(content, encoding="utf-8")
         return {"saved": True, "backup": backup.name}
+
+    # game-koppeling (SMB/lokaal), autolijst en installeren in de game
+    try:
+        from plugins import fh6_cars
+        fh6_cars.register(app, C, carindex, fsmod)
+    except Exception as e:  # de audio-tool werkt ook zonder game-koppeling
+        print(f"[fh6_audio] fh6_cars niet geladen: {type(e).__name__}: {e}")

@@ -30,18 +30,19 @@ details.fine{margin:8px 0}details.fine summary{cursor:pointer;color:var(--muted)
 .handle.end .tag{left:auto;right:16px}
 .handle.idle{--c:#5db0ff;--ty:4px}.handle.acc{--c:#ff7a3c;--ty:26px}.handle.dec{--c:#6cc24a;--ty:48px}
 .playhead{position:absolute;top:0;bottom:0;width:2px;background:#fff;z-index:2;pointer-events:none;display:none}
+#cmpSources,#instPlan,#backupList,#cmpSummary{overflow:auto;max-width:100%}
 .wavehint{font-size:12px;color:var(--muted);margin:2px 0 10px}
 @media(max-width:900px){.app{grid-template-columns:1fr}aside{height:auto;position:relative;padding:10px;border:0;border-bottom:1px solid var(--line)}.brand{margin:0;padding:3px 7px 8px;border:0}nav{display:flex;overflow:auto}nav a{white-space:nowrap}.navhint{display:none}main{padding:12px}.two{grid-template-columns:1fr}}
 </style></head><body>
 <div class="app">
 <aside><div class="brand"><b>🔧 ModLab</b><small>FH6 Audio · Complete Mod Workbench</small></div>
 <div class="navhint">FH6 audio workflow</div><nav>
-<a href="#base">01 · Auto & basis-mod</a><a href="#source">02 · Audio zoeken</a><a href="#analysis">03 · Analyseren & knippen</a><a href="#review">04 · Bank review</a><a href="#build">05 · Mod bouwen</a><a href="#files">06 · Bestanden & export</a>
+<a href="#base">01 · Auto & basis-mod</a><a href="#source">02 · Audio zoeken</a><a href="#analysis">03 · Analyseren & knippen</a><a href="#review">04 · Bank review</a><a href="#build">05 · Mod bouwen</a><a href="#files">06 · Game, bestanden & export</a>
 </nav><div class="navhint">Platform</div><nav><a href="/">← Terug naar ModLab plugins</a><a href="/reshade.html">🎨 ReShade plugin</a></nav>
 </aside>
 <main>
 <div class="top"><div><h1>FH6 Audio Workbench</h1><p>Van bestaande EngineSynth-bank en ModularCars XML naar een nieuwe, downloadbare audiomod.</p></div><div class="pills"><span class="pill" id="apiState">API controleren…</span><span class="pill" id="fsState">Freesound controleren…</span></div></div>
-<div class="steps"><a href="#base">Auto + basis</a><a href="#source">Freesound / upload</a><a href="#analysis">Analyse</a><a href="#review">Review</a><a href="#build">Build</a><a href="#files">Export</a></div>
+<div class="steps"><a href="#base">Auto + basis</a><a href="#source">Freesound / upload</a><a href="#analysis">Analyse</a><a href="#review">Review</a><a href="#build">Build</a><a href="#files">Game &amp; export</a></div>
 
 <section class="section" id="base"><h2>01 · Kies voertuig en bestaande mod als basis</h2><p class="intro">Importeer de ModularCars-XML, de EngineSynth-XML en de EngineSynth-ZIP van een auto in één keer. De naam van de auto, de bank en het aantal cilinders worden uit je bestanden gehaald (je kunt ze aanpassen). De ZIP wordt direct uitgepakt en geanalyseerd en staat daarna klaar voor de review (stap 04) en de build.</p>
 
@@ -94,15 +95,38 @@ details.fine{margin:8px 0}details.fine summary{cursor:pointer;color:var(--muted)
 
 <section class="section" id="review"><h2>04 · Bestaande mod inspecteren en vergelijken</h2><p class="intro">Bekijk alle WAV-samples uit de basisbank, luister naar originele audio, controleer RPM/loop-informatie en herstel loop-clicks of declick-problemen. De referentiebank zelf blijft ongewijzigd; fixes worden als patches bewaard.</p>
 <div class="row"><div class="field"><label>Review van de actieve basis uit stap 01</label><div id="reviewBankLabel" class="muted">Nog geen bank. Importeer eerst een auto in stap 01.</div></div><button onclick="loadReview()">Review opnieuw laden</button><button onclick="batchFix('loop')">Batch loop-fix</button><button onclick="batchFix('all')">Batch loop + declick</button></div><div id="reviewSummary" class="muted"></div><div class="results" id="reviewRows"></div>
+<div class="panel" id="cmpPanel" style="margin-top:14px"><b>🆚 Nieuwe build vergelijken met de basis</b>
+<div class="row" style="margin-top:6px"><div class="field"><label>Build (uit stap 05)</label><select id="cmpJob"><option value="">Nog geen build in deze browser</option></select></div><button class="primary" onclick="compareBuild()">Vergelijk build met basis</button><button onclick="loadCmpJobs(true)" title="Zoek eerdere builds op de server">↻</button></div>
+<small>Per gebouwd sample: loop-click, niveau en klankkleur t.o.v. het originele sample op hetzelfde toerental, en sprongen naar de buursamples (vorige/volgende RPM) naast wat bij het origineel normaal is. De bronopnames uit stap 02/03 staan eronder.</small>
+<div id="cmpState" class="status"></div><div id="cmpSummary"></div><div class="results" id="cmpRows" style="overflow:auto"></div><div id="cmpSources"></div></div>
 </section>
 
 <section class="section" id="build"><h2>05 · Nieuwe audiomod bouwen met FH6Synth CLI</h2><p class="intro">De geselecteerde basisbank levert de RPM-punten en loopcycli. De nieuwe Acc/Dec-opnames worden door de fh6synth CLI omgezet naar nieuwe samples, XML-configuratie en preview-bestanden.</p>
-<div class="grid"><div class="field"><label>Nieuwe mod / kanaalnaam</label><input id="buildName" placeholder="bv. G_I5NM_MijnAuto_Mod" autocomplete="off"></div><div class="field"><label>Peak dB</label><input id="peakDb" type="number" value="-3" step=".5"></div><div class="field"><label>Basisbank uit stap 01</label><div id="buildReferenceLabel" class="muted">Wordt automatisch overgenomen uit stap 01.</div></div></div>
+<div class="grid"><div class="field"><label>Nieuwe motornaam (zonder _Exh)</label><input id="buildName" placeholder="bv. G_V10NM_AudiR8_Mod_1" autocomplete="off"><div id="nameCheck" class="muted" style="margin-top:4px;font-size:12px"></div><button type="button" id="nameSugBtn" onclick="useSuggestion()" style="margin-top:4px;padding:4px 8px;font-size:12px">Gebruik suggestie</button></div><div class="field"><label>Peak dB</label><input id="peakDb" type="number" value="-3" step=".5"></div><div class="field"><label>Basisbank uit stap 01</label><div id="buildReferenceLabel" class="muted">Wordt automatisch overgenomen uit stap 01.</div></div></div>
 <div class="row"><label><input type="checkbox" id="levelStock" checked> Stock</label><label><input type="checkbox" id="levelStreet" checked> Street</label><label><input type="checkbox" id="levelSport" checked> Sport</label><label><input type="checkbox" id="levelRace" checked> Race</label><button onclick="validateBase()">Valideer XML + bank</button><button class="primary" onclick="buildMod()">⚙ Bouw nieuwe mod</button></div>
 <pre id="validation">Nog niet gevalideerd.</pre><div id="buildState" class="status"></div><div id="buildArtifacts"></div>
 </section>
 
-<section class="section" id="files"><h2>06 · Bestandsverkenner per auto, versies en downloads</h2><p class="intro">Bewaar originele en gegenereerde mods per voertuig. Upload/download WAV, XML, TXT en ZIP. Een nieuwe build blijft een aparte versie en overschrijft je originele bestanden niet.</p>
+<section class="section" id="files"><h2>06 · Game-koppeling, bestanden en export</h2>
+<div class="panel" id="gamePanel"><b>🎮 Game-bron (SMB of lokale map)</b> <small>— de server leest de originele autolijst en motoren, en schrijft je build (met back-up) rechtstreeks in de gamemap</small>
+<div class="grid" style="margin-top:8px">
+<div class="field"><label>Soort bron</label><select id="srcMode"><option value="smb">SMB (Windows-share)</option><option value="local">Lokale map op de server</option></select></div>
+<div class="field smbf"><label>Server (IP/naam)</label><input id="srcServer" placeholder="192.168.10.101" autocomplete="off"></div>
+<div class="field smbf"><label>Share</label><input id="srcShare" placeholder="c" autocomplete="off"></div>
+<div class="field smbf"><label>Gebruiker</label><input id="srcUser" autocomplete="off"></div>
+<div class="field smbf"><label>Wachtwoord</label><input id="srcPass" type="password" autocomplete="new-password" placeholder="leeg = opgeslagen houden"></div>
+<div class="field"><label>Game-map op de share (bevat media en mediapc)</label><input id="srcPath" placeholder="Games/Forza Horizon 6" autocomplete="off"></div>
+<div class="field localf"><label>Lokale map (onder /data)</label><input id="srcLocal" placeholder="/data/ref" autocomplete="off"></div>
+</div>
+<div class="row"><button onclick="srcTest()">Test verbinding</button><button class="smbf" onclick="srcBrowse('')">Bladeren…</button><button class="primary" onclick="srcSave()">Opslaan</button><button onclick="scanCars()">Scan autolijst</button><span id="srcState" class="status"></span></div>
+<div id="srcBrowse" class="muted"></div>
+<div id="carsBox" style="display:none"><div class="row" style="margin-top:10px"><div class="field"><label>Zoek auto of motor</label><input id="carQ" placeholder="bv. audi, r8, V10" oninput="carsDebounce()"></div><button onclick="carsExport()">Autolijst als CSV</button></div><div id="carsList" class="results"></div><div id="carPager" class="muted"></div></div>
+</div>
+<div class="panel"><b>🚀 Build in de game installeren</b>
+<div class="row"><div class="field"><label>Build</label><select id="instJob"><option value="">Nog geen build</option></select></div><button onclick="gameInstall(true)">Controleer (er wordt niets geschreven)</button><button class="primary" onclick="gameInstall(false)">Installeer in game</button></div>
+<small>Sluit eerst de game. Overschreven bestanden worden eerst op de server bewaard; met "Terugzetten" zet je alles terug. Je kunt het resultaat ook als ZIP downloaden bij de build in stap 05.</small>
+<div id="instState" class="status"></div><div id="instPlan"></div><div id="backupList"></div></div>
+<h3 style="margin:16px 0 6px;font-size:15px">Bestandsverkenner per auto, versies en downloads</h3><p class="intro">Bewaar originele en gegenereerde mods per voertuig. Upload/download WAV, XML, TXT en ZIP. Een nieuwe build blijft een aparte versie en overschrijft je originele bestanden niet.</p>
 <div class="row"><div class="field"><label>Voertuigmap</label><input id="fileGroup" placeholder="standaard: de actieve auto"></div><div class="field"><label>Type</label><select id="fileKind"><option value="original">Origineel / basis</option><option value="modded">Nieuwe mod / gemod</option></select></div><div class="field"><label>Bestand uploaden</label><input id="libraryFile" type="file" accept=".wav,.mp3,.flac,.ogg,.m4a,.xml,.txt,.zip"></div><button class="primary" onclick="uploadLibraryFile()">Upload naar voertuigmap</button><button onclick="loadLibrary()">Vernieuwen</button></div>
 <div id="libraryTree" class="filetree"></div>
 </section>
@@ -126,15 +150,32 @@ const stem=n=>String(n||'').replace(/\.[^.]+$/,'');
 const CHAN_RE=/_(Exh|Eng|Int|InL|InR)$/i;
 function cylFromName(n){const m=/^[GDE]_([A-Z]+)(\d+)/.exec(stem(n));const c=m?+m[2]:0;return c>=1&&c<=16?c:null}
 function setAuto(id,v){const e=$(id);if(v===undefined||v===null||v===''||e.dataset.touched)return;e.value=v}
-function bumpBuildName(eng){const base=String(eng||'').replace(CHAN_RE,'');const s=base?base+'_Mod':'';const e=$('buildName');if(s&&NAME_RE.test(s)&&!e.dataset.touched)e.value=s}
-for(const id of ['impVehicle','impName','impCyl','buildName','analysisCyl'])$(id).addEventListener('input',()=>{$(id).dataset.touched='1'});
+let autoName='',nameTimer=null;
+function bumpBuildName(){checkName(true)}
+async function checkName(fill){
+ const e=$('buildName'),name=e.value.trim();
+ try{
+  const d=await api('/api/workbench/name-check?'+new URLSearchParams({name,vehicle:$('vehicle').value.trim(),bank_id:activeId||'',cyl:$('cyl').value||0}));
+  nameSug=d.suggestion;
+  if(fill&&(!name||name===autoName)&&activeId){e.value=d.suggestion;autoName=d.suggestion;return checkName(false)}
+  const out=[];
+  if(!name)out.push('<span class="muted">Kies een naam: <code>'+esc(d.suggestion)+'</code> (voorstel)</span>');
+  else{for(const x of d.problems)out.push('<span class="bad">✗ '+esc(x)+'</span>');for(const x of d.warnings)out.push('<span class="warn">⚠ '+esc(x)+'</span>');if(d.valid&&!d.warnings.length)out.push('<span class="ok">✓ Naam is geldig</span>');if(d.valid)out.push('<span class="muted">Maakt: '+d.files.map(esc).join(', ')+(d.car_xml?' · auto-XML: '+esc(d.car_xml):'')+'</span>')}
+  $('nameCheck').innerHTML=out.join('<br>');$('nameSugBtn').style.display=name===d.suggestion?'none':'';
+  return d;
+ }catch(err){$('nameCheck').textContent=err.message}
+}
+let nameSug='';
+function useSuggestion(){if(!nameSug)return;$('buildName').value=nameSug;autoName=nameSug;checkName(false)}
+$('buildName').addEventListener('input',()=>{clearTimeout(nameTimer);nameTimer=setTimeout(()=>checkName(false),300)});
+for(const id of ['impVehicle','impName','impCyl','analysisCyl'])$(id).addEventListener('input',()=>{$(id).dataset.touched='1'});
 async function peekCarXml(file){try{const doc=new DOMParser().parseFromString(await file.text(),'application/xml');if(doc.querySelector('parsererror'))return '';const ch=[...doc.querySelectorAll('Channel')];const c=ch.find(x=>x.getAttribute('Name')==='Exhaust')||ch.find(x=>x.getAttribute('Name')==='Engine')||ch[0];return c?(c.getAttribute('Stock')||''):''}catch(_){return ''}}
 async function autofill(){
  const car=$('carXml').files[0],eng=$('engineXml').files[0],zip=$('bankZip').files[0];
  const engName=car?await peekCarXml(car):'';
  const vehicle=car?stem(car.name).replace(/-Engine$/i,''):(zip?stem(zip.name).replace(CHAN_RE,''):'');
  const cyl=cylFromName(engName)||cylFromName(eng&&eng.name)||cylFromName(zip&&zip.name);
- setAuto('impVehicle',vehicle);setAuto('impName',zip?stem(zip.name):'');setAuto('impCyl',cyl);bumpBuildName(engName||(eng?stem(eng.name):''));
+ setAuto('impVehicle',vehicle);setAuto('impName',zip?stem(zip.name):'');setAuto('impCyl',cyl);
  const parts=[];if(vehicle)parts.push('auto <b>'+esc($('impVehicle').value||vehicle)+'</b>');if(zip)parts.push('bank <b>'+esc($('impName').value||stem(zip.name))+'</b>');if($('impCyl').value||cyl)parts.push('<b>'+esc($('impCyl').value||cyl)+'</b> cilinders'+(engName?' (uit '+esc(engName)+')':''));
  $('detected').innerHTML=parts.length?'Herkend: '+parts.join(' · '):'Kies je bestanden: de namen worden hier uit afgeleid.';
 }
@@ -188,7 +229,7 @@ async function refreshAssets(){
  try{const a=await api('/api/workbench/assets?vehicle='+encodeURIComponent(veh));
   $('carXmlState').innerHTML=a.car_xml.available?'<span class="ok">✓</span> ModularCars-XML: '+esc(a.car_xml.name):'<span class="warn">✗ ModularCars-XML ontbreekt voor '+esc(veh)+'</span>';
   $('engineXmlState').innerHTML=a.engine_xml.available?'<span class="ok">✓</span> EngineSynth-XML: '+esc(a.engine_xml.name):'<span class="warn">✗ EngineSynth-XML ontbreekt voor '+esc(veh)+'</span>';
-  bumpBuildName(a.car_xml.info&&a.car_xml.info.exhaust)}catch(e){say('baseState',e.message,'bad')}
+  bumpBuildName()}catch(e){say('baseState',e.message,'bad')}
 }
 async function saveBankField(field,value){
  const b=activeBank();if(!b)return;
@@ -336,18 +377,79 @@ async function batchFix(mode){try{if(reviewLoadedFor!==activeId)await loadReview
 
 /* ---------- stap 05: build ---------- */
 async function validateBase(){try{if(!activeId)throw Error('Importeer eerst een auto in stap 01.');const d=await api('/api/workbench/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bank_id:activeId,vehicle:$('vehicle').value.trim(),channel:$('buildName').value+'_Exh'})});$('validation').textContent=JSON.stringify(d,null,2);say('buildState',d.valid?'Validatie geslaagd':'Validatie heeft aandachtspunten',d.valid?'ok':'warn')}catch(e){$('validation').textContent=e.message}}
-async function buildMod(){try{if(!activeId)throw Error('Importeer eerst een auto in stap 01.');if(!splitSources.Acc||!splitSources.Dec)throw Error('Knip eerst Acc en Dec naar WAV (stap 03).');if(!$('buildName').value.trim())throw Error('Vul een naam in voor de nieuwe mod, bv. G_I5NM_MijnAuto_Mod.');const levels=['Stock','Street','Sport','Race'].filter(x=>$('level'+x).checked);if(!levels.length)throw Error('Selecteer minstens één level.');const body={name:$('buildName').value.trim(),vehicle:$('vehicle').value.trim(),cyl:num('cyl',0)||undefined,peak_db:+$('peakDb').value,reference_id:activeId,levels,sources:{Acc:{path:splitSources.Acc,rpm_start:+$('accRpmStart').value,rpm_end:+$('accRpmEnd').value,num_loops:+$('accLoops').value},Dec:{path:splitSources.Dec,rpm_start:+$('decRpmStart').value,rpm_end:+$('decRpmEnd').value,num_loops:+$('decLoops').value}}};if(splitSources.Idle)body.sources.Idle={path:splitSources.Idle,rpm:+$('idleRpm').value,cycles:+$('idleCycles').value};say('buildState','FH6Synth build wordt gestart…');$('buildArtifacts').innerHTML='';const d=await api('/api/workbench/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});activeJob=d.id;$('buildState').textContent='Job '+d.id+' gestart · basis: '+d.reference;pollJob(d.id)}catch(e){say('buildState',e.message,'bad')}}
-async function pollJob(id,fails=0){try{const j=await api('/api/jobs/'+id);$('validation').textContent=j.log||'Build bezig…';$('buildState').textContent='Job '+id+' · '+j.status;if(j.status==='done'||j.status==='failed'){await showArtifacts(id,j.artifacts);return}setTimeout(()=>pollJob(id),1800)}catch(e){if(fails<5)setTimeout(()=>pollJob(id,fails+1),2500);else say('buildState',e.message,'bad')}}
+async function buildMod(){try{if(!activeId)throw Error('Importeer eerst een auto in stap 01.');if(!splitSources.Acc||!splitSources.Dec)throw Error('Knip eerst Acc en Dec naar WAV (stap 03).');const nc=await checkName(false);if(!nc||!nc.valid)throw Error('Motornaam: '+((nc&&nc.problems||[]).join(' ')||'vul een geldige naam in.'));if(nc.warnings.length&&!confirm('Let op:\n- '+nc.warnings.join('\n- ')+'\n\nToch bouwen?'))return;const levels=['Stock','Street','Sport','Race'].filter(x=>$('level'+x).checked);if(!levels.length)throw Error('Selecteer minstens één level.');const body={name:$('buildName').value.trim(),vehicle:$('vehicle').value.trim(),cyl:num('cyl',0)||undefined,peak_db:+$('peakDb').value,reference_id:activeId,levels,sources:{Acc:{path:splitSources.Acc,rpm_start:+$('accRpmStart').value,rpm_end:+$('accRpmEnd').value,num_loops:+$('accLoops').value},Dec:{path:splitSources.Dec,rpm_start:+$('decRpmStart').value,rpm_end:+$('decRpmEnd').value,num_loops:+$('decLoops').value}}};if(splitSources.Idle)body.sources.Idle={path:splitSources.Idle,rpm:+$('idleRpm').value,cycles:+$('idleCycles').value};say('buildState','FH6Synth build wordt gestart…');$('buildArtifacts').innerHTML='';const d=await api('/api/workbench/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});activeJob=d.id;$('buildState').textContent='Job '+d.id+' gestart · basis: '+d.reference;pollJob(d.id)}catch(e){say('buildState',e.message,'bad')}}
+async function pollJob(id,fails=0){try{const j=await api('/api/jobs/'+id);$('validation').textContent=j.log||'Build bezig…';$('buildState').textContent='Job '+id+' · '+j.status;if(j.status==='done'||j.status==='failed'){await showArtifacts(id,j.artifacts);await loadJobs();if(j.status==='done'){$('cmpJob').value=id;$('instJob').value=id}return}setTimeout(()=>pollJob(id),1800)}catch(e){if(fails<5)setTimeout(()=>pollJob(id,fails+1),2500);else say('buildState',e.message,'bad')}}
 async function showArtifacts(id,files){$('buildState').textContent='Build afgerond · bestanden: '+files.length;const links=files.filter(f=>!f.endsWith('log.txt')).map(f=>'<div class="fileline"><span>'+esc(f)+'</span><a href="/api/jobs/'+id+'/file?path='+encodeURIComponent(f)+'" download>Download</a></div>').join('');$('buildArtifacts').innerHTML='<div class="panel"><b>Build artifacts · job '+id+'</b>'+links+'</div>'}
 
 /* ---------- stap 06: bestanden ---------- */
 async function uploadLibraryFile(){try{const f=$('libraryFile').files[0],group=$('fileGroup').value.trim()||$('vehicle').value.trim();if(!f||!group)throw Error('Selecteer een bestand en vul een voertuigmap in.');const fd=new FormData();fd.append('file',f);fd.append('kind',$('fileKind').value);fd.append('group',group);await api('/api/audio-library/upload',{method:'POST',body:fd});$('libraryFile').value='';$('fileGroup').value=group;await loadLibrary();say('baseState','Upload opgeslagen in voertuigmap '+group+'.','ok')}catch(e){say('baseState',e.message,'bad')}}
 async function loadLibrary(){try{const d=await api('/api/audio-library');$('libraryTree').innerHTML=d.groups.map(g=>'<div class="filecard"><h3>📁 '+esc(g.group)+'</h3><div class="muted">Origineel · '+g.original.length+' | Gemod · '+g.modded.length+'</div>'+['original','modded'].map(k=>'<p><b>'+ (k==='original'?'Origineel':'Gemod / versies')+'</b></p>'+g[k].map(f=>'<div class="fileline"><span>'+esc(f.name)+' <small>'+Math.round(f.size/1024)+' KB</small></span><a href="/api/audio-library/file?'+new URLSearchParams({kind:k,group:g.group,name:f.name})+'" target="_blank">Download</a></div>').join('')).join('')+'</div>').join('')||'<p class="muted">Nog geen voertuigbestanden. Upload hierboven een origineel of build-resultaat.</p>'}catch(e){$('libraryTree').textContent=e.message}}
 
+/* ---------- builds: lijst, vergelijking (stap 04) en installeren (stap 06) ---------- */
+let JOBLIST=[];
+async function loadJobs(){
+ try{const all=await api('/api/jobs');JOBLIST=all.filter(j=>j.op==='workbench-build'&&j.status==='done');
+  const opts=JOBLIST.map(j=>{let n='';try{n=JSON.parse(j.argv)[0]}catch(_){}return '<option value="'+esc(j.id)+'">'+esc(n||j.id)+' · '+new Date(j.created*1000).toLocaleString('nl-BE',{dateStyle:'short',timeStyle:'short'})+'</option>'}).join('')||'<option value="">Nog geen afgeronde build</option>';
+  for(const id of ['cmpJob','instJob']){const sel=$(id),keep=sel.value;sel.innerHTML=opts;if(keep&&JOBLIST.some(j=>j.id===keep))sel.value=keep}
+ }catch(_){}
+}
+function loadCmpJobs(){loadJobs()}
+const f2=v=>v==null?'—':v;
+async function compareBuild(){
+ try{
+  const id=$('cmpJob').value;if(!id)throw Error('Bouw eerst een mod (stap 05) en kies die hier.');if(!activeId)throw Error('Kies eerst een basisbank (stap 01).');
+  say('cmpState','Build vergelijken met de basis…');
+  const sources=['Acc','Dec','Idle'].filter(r=>splitSources[r]).map(r=>({role:r,path:splitSources[r],start:0,end:0}));
+  const d=await api('/api/workbench/review-build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({job_id:id,bank_id:activeId,cyl:num('cyl',0)||undefined,sources})});
+  const s=d.summary;
+  $('cmpSummary').innerHTML='<div class="panel"><b>'+s.built+' samples gebouwd · '+(s.flagged?'<span class="warn">'+s.flagged+' met aandachtspunt</span>':'<span class="ok">geen aandachtspunten</span>')+'</b><br><small>Loop-click (mediaan): build <b>'+f2(s.loop_click_built)+'</b> vs basis <b>'+f2(s.loop_click_ref)+'</b> · niveausprong naar de buur: build <b>'+f2(s.neighbor_ddb_built)+' dB</b> vs basis <b>'+f2(s.neighbor_ddb_ref)+' dB</b> · spectrumsprong naar de buur: build <b>'+f2(s.neighbor_spec_built)+'</b> vs basis <b>'+f2(s.neighbor_spec_ref)+'</b></small></div>';
+  const base='/api/jobs/'+id+'/file?path=';
+  $('cmpRows').innerHTML='<table><tr><th>Groep</th><th>RPM</th><th>Loop-click<br><small>build / basis</small></th><th>Niveau Δ dB<br><small>t.o.v. basis</small></th><th>Klankkleur Δ</th><th>Buur Δ dB<br><small>vorige / volgende</small></th><th>Buur klankkleur<br><small>vorige / volgende</small></th><th>Luister<br><small>build · basis</small></th><th>Status</th></tr>'+d.built.map(r=>'<tr><td>'+esc(r.group)+'</td><td>'+r.rpm+'</td><td>'+f2(r.loop_click)+' / '+f2(r.ref_loop_click)+'</td><td>'+f2(r.d_db)+'</td><td>'+f2(r.spec_vs_ref)+'</td><td>'+f2(r.prev_ddb)+' / '+f2(r.next_ddb)+'</td><td>'+f2(r.prev_spec)+' / '+f2(r.next_spec)+'</td><td><audio controls preload="none" src="'+base+encodeURIComponent('cfg/out/preview/'+d.dir+'/'+r.name)+'"></audio>'+(r.ref_name?'<br><audio controls preload="none" src="/api/workbench/banks/'+activeId+'/audio?name='+encodeURIComponent(r.ref_name)+'"></audio>':'')+'</td><td>'+(r.flags.length?'<span class="warn">'+r.flags.map(esc).join('<br>')+'</span>':'<span class="ok">OK</span>')+'</td></tr>').join('')+'</table>';
+  $('cmpSources').innerHTML=d.sources.length?'<div class="panel"><b>Bronopnames (stap 02/03) t.o.v. de basis</b><table><tr><th>Rol</th><th>Duur</th><th>Niveau dB</th><th>Basis dB</th><th>Helderheid (Hz)</th><th>Basis (Hz)</th></tr>'+d.sources.map(x=>x.error?'<tr><td>'+esc(x.role)+'</td><td colspan="5" class="bad">'+esc(x.error)+'</td></tr>':'<tr><td>'+esc(x.role)+'</td><td>'+x.dur+'s</td><td>'+x.db+'</td><td>'+f2(x.ref_db)+'</td><td>'+x.centroid+'</td><td>'+f2(x.ref_centroid)+'</td></tr>').join('')+'</table><small>Een bron die veel zachter/helderder of donkerder is dan de basis klinkt na de build anders; het niveau wordt wel genormaliseerd.</small></div>':'';
+  say('cmpState','Vergelijking klaar.','ok');
+ }catch(e){say('cmpState',e.message,'bad')}
+}
+
+/* ---------- game-koppeling ---------- */
+function srcModeUi(){const smb=$('srcMode').value==='smb';document.querySelectorAll('.smbf').forEach(e=>e.style.display=smb?'':'none');document.querySelectorAll('.localf').forEach(e=>e.style.display=smb?'none':'')}
+$('srcMode').addEventListener('change',srcModeUi);
+function srcBody(){return {mode:$('srcMode').value,server:$('srcServer').value.trim(),share:$('srcShare').value.trim(),username:$('srcUser').value.trim(),password:$('srcPass').value,game_path:$('srcPath').value.trim(),local_path:$('srcLocal').value.trim()}}
+async function srcLoad(){
+ try{const c=await api('/api/source');$('srcMode').value=c.mode||'smb';$('srcServer').value=c.server||'';$('srcShare').value=c.share||'';$('srcUser').value=c.username||'';$('srcPath').value=c.game_path||'';$('srcLocal').value=c.local_path||'';$('srcPass').placeholder=c.has_password?'opgeslagen (leeg laten om te houden)':'wachtwoord';srcModeUi();
+  const s=await api('/api/cars/scan');if(s.indexed){$('carsBox').style.display='';carsLoad(1)}}catch(e){srcModeUi()}
+}
+const post=(url,body)=>api(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+async function srcSave(){try{await post('/api/source',srcBody());$('srcPass').value='';say('srcState','Bron opgeslagen.','ok');srcLoad()}catch(e){say('srcState',e.message,'bad')}}
+async function srcTest(){try{say('srcState','Verbinden…');const d=await post('/api/source/test',srcBody());say('srcState',(d.is_game?'✓ FH6-map gevonden':'Verbonden, maar dit lijkt geen FH6-map (media/mediapc ontbreken)')+' · '+d.desc+' · '+d.entries.slice(0,8).join(', '),d.is_game?'ok':'warn')}catch(e){say('srcState',e.message,'bad')}}
+async function srcBrowse(path){try{const d=await post('/api/source/browse',{...srcBody(),path});$('srcBrowse').innerHTML='<div class="panel"><b>/'+esc(d.path)+'</b> '+(d.is_game?'<span class="ok">✓ FH6-map</span> <button type="button" onclick="pickPath(\''+esc(d.path).replace(/'/g,"\\'")+'\')">Kies deze map</button>':'')+'<br>'+(d.parent!==null?'<a href="#" data-b="'+esc(d.parent)+'">⬆ ..</a><br>':'')+d.dirs.map(x=>'<a href="#" data-b="'+esc(d.path?d.path+'/'+x:x)+'">📁 '+esc(x)+'</a>').join('<br>')+'</div>'}catch(e){say('srcState',e.message,'bad')}}
+$('srcBrowse').addEventListener('click',e=>{const a=e.target.closest('a[data-b]');if(a){e.preventDefault();srcBrowse(a.dataset.b)}});
+function pickPath(p){$('srcPath').value=p;$('srcBrowse').innerHTML='';say('srcState','Map gekozen: '+p+' · klik op Opslaan.','ok')}
+async function scanCars(){try{await post('/api/cars/scan');say('srcState','Autolijst scannen…');for(;;){await new Promise(r=>setTimeout(r,1000));const s=await api('/api/cars/scan');if(s.state==='running'){say('srcState','Scannen… '+s.done+'/'+s.total+' '+s.message);continue}if(s.state==='error')throw Error(s.error);say('srcState',s.message,'ok');$('carsBox').style.display='';carsLoad(1);break}}catch(e){say('srcState',e.message,'bad')}}
+let carTimer=null,carPage=1;
+function carsDebounce(){clearTimeout(carTimer);carTimer=setTimeout(()=>carsLoad(1),250)}
+async function carsLoad(page){
+ carPage=page;try{const d=await api('/api/cars?'+new URLSearchParams({q:$('carQ').value,page,limit:25}));
+  $('carsList').innerHTML=d.items.map(c=>'<div class="result"><div><b>'+esc(c.code)+'</b><br><small>'+esc(c.exhaust)+' · '+esc(c.layout||'?')+' · '+esc(c.aspiration||'')+' · '+c.engines+' motoronderdelen'+(c.missing?' · '+c.missing+' zonder zip':'')+'</small></div><button class="primary" data-car="'+esc(c.code)+'">Gebruik als basis</button><a href="/api/cars/'+encodeURIComponent(c.code)+'/file?kind=car_xml" download>auto-XML ⬇</a></div>').join('')||'<p class="muted">Niets gevonden.</p>';
+  const pages=Math.max(1,Math.ceil(d.total/d.limit));$('carPager').innerHTML=d.total+' auto\'s · pagina '+d.page+'/'+pages+' '+(d.page>1?'<button onclick="carsLoad('+(d.page-1)+')">‹</button>':'')+(d.page<pages?'<button onclick="carsLoad('+(d.page+1)+')">›</button>':'')}catch(e){$('carsList').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}
+}
+$('carsList').addEventListener('click',async e=>{const b=e.target.closest('button[data-car]');if(!b)return;b.disabled=true;
+ try{say('srcState','Originele motor van '+b.dataset.car+' ophalen en analyseren…');const r=await post('/api/workbench/import-car',{code:b.dataset.car});await loadBanks(r.bank.id,{review:true});location.hash='#base';say('baseState','Basis uit de game: '+r.vehicle+' · '+r.bank.name+' · '+r.bank.cyl+' cilinders · '+r.bank.samples+' WAV-samples.','ok')}catch(err){say('srcState',err.message,'bad')}finally{b.disabled=false}});
+function carsExport(){location.href='/api/cars/export?fmt=csv'}
+async function gameInstall(dry){
+ try{const id=$('instJob').value;if(!id)throw Error('Kies een afgeronde build.');
+  if(!dry&&!confirm('Build naar de game schrijven? Sluit eerst de game. Overschreven bestanden worden bewaard zodat je ze kunt terugzetten.'))return;
+  say('instState',dry?'Controleren…':'Schrijven naar de game…');const d=await post('/api/game/install',{job_id:id,dry_run:dry});
+  $('instPlan').innerHTML='<table><tr><th>Bestand</th><th>Grootte</th><th>Actie</th></tr>'+d.files.map(f=>'<tr><td>'+esc(f.target)+'</td><td>'+Math.round(f.size/1024)+' KB</td><td>'+(f.exists?'<span class="warn">overschrijven (was '+Math.round(f.old_size/1024)+' KB)</span>':'<span class="ok">nieuw</span>')+'</td></tr>').join('')+'</table>';
+  say('instState',dry?'Dit zou er gebeuren naar '+d.source+' (niets geschreven).':'Klaar: '+d.written+' bestanden geschreven naar '+d.source+' · back-up '+d.backup,dry?'':'ok');if(!dry)loadBackups();
+ }catch(e){say('instState',e.message,'bad')}
+}
+async function loadBackups(){try{const b=await api('/api/game/backups');$('backupList').innerHTML=b.length?'<b>Eerdere installaties</b><table><tr><th>Moment</th><th>Overschreven</th><th>Nieuw</th><th></th></tr>'+b.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+x.overwritten+'</td><td>'+x.added+'</td><td>'+(x.restored?'<span class="muted">teruggezet</span>':'<button data-restore="'+esc(x.id)+'">Terugzetten</button>')+'</td></tr>').join('')+'</table>':''}catch(_){}}
+$('backupList').addEventListener('click',async e=>{const b=e.target.closest('button[data-restore]');if(!b||!confirm('Installatie '+b.dataset.restore+' terugzetten?'))return;try{const r=await post('/api/game/restore',{id:b.dataset.restore});say('instState','Teruggezet: '+r.actions.length+' acties.','ok');loadBackups()}catch(err){say('instState',err.message,'bad')}});
+
 async function init(){
  try{const [h,fs]=await Promise.all([api('/api/health'),api('/api/freesound/status')]);$('apiState').textContent='API: online · '+h.plugins.join(', ');$('fsState').textContent=fs.has_key?'Freesound: API-key actief':'Freesound: API-key ontbreekt'}catch(e){$('apiState').textContent='API: offline';say('baseState',e.message,'bad');return}
  try{await loadBanks()}catch(e){say('baseState',e.message,'bad')}
- loadLibrary();
+ loadLibrary();loadJobs();srcLoad();loadBackups();
 }
 buildHandles();renderTimeSliders();refreshSegUI();drawWave();init();
 </script></body></html>
