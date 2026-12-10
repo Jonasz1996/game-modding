@@ -54,7 +54,7 @@ function activate(name){
  buttons.forEach(b=>b.classList.toggle('active',b.dataset.tab===name));
  document.querySelectorAll('.workspace').forEach(p=>p.classList.toggle('active',p.id==='tab-'+name));
  const frame=document.querySelector('#tab-'+name+' iframe');
- if(frame&&!frame.src) frame.src=frame.dataset.src;
+ if(frame&&!frame.dataset.loaded){frame.src=frame.dataset.src;frame.dataset.loaded='1';}
 }
 buttons.forEach(b=>b.addEventListener('click',()=>activate(b.dataset.tab)));
 function fitFrame(frame){
@@ -98,7 +98,7 @@ $('clearKey').onclick=async()=>{
  $('keyMsg').textContent='Opgeslagen API-token verwijderd.';$('keyMsg').className='muted';await fsStatus();
  }catch(e){$('keyMsg').textContent=e.message;$('keyMsg').className='error'}
 };
-document.querySelector('#tab-review iframe').src=document.querySelector('#tab-review iframe').dataset.src;
+const firstFrame=document.querySelector('#tab-review iframe');firstFrame.src=firstFrame.dataset.src;firstFrame.dataset.loaded='1';
 fsStatus();
 </script>
 </body></html>
