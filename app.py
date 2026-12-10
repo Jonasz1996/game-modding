@@ -240,8 +240,11 @@ def artifact(jid: str, path: str, request: Request):
     return C.stream(f, request, mime)
 
 
-for _mod in (fh6_audio, audio_workbench, reshade):
+for _mod in (fh6_audio, reshade):
     _mod.register(app, C)
     C.plugins.append(_mod)
+
+# Extra FH6 Audio-routes, onderdeel van dezelfde plugin (geen aparte plugin).
+audio_workbench.register(app, C)
 
 app.mount("/", StaticFiles(directory="/app/ui", html=True), name="ui")
