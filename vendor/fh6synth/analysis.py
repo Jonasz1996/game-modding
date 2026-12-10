@@ -39,7 +39,17 @@ def rpm_curve(y, rpm_start, rpm_end=None, rpm_min=None, rpm_max=None, hop=480, n
 
     Met cylinders wordt de vuurperiode (cyclus / (cyl/2)) gevolgd: die is veel sterker periodiek dan de
     volledige cyclus, zeker bij synthetische/egale opnames."""
-    div = (cylinders / 2.0) if cylinders else 1.0
+    return rpm_curve_multi(y, rpm_start, rpm_end, rpm_min, rpm_max, hop, nbins, max_step, [cylinders])[0]
+
+
+def rpm_curve_multi(y, rpm_start, rpm_end=None, rpm_min=None, rpm_max=None, hop=480, nbins=400, max_step=0.006,
+                    cylinders_list=(None,)):
+    """Zoals rpm_curve, maar voor meerdere `cylinders`-varianten tegelijk.
+
+    De autocorrelatie (FFT) per frame is voor alle varianten gelijk en wordt maar één keer berekend;
+    de uitkomst per variant is identiek aan een losse rpm_curve-aanroep.
+    Geeft een lijst van (frame_centers, cyclusperiode_in_samples), in volgorde van cylinders_list."""
+    divs = [(c / 2.0) if c else 1.0 for c in cylinders_list]
     lo_r = rpm_min or min(rpm_start, rpm_end or rpm_start) * 0.6
     hi_r = rpm_max or max(rpm_start, rpm_end or rpm_start) * 1.6
     Pmin, Pmax = rpm_to_len(hi_r), rpm_to_len(lo_r)
@@ -49,19 +59,26 @@ def rpm_curve(y, rpm_start, rpm_end=None, rpm_min=None, rpm_max=None, hop=480, n
     centers = np.arange(win // 2, len(y) - win // 2, hop)
     if len(centers) < 3:
         raise ValueError(f'opname te kort voor analyse (minstens {2*win/SR:.2f}s nodig bij dit toerentalbereik)')
-    S = np.zeros((len(centers), nbins))
+    Ss = [np.zeros((len(centers), nbins)) for _ in divs]
     w = np.hanning(win)
+    norm = np.maximum(1e-3, 1 - np.arange(win) / win)
     li = np.floor(lags).astype(int); fr = lags - li
-    fl = lags / div; fi = np.floor(fl).astype(int); ff = fl - fi
+    fparts = []
+    for div in divs:
+        fl = lags / div; fi = np.floor(fl).astype(int); fparts.append((fi, fl - fi))
     for i, c in enumerate(centers):
         seg = y[c - win // 2:c - win // 2 + win] * w
         F = np.fft.rfft(seg, nfft)
         ac = np.fft.irfft(F * np.conj(F))[:win]
         # normaliseer voor overlap-verlies
-        ac = ac / (ac[0] + 1e-9) / np.maximum(1e-3, 1 - np.arange(win) / win)
-        S[i] = ac[li] * (1 - fr) + ac[li + 1] * fr
-        if div != 1.0:
-            S[i] = 0.5 * (S[i] + ac[fi] * (1 - ff) + ac[fi + 1] * ff)
+        ac = ac / (ac[0] + 1e-9) / norm
+        base = ac[li] * (1 - fr) + ac[li + 1] * fr
+        for S, div, (fi, ff) in zip(Ss, divs, fparts):
+            S[i] = base if div == 1.0 else 0.5 * (base + ac[fi] * (1 - ff) + ac[fi + 1] * ff)
+    return [_viterbi(S, lags, Pmin, Pmax, rpm_start, rpm_end, max_step, nbins, centers) for S in Ss]
+
+
+def _viterbi(S, lags, Pmin, Pmax, rpm_start, rpm_end, max_step, nbins, centers):
     step = np.log(Pmax / Pmin) / (nbins - 1)
     k = max(1, int(np.ceil(np.log(1 + max_step) / step)))
     # startprior
@@ -95,8 +112,10 @@ def segment(x, rpm_start, rpm_end=None, cylinders=None, tol=0.04, verbose=False)
     """
     y = _prep(x)
     cands = []
-    for cyl in ([None, cylinders] if cylinders else [None]):
-        offs, sc, weak = _segment_with(y, rpm_start, rpm_end, cyl, tol)
+    modes = [None, cylinders] if cylinders else [None]
+    curves = rpm_curve_multi(y, rpm_start, rpm_end, cylinders_list=modes)  # één FFT-ronde voor beide modi
+    for cyl, curve in zip(modes, curves):
+        offs, sc, weak = _segment_with(y, rpm_start, rpm_end, cyl, tol, curve=curve)
         L = np.diff(offs)
         err = abs(np.log(len_to_rpm(np.median(L[:5])) / rpm_start))
         if rpm_end:
@@ -115,8 +134,27 @@ def segment(x, rpm_start, rpm_end=None, cylinders=None, tol=0.04, verbose=False)
     return offs, sc
 
 
-def _segment_with(y, rpm_start, rpm_end, cylinders, tol):
-    centers, Pc = rpm_curve(y, rpm_start, rpm_end, cylinders=cylinders)
+def _ncc_scan(y, pos, W, lo, hi):
+    """NCC van y[pos:pos+W] met y[pos+P:pos+P+W] voor alle P in [lo, hi), in één keer.
+
+    Zelfde uitkomst als _ncc per P, maar met één correlatie + lopende sommen i.p.v. hi-lo losse aanroepen."""
+    ac = y[pos:pos + W] - y[pos:pos + W].mean()
+    saa = float(np.dot(ac, ac))
+    n = hi - lo
+    seg = y[pos + lo:pos + hi - 1 + W]
+    num = np.correlate(seg, ac, 'valid')                 # Σ b·(a-ā) == Σ (b-b̄)(a-ā)
+    c1 = np.concatenate(([0.0], np.cumsum(seg)))
+    c2 = np.concatenate(([0.0], np.cumsum(seg * seg)))
+    s1 = c1[W:W + n] - c1[:n]
+    s2 = c2[W:W + n] - c2[:n]
+    sbb = np.maximum(s2 - s1 * s1 / W, 0.0)              # Σ (b-b̄)²
+    d = np.sqrt(saa * sbb)
+    ok = d > 0
+    return np.where(ok, num / np.where(ok, d, 1.0), 0.0)
+
+
+def _segment_with(y, rpm_start, rpm_end, cylinders, tol, curve=None):
+    centers, Pc = curve if curve is not None else rpm_curve(y, rpm_start, rpm_end, cylinders=cylinders)
     Pat = lambda pos: float(np.interp(pos, centers, Pc))
     offs, scores, weak = [0], [], 0
     pos = 0
@@ -126,9 +164,8 @@ def _segment_with(y, rpm_start, rpm_end, cylinders, tol):
         W = int(pred)
         if pos + hi + W > len(y):
             break
-        a = y[pos:pos + W]
-        cs = [_ncc(a, y[pos + P:pos + P + W]) for P in range(lo, hi)]
-        bi = int(np.argmax(cs)); sc = cs[bi]
+        cs = _ncc_scan(y, pos, W, lo, hi)
+        bi = int(np.argmax(cs)); sc = float(cs[bi])
         P = lo + bi if sc >= 0.3 else int(round(pred))
         weak += sc < 0.3
         pos += P

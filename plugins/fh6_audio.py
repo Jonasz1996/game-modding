@@ -1,6 +1,7 @@
 """Plugin: FH6 Engine Audio (fh6synth). CLI-operaties + alle audio-/automod-endpoints."""
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import re
@@ -331,8 +332,7 @@ def post_install(cfgdir: Path):
     es = cfgdir / "out" / "mediapc" / "Audio" / "EngineSynth"
     lines = []
     if es.is_dir():
-        sys.path.insert(0, str(cfgdir.parent.parent / "tools" / "fh6synth"))
-        import zipmanifest
+        import zipmanifest  # staat al in sys.path via _import_tool (C.TOOL)
         for z in sorted(es.glob("*.zip")):
             _, line = zipmanifest.entry(str(z), f"mediapc/audio/enginesynth/{z.name}")
             lines.append(line)
