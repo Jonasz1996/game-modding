@@ -1,72 +1,109 @@
-<!doctype html><html lang="nl"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>ModLab</title>
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab — FH6 Audio Studio</title>
 <style>
-:root{--bg:#14121a;--pnl:#1d1a26;--ln:#332f40;--ac:#ff7a3c;--ok:#6cc24a;--bad:#ff5d5d}
-body{font:15px system-ui,sans-serif;background:var(--bg);color:#eee;margin:0;padding:1.5rem;max-width:1400px}
-h1{font-size:1.5rem;margin:0 0 1rem}h2{font-size:1.1rem;color:var(--ac);margin:1.5rem 0 .5rem}
-.panel{background:var(--pnl);border:1px solid var(--ln);border-radius:8px;padding:1rem;margin-bottom:1rem}
-.plugin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1rem}
-.plugin-card{background:var(--pnl);border:1px solid var(--ln);border-radius:8px;padding:1.2rem;cursor:pointer;transition:border-color .2s}
-.plugin-card:hover{border-color:var(--ac)}
-.plugin-card h3{margin:0 0 .5rem;font-size:1.1rem}
-.plugin-card p{margin:0;color:#b9b3c6;font-size:.9rem}
-label{display:block;margin:.6rem 0 .2rem;font-size:.85rem;color:#b9b3c6}
-select,input,button{font:inherit;padding:.45rem .6rem;background:#26222f;color:#eee;border:1px solid var(--ln);border-radius:5px}
-button{cursor:pointer}button:hover{border-color:var(--ac)}
-button.pri{background:var(--ac);color:#1a1010;border-color:var(--ac);font-weight:600}
-.row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
-table{border-collapse:collapse;width:100%;font-size:.88rem}
-td,th{padding:.4rem .5rem;border-bottom:1px solid var(--ln);text-align:left}
-th{color:#9d96ad}pre{background:#0d0b12;padding:.8rem;border-radius:6px;overflow:auto;max-height:340px;font-size:.8rem;white-space:pre-wrap}
-a{color:var(--ac)}.s-done{color:var(--ok)}.s-failed{color:var(--bad)}.s-running{color:#ffc04d}.s-queued{color:#9d96ad}
-.chk{display:flex;align-items:center;gap:.4rem}
-small{color:#8d869c}
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--accent:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}button.active,.primary{background:var(--accent);border-color:var(--accent);color:#1a1010;font-weight:700}
+.app{min-height:100vh;display:grid;grid-template-columns:250px minmax(0,1fr)}
+aside{background:#171520;border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:18px}
+.brand{padding:4px 8px 14px;border-bottom:1px solid var(--line)}.brand strong{display:block;font-size:20px;letter-spacing:.2px}.brand span{color:var(--muted);font-size:12px}
+nav{display:grid;gap:7px}nav button{text-align:left;background:transparent;border-color:transparent;padding:11px 12px}nav button.active{background:#38271f;color:#ffad83;border-color:#69422f}
+.navgroup{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#817a91;padding:5px 10px 0}
+.sidefoot{margin-top:auto;color:var(--muted);font-size:12px;padding:8px}
+main{min-width:0;padding:22px;display:flex;flex-direction:column;gap:16px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.top h1{font-size:22px;margin:0}.top p{margin:3px 0 0;color:var(--muted)}
+.status{display:flex;gap:8px;flex-wrap:wrap}.pill{border:1px solid var(--line);background:var(--panel);padding:7px 10px;border-radius:20px;color:var(--muted);font-size:12px}.pill b{color:#eee}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px;min-width:0}.card small{color:var(--muted)}.metric{font-size:25px;font-weight:700;margin:5px 0}
+.welcome{display:grid;grid-template-columns:1.3fr 1fr;gap:14px}.welcome .card h2{margin:0 0 6px;font-size:16px}.welcome p{color:var(--muted);margin:0 0 12px}.actions{display:flex;gap:8px;flex-wrap:wrap}
+#workspace{display:none;min-height:68vh;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+#workspace.show{display:flex;flex-direction:column}.workspace-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);gap:10px}.workspace-head strong{font-size:13px}.workspace-head span{color:var(--muted);font-size:12px}
+iframe{width:100%;height:calc(100vh - 190px);min-height:680px;border:0;background:#14121a}
+#home{display:grid;gap:14px}.jobs{width:100%;border-collapse:collapse}.jobs td,.jobs th{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left}.jobs th{color:var(--muted);font-size:12px}.jobs td{font-size:13px}.joblink{color:#ffad83;cursor:pointer;text-decoration:underline}
+#message{color:var(--muted);font-size:12px}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+@media(max-width:950px){.app{grid-template-columns:1fr}aside{padding:12px;border-right:0;border-bottom:1px solid var(--line)}.brand{border:0;padding:4px 8px}nav{display:flex;overflow:auto}nav button{white-space:nowrap}.navgroup,.sidefoot{display:none}main{padding:14px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.welcome{grid-template-columns:1fr}iframe{height:78vh;min-height:620px}}
+@media(max-width:520px){.cards{grid-template-columns:1fr 1fr}.top h1{font-size:19px}}
 </style>
-<h1>ModLab — Universele Mod Server</h1>
-<div class="plugin-grid">
- <div class="plugin-card" onclick="location.href='/review.html'">
-  <h3>🎵 FH6 Audio</h3>
-  <p>Engine audio analysis, loop review, declick, Freesound search, automod builder</p>
- </div>
- <div class="plugin-card" onclick="location.href='/engine-workbench.html'">
-  <h3>🛠️ Engine Audio Workbench</h3>
-  <p>EngineSynth ZIP-banken importeren, vergelijken, analyseren en nieuwe audiomod bouwen</p>
- </div>
- <div class="plugin-card" onclick="location.href='/reshade.html'">
-  <h3>🎨 ReShade</h3>
-  <p>Preset builder, INI editor, file explorer, live preview</p>
- </div>
- <div class="plugin-card" onclick="location.href='/audio-library.html'">
-  <h3>🎧 Audiobibliotheek</h3>
-  <p>Originele en gemodde motorbestanden uploaden, vergelijken en XML/TXT aanpassen</p>
- </div>
+</head>
+<body>
+<div class="app">
+<aside>
+ <div class="brand"><strong>🔧 ModLab</strong><span>FH6 Audio Studio · één werkplaats</span></div>
+ <div class="navgroup">Werkplaats</div>
+ <nav>
+  <button class="active" data-page="home">⌂　Overzicht</button>
+  <button data-page="review">🎚️　Bank review</button>
+  <button data-page="automod">⚙️　Automod + Freesound</button>
+  <button data-page="library">📁　Auto-bestandsbeheer</button>
+  <button data-page="engine">🛠️　Engine Workbench</button>
+ </nav>
+ <div class="sidefoot">Je bestaande FH6Synth- en Python-backend blijft de motor achter deze interface.<br><br><span id="health">Backend controleren…</span></div>
+</aside>
+<main>
+ <div class="top"><div><h1 id="pageTitle">ModLab overzicht</h1><p id="pageSub">Alle audio-tools op één plek. Kies links een werkruimte.</p></div>
+ <div class="status"><span class="pill" id="apiStatus">API: controleren…</span><span class="pill" id="fsStatus">Freesound: controleren…</span></div></div>
+ <section id="home">
+  <div class="cards">
+   <div class="card"><small>Jobs totaal (laatste 100)</small><div class="metric" id="jobCount">—</div><small>FH6Synth en plugin-taken</small></div>
+   <div class="card"><small>Actief</small><div class="metric" id="activeCount">—</div><small>Queued of running</small></div>
+   <div class="card"><small>Voertuig-/motormappen</small><div class="metric" id="groupCount">—</div><small>In de audiobibliotheek</small></div>
+   <div class="card"><small>Freesound API</small><div class="metric" id="fsMetric">—</div><small>API-key status, nooit de sleutel zelf</small></div>
+  </div>
+  <div class="welcome">
+   <div class="card"><h2>🎧 Nieuwe audiomod maken</h2><p>Zoek een passende opname op Freesound of upload je eigen audio. Analyseer RPM, bepaal Idle/Acc/Dec-segmenten en bouw daarna via fh6synth.</p><div class="actions"><button class="primary" onclick="openPage('automod')">Start automod</button><button onclick="openPage('engine')">EngineSynth-bank importeren</button></div></div>
+   <div class="card"><h2>📁 Mods per auto beheren</h2><p>Bewaar originele en gemodde bestanden per voertuig. Upload, download, vergelijk audio en pas XML/TXT aan met back-up.</p><div class="actions"><button onclick="openPage('library')">Open bestandsbeheer</button><button onclick="openPage('review')">Open bank review</button></div></div>
+  </div>
+  <div class="card"><div class="top"><div><h2 style="margin:0;font-size:16px">Recente jobs</h2><small>Ververs automatisch om de 8 seconden.</small></div><button onclick="loadDashboard()">↻ Vernieuwen</button></div>
+   <div style="overflow:auto"><table class="jobs"><thead><tr><th>Job</th><th>Plugin</th><th>Actie</th><th>Status</th><th>Gestart</th></tr></thead><tbody id="jobs"><tr><td colspan="5">Laden…</td></tr></tbody></table></div>
+  </div>
+  <div id="message">Klaar om te starten.</div>
+ </section>
+ <section id="workspace">
+  <div class="workspace-head"><div><strong id="frameTitle">Werkruimte</strong><br><span id="frameDesc">Bestaande module binnen ModLab</span></div><button onclick="openPage('home')">← Overzicht</button></div>
+  <iframe id="moduleFrame" title="ModLab werkruimte" src="about:blank"></iframe>
+ </section>
+</main>
 </div>
-
-<h2>Recente Jobs</h2>
-<div class="panel">
- <div class="row"><button onclick="loadJobs()">Ververs</button><small>klik een job voor details</small></div>
- <table><thead><tr><th>id</th><th>plugin</th><th>op</th><th>status</th><th>exit</th><th>created</th></tr></thead><tbody id="jobs"></tbody></table>
-</div>
-<div class="panel" id="detail" style="display:none">
- <div class="row"><strong id="djid"></strong><span id="dstatus"></span><button onclick="loadDetail(cur)">Ververs</button></div>
- <h2>Log</h2><pre id="dlog"></pre>
- <h2>Artifacts</h2><div id="dfiles"></div>
-</div>
-
 <script>
-let cur=null,timer=null;const $=i=>document.getElementById(i);
-async function loadJobs(){
- const rows=await (await fetch('/api/jobs')).json();
- $('jobs').innerHTML=rows.map(r=>`<tr style="cursor:pointer" onclick="loadDetail('${r.id}')">
-  <td>${r.id}</td><td>${r.plugin}</td><td>${r.op}</td>
-  <td class="s-${r.status}">${r.status}</td><td>${r.exit_code??''}</td>
-  <td>${new Date(r.created*1000).toLocaleString()}</td></tr>`).join('')||'<tr><td colspan="6">geen jobs</td></tr>'}
-async function loadDetail(id){
- cur=id;const j=await (await fetch('/api/jobs/'+id)).json();
- $('detail').style.display='block';$('djid').textContent=id;
- $('dstatus').textContent=j.status+' (exit '+j.exit_code+')';$('dstatus').className='s-'+j.status;
- $('dlog').textContent=j.log||'(leeg)';
- $('dfiles').innerHTML=j.artifacts.map(a=>`<div><a href="/api/jobs/${id}/file?path=${encodeURIComponent(a)}">${a}</a></div>`).join('')||'<small>geen</small>';
- clearTimeout(timer);if(j.status==='queued'||j.status==='running')timer=setTimeout(()=>{loadDetail(id);loadJobs()},1500)}
-loadJobs();setInterval(loadJobs,5000);
-</script></html>
+const $=id=>document.getElementById(id);
+const pages={
+ review:{title:'Bank review',sub:'Luister naar RPM-loops, vergelijk buren en herstel audio.',url:'/review.html',desc:'Waveforms · loop-fixes · declick · A/B · batch-fixes'},
+ automod:{title:'Automod + Freesound',sub:'Van opname naar FH6Synth-mod.',url:'/automod.html',desc:'Freesound zoeken · upload · RPM-detectie · segmenteren · build'},
+ library:{title:'Auto-bestandsbeheer',sub:'Bestanden en mod-versies per voertuig of motor.',url:'/audio-library.html',desc:'Mappen per auto · origineel/gemod · upload/download · vergelijken · XML/TXT-editor'},
+ engine:{title:'Engine Workbench',sub:'Importeer en vergelijk bestaande EngineSynth-banken.',url:'/engine-workbench.html',desc:'ZIP-banken · samples · RPM-vergelijking · XML-referenties · build'}
+};
+function openPage(id){
+ const p=pages[id];if(!p)return;
+ $('home').style.display='none';$('workspace').classList.add('show');
+ $('pageTitle').textContent=p.title;$('pageSub').textContent=p.sub;
+ $('frameTitle').textContent=p.title;$('frameDesc').textContent=p.desc;
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===id));
+ const frame=$('moduleFrame');if(frame.dataset.page!==id){frame.src=p.url;frame.dataset.page=id}
+}
+function goHome(){
+ $('workspace').classList.remove('show');$('home').style.display='grid';
+ $('pageTitle').textContent='ModLab overzicht';$('pageSub').textContent='Alle audio-tools op één plek. Kies links een werkruimte.';
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page==='home'));
+}
+document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>b.dataset.page==='home'?goHome():openPage(b.dataset.page)));
+window.openPage=openPage;
+async function api(url){const r=await fetch(url);const j=await r.json();if(!r.ok)throw Error(j.detail||('HTTP '+r.status));return j}
+async function loadDashboard(){
+ try{
+  const [jobs,health,fs,lib]=await Promise.all([api('/api/jobs'),api('/api/health'),api('/api/freesound/status'),api('/api/audio-library')]);
+  const active=jobs.filter(j=>['queued','running'].includes(j.status)).length;
+  $('jobCount').textContent=jobs.length;$('activeCount').textContent=active;
+  $('groupCount').textContent=lib.groups.length;$('fsMetric').textContent=fs.has_key?'Actief':'Geen key';
+  $('apiStatus').innerHTML='<b class="ok">API: online</b>';$('health').textContent='Backend online · '+(health.plugins||[]).join(', ');
+  $('fsStatus').innerHTML=fs.has_key?'<b class="ok">Freesound: klaar</b>':'<b class="warn">Freesound: key ontbreekt</b>';
+  $('jobs').innerHTML=jobs.slice(0,12).map(j=>'<tr><td>'+safe(j.id)+'</td><td>'+safe(j.plugin)+'</td><td>'+safe(j.op)+'</td><td class="'+(j.status==='done'?'ok':j.status==='failed'?'bad':j.status==='running'?'warn':'')+'">'+safe(j.status)+'</td><td>'+new Date(j.created*1000).toLocaleString()+'</td></tr>').join('')||'<tr><td colspan="5">Nog geen jobs.</td></tr>';
+ }catch(e){$('apiStatus').textContent='API: fout';$('health').textContent='Backend niet bereikbaar';$('message').textContent='Dashboard laden mislukt: '+e.message}
+}
+function safe(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+$('moduleFrame').addEventListener('load',()=>{});
+loadDashboard();setInterval(loadDashboard,8000);
+</script>
+</body></html>
