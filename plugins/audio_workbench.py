@@ -14,7 +14,7 @@ import numpy as np
 from fastapi import File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
-ID = "audio_workbench"
+ID = "fh6_audio"
 NAME = "Engine Audio Workbench"
 SCRIPT = "fh6synth.py"
 SAFE = re.compile(r"[^A-Za-z0-9._-]+")
