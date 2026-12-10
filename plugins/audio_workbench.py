@@ -49,9 +49,16 @@ def register(app, C):
         except Exception as e:
             shutil.rmtree(d, ignore_errors=True)
             raise HTTPException(400, f"Geen geldige EngineSynth ZIP: {e}")
-        meta = {}
+        meta, cycle_map = {}, {}
         for name, lines in data["txt"].items():
             audio.parse_manifest(lines, Path(name).stem, meta)
+            for line in lines:
+                parts = [v.strip() for v in line.split(",")]
+                if len(parts) >= 4 and parts[0] == "Loop":
+                    try:
+                        cycle_map[audio.norm_key(parts[2])] = int(parts[3])
+                    except ValueError:
+                        pass
         rows, errors = [], []
         decoded = d / "audio"
         decoded.mkdir(exist_ok=True)
@@ -59,7 +66,8 @@ def register(app, C):
             low = name.lower()
             if low.endswith(".wav"):
                 info, source = audio.row_info(meta, name)
-                row = {"name": name, **info, "meta_source": source, "bytes": len(data["wav"].get(name, b""))}
+                row = {"name": name, **info, "cycles": cycle_map.get(audio.norm_key(name)),
+                       "meta_source": source, "bytes": len(data["wav"].get(name, b""))}
                 try:
                     raw = data["wav"][name]
                     wav = msadpcm.parse_wav(raw)
@@ -77,8 +85,15 @@ def register(app, C):
                     errors.append(f"{name}: {e}")
                 rows.append(row)
         xml_files = [n for n in data["files"] if n.lower().endswith(".xml")]
+        loop_rows = [r for r in rows if r.get("kind") == "loop" and r.get("rpm") and not r["name"].lower().startswith("idle")]
+        referenced = set(meta)
+        actual = {audio.norm_key(n) for n in data["wav"]}
+        manifest_missing = sorted(referenced - actual)
         meta_out = {
             "id": bid, "name": display_name, "source": original.name,
+            "rpm_min": min([r["rpm"] for r in loop_rows], default=None),
+            "rpm_max": max([r["rpm"] for r in loop_rows], default=None),
+            "manifest_missing": manifest_missing,
             "files": data["files"], "manifests": list(data["txt"]),
             "dat_files": list(data["dat"]), "xml_files": xml_files,
             "rows": rows, "errors": errors,
@@ -228,6 +243,8 @@ def register(app, C):
                     issues.append(f"Referentiebank mist {role}-loops.")
             if m.get("errors"):
                 warnings.append(f"{len(m['errors'])} samples konden niet worden gedecodeerd.")
+            if m.get("manifest_missing"):
+                issues.append("Manifest verwijst naar ontbrekende WAV-bestanden: " + ", ".join(m["manifest_missing"][:8]))
             if m.get("rpm_min") and m["rpm_min"] > 1500:
                 warnings.append("Geen lage RPM-loopdekking; controleer stationair/laag toerental.")
         return {"valid": not issues, "issues": issues, "warnings": warnings,
@@ -241,6 +258,10 @@ def register(app, C):
         cyl = int(body.get("cyl") or 5)
         if not 1 <= cyl <= 16:
             raise HTTPException(400, "Cilinders moet tussen 1 en 16 liggen.")
+        reference_id = body.get("reference_id")
+        if not reference_id:
+            raise HTTPException(400, "Kies een referentiebank; de RPM-punten en loopcycli daarvan worden hergebruikt.")
+        reference_meta = json.loads((bank_dir(reference_id) / "meta.json").read_text())
         sources = body.get("sources") or {}
         for role in ("Acc", "Dec"):
             s = sources.get(role) or {}
@@ -263,6 +284,15 @@ def register(app, C):
             shutil.copyfile(s["path"], target)
             channel[role] = {"sweep": target.name, "rpm_start": s["rpm_start"],
                              "rpm_end": s["rpm_end"], "num_loops": s["num_loops"]}
+            ref_points = [r for r in reference_meta["rows"]
+                          if r.get("group", "").lower() == role.lower()
+                          and r.get("kind") == "loop" and r.get("rpm")
+                          and not r["name"].lower().startswith("idle")]
+            if len(ref_points) >= 2:
+                channel[role]["loops"] = sorted({int(r["rpm"]) for r in ref_points},
+                                                reverse=(role == "Dec"))
+                channel[role]["cycles"] = {str(int(r["rpm"])): int(r["cycles"])
+                                           for r in ref_points if r.get("cycles")}
         idle = sources.get("Idle")
         if idle and idle.get("path"):
             target = cfg / "idle.wav"
@@ -286,6 +316,7 @@ def register(app, C):
         import asyncio
         asyncio.create_task(C.run_cli(jid, C.TOOL / SCRIPT,
             ["build", "config.json", "--wav-preview"], cfg, append=True, post=audio.post_install))
-        return {"id": jid, "name": name, "cyl": cyl,
+        return {"id": jid, "name": name, "cyl": cyl, "reference": reference_meta["name"],
+                "reference_rpm_points": {role: channel[role].get("loops", []) for role in ("Acc", "Dec")},
                 "template_xml": engine_template.is_file(), "car_xml": car_template.is_file()}
 
