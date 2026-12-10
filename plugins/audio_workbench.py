@@ -302,6 +302,15 @@ def register(app, C):
         if not reference_id:
             raise HTTPException(400, "Kies een referentiebank; de RPM-punten en loopcycli daarvan worden hergebruikt.")
         reference_meta = json.loads((bank_dir(reference_id) / "meta.json").read_text())
+        if reference_meta.get("manifest_missing"):
+            raise HTTPException(400, "Referentiebank heeft ontbrekende manifest-bestanden; herstel de bank voordat je bouwt.")
+        for role in ("Acc", "Dec"):
+            points = [r for r in reference_meta["rows"]
+                      if r.get("group", "").lower() == role.lower()
+                      and r.get("kind") == "loop" and r.get("rpm")
+                      and not r["name"].lower().startswith("idle")]
+            if len(points) < 2:
+                raise HTTPException(400, f"Referentiebank heeft onvoldoende {role}-RPM-punten.")
         sources = body.get("sources") or {}
         for role in ("Acc", "Dec"):
             s = sources.get(role) or {}
