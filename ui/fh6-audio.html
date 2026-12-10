@@ -96,7 +96,7 @@ function renderTimeSliders(){
  const root=$('timelineSliders'); if(!root)return;
  root.innerHTML=[['Idle','idle'],['Acceleration','acc'],['Deceleration','dec']].map(([label,k])=>{
   const max=Math.max(.1,sourceDuration||300),a=Number($(k+'Start').value)||0,b=Number($(k+'End').value)||0;
-  return '<div class="range-pair"><div class="range-label"><b>'+label+'</b><span id="'+k+'RangeLabel">'+a.toFixed(2)+'s – '+b.toFixed(2)+'s</span></div><input id="'+k+'StartRange" aria-label="'+label+' starttijd" type="range" min="0" max="'+max+'" step="0.01" value="'+a+'" oninput="syncTimeSlider(\\''+k+'\\',\\'start\\',this.value)"><input id="'+k+'EndRange" aria-label="'+label+' eindtijd" type="range" min="0" max="'+max+'" step="0.01" value="'+b+'" oninput="syncTimeSlider(\\''+k+'\\',\\'end\\',this.value)"></div>';
+  return '<div class="range-pair"><div class="range-label"><b>'+label+'</b><span id="'+k+'RangeLabel">'+a.toFixed(2)+'s – '+b.toFixed(2)+'s</span></div><input id="'+k+'StartRange" aria-label="'+label+' starttijd" type="range" min="0" max="'+max+'" step="0.01" value="'+a+'" oninput="syncTimeSlider(\''+k+'\',\'start\',this.value)"><input id="'+k+'EndRange" aria-label="'+label+' eindtijd" type="range" min="0" max="'+max+'" step="0.01" value="'+b+'" oninput="syncTimeSlider(\''+k+'\',\'end\',this.value)"></div>';
  }).join('');
 }
 function updateTimeSlider(k){
