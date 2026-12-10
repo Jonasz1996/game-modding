@@ -331,7 +331,7 @@ def register(app, C):
         C.newjob(jid, ID, "workbench-build", [name])
         import asyncio
         asyncio.create_task(C.run_cli(jid, C.TOOL / SCRIPT,
-            ["build", "config.json", "--wav-preview"], cfg, append=True, post=audio.post_install))
+            ["build", "config.json", "--wav-preview"], cfg, append=True, post=post_workbench))
         return {"id": jid, "name": name, "cyl": cyl, "reference": reference_meta["name"],
                 "reference_rpm_points": {role: channel[role].get("loops", []) for role in ("Acc", "Dec")},
                 "template_xml": engine_template.is_file(), "car_xml": car_template.is_file()}
