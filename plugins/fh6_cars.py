@@ -1,0 +1,652 @@
+"""FH6 autolijst: game-bron via SMB (smbprotocol) of een lokale map, scan van de ModularCars,
+originele onderdelen downloaden/kopiëren en Freesound-kandidaten per auto voorstellen.
+
+Alles is alleen-lezen t.o.v. de game-map: er wordt nooit iets naar de bron geschreven.
+Wordt geregistreerd vanuit fh6_audio.register().
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+import re
+import shutil
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from fastapi import HTTPException
+from fastapi.responses import Response, StreamingResponse
+
+LEVELS = ("Stock", "Street", "Sport", "Race")
+CHANNELS = ("Engine", "Exhaust", "Intake")
+TREES = ("media", "mediapc")          # mediapc overschrijft media (zoals carindex)
+NAME_OK = re.compile(r"[A-Za-z0-9_.\-]+")
+
+# Best-effort merkcodes -> zoeknaam. Onbekende codes worden gewoon als zoekwoord gebruikt.
+MAKES = {
+    "AUD": "Audi", "BMW": "BMW", "MER": "Mercedes", "POR": "Porsche", "VOL": "Volkswagen", "VW": "Volkswagen",
+    "FOR": "Ford", "CHE": "Chevrolet", "CHV": "Chevrolet", "DOD": "Dodge", "LAM": "Lamborghini",
+    "FER": "Ferrari", "MCL": "McLaren", "NIS": "Nissan", "TOY": "Toyota", "HON": "Honda", "SUB": "Subaru",
+    "MAZ": "Mazda", "MIT": "Mitsubishi", "ACU": "Acura", "LEX": "Lexus", "JAG": "Jaguar", "ALF": "Alfa Romeo",
+    "ASM": "Aston Martin", "AST": "Aston Martin", "BEN": "Bentley", "BUG": "Bugatti", "KOE": "Koenigsegg",
+    "LOT": "Lotus", "MAS": "Maserati", "PAG": "Pagani", "REN": "Renault", "PEU": "Peugeot", "VAU": "Vauxhall",
+    "OPE": "Opel", "HYU": "Hyundai", "KIA": "Kia", "VOLVO": "Volvo", "SAA": "Saab", "ABA": "Abarth",
+    "MIN": "Mini", "RAM": "Ram", "JEE": "Jeep", "TES": "Tesla", "CAD": "Cadillac", "BUI": "Buick",
+    "PON": "Pontiac", "PLY": "Plymouth", "SHE": "Shelby", "HEN": "Hennessey", "RUF": "RUF", "NOB": "Noble",
+}
+ASP_EN = {"atmosferisch": "naturally aspirated", "turbo": "turbo", "biturbo": "twin turbo",
+          "compressor": "supercharged", "RST-mod": ""}
+
+
+# ------------------------------------------------------------------ bronnen (SMB / lokaal)
+@dataclass
+class Entry:
+    name: str
+    is_dir: bool
+    size: int = 0
+
+
+def _parts(rel):
+    parts = [p for p in re.split(r"[\\/]+", rel or "") if p and p != "."]
+    if any(p == ".." for p in parts):
+        raise HTTPException(400, "ongeldig pad")
+    return parts
+
+
+class GameFS:
+    """Alleen-lezen bestandssysteem; paden zijn relatief en met '/'."""
+    desc = ""
+
+    def listdir(self, rel):
+        raise NotImplementedError
+
+    def open(self, rel):
+        raise NotImplementedError
+
+    def size(self, rel):
+        raise NotImplementedError
+
+    def read_bytes(self, rel):
+        with self.open(rel) as f:
+            return f.read()
+
+    def find(self, rel):
+        """Hoofdletterongevoelig pad opzoeken; geeft het echte pad terug of None."""
+        cur = []
+        for want in _parts(rel):
+            try:
+                names = {e.name.lower(): e.name for e in self.listdir("/".join(cur))}
+            except Exception:
+                return None
+            real = names.get(want.lower())
+            if real is None:
+                return None
+            cur.append(real)
+        return "/".join(cur)
+
+
+class LocalFS(GameFS):
+    def __init__(self, root):
+        self.root = Path(root)
+        self.desc = f"lokaal: {root}"
+
+    def _p(self, rel):
+        return self.root.joinpath(*_parts(rel))
+
+    def listdir(self, rel):
+        out = []
+        with os.scandir(self._p(rel)) as it:
+            for e in it:
+                try:
+                    d = e.is_dir()
+                    out.append(Entry(e.name, d, 0 if d else e.stat().st_size))
+                except OSError:
+                    continue
+        return sorted(out, key=lambda e: e.name.lower())
+
+    def open(self, rel):
+        return open(self._p(rel), "rb")
+
+    def size(self, rel):
+        try:
+            return self._p(rel).stat().st_size
+        except OSError:
+            return None
+
+
+class SmbFS(GameFS):
+    """SMB2/3 via smbprotocol (pure Python): geen mount nodig, werkt ook in een onbevoorrechte LXC."""
+
+    def __init__(self, server, share, user, password, base="", port=445):
+        if not server or not share:
+            raise HTTPException(400, "server en share zijn verplicht")
+        self.server, self.share = server.strip(), share.strip().strip("\\/")
+        self.user, self.password = user or None, password or None
+        self.base = _parts(base)
+        self.port = int(port or 445)
+        self.desc = f"smb://{self.server}/{self.share}" + ("/" + "/".join(self.base) if self.base else "")
+        self._sm = None
+
+    def _smb(self):
+        if self._sm is None:
+            try:
+                import smbclient
+            except ImportError:
+                raise HTTPException(500, "smbprotocol ontbreekt in de container: voeg 'smbprotocol' toe aan "
+                                         "requirements.txt en bouw opnieuw (docker compose up -d --build)")
+            smbclient.register_session(self.server, username=self.user, password=self.password,
+                                       port=self.port, connection_timeout=15)
+            self._sm = smbclient
+        return self._sm
+
+    def _kw(self):
+        return {"port": self.port} if self.port != 445 else {}
+
+    def _unc(self, rel):
+        return "\\\\" + self.server + "\\" + "\\".join([self.share] + self.base + _parts(rel))
+
+    def listdir(self, rel):
+        sm, out = self._smb(), []
+        for e in sm.scandir(self._unc(rel), **self._kw()):
+            if e.name in (".", ".."):
+                continue
+            try:
+                d = e.is_dir()
+                out.append(Entry(e.name, d, 0 if d else e.stat().st_size))
+            except OSError:
+                continue
+        return sorted(out, key=lambda e: e.name.lower())
+
+    def open(self, rel):
+        return self._smb().open_file(self._unc(rel), mode="rb", **self._kw())
+
+    def size(self, rel):
+        try:
+            return self._smb().stat(self._unc(rel), **self._kw()).st_size
+        except OSError:
+            return None
+
+
+def reset_smb_sessions():
+    try:
+        import smbclient
+        smbclient.reset_connection_cache(fail_on_error=False)
+    except Exception:
+        pass
+
+
+def fs_error(e):
+    """Vertaal een bron-fout naar een leesbare HTTP-fout."""
+    if isinstance(e, HTTPException):
+        return e
+    name = type(e).__name__
+    msg = str(e) or name
+    hint = ""
+    low = (name + msg).lower()
+    if "logon" in low or "authentication" in low or "access_denied" in low or "accessdenied" in low:
+        hint = " (controleer gebruikersnaam/wachtwoord en of de gebruiker leesrechten op de share heeft)"
+    elif "timed out" in low or "timeout" in low or "refused" in low or "unreachable" in low or "gaierror" in low:
+        hint = " (server onbereikbaar: controleer IP, poort 445 en de Windows-firewall)"
+    elif "bad_network_name" in low or "no such file" in low or "not_found" in low or "object_name" in low:
+        hint = " (share of map niet gevonden)"
+    return HTTPException(502, f"{name}: {msg[:300]}{hint}")
+
+
+# ------------------------------------------------------------------ plugin
+def register(app, C, carindex, fsmod):
+    CARS = C.DATA / "cars"
+    CARS.mkdir(parents=True, exist_ok=True)
+    CFG_FILE, IDX_FILE = C.DATA / "source.json", CARS / "index.json"
+    lock = threading.Lock()
+    SCAN = {"state": "idle", "done": 0, "total": 0, "error": None, "started": None, "finished": None,
+            "errors": [], "message": ""}
+    IDX = {"mtime": None, "data": None}
+
+    # ---------------------------------------------------------- config
+    def load_cfg():
+        try:
+            return json.loads(CFG_FILE.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def save_cfg(cfg):
+        tmp = CFG_FILE.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # wachtwoord: alleen eigenaar
+        with os.fdopen(fd, "w") as f:
+            json.dump(cfg, f, indent=1)
+        os.replace(tmp, CFG_FILE)
+
+    def public_cfg(cfg):
+        out = {k: v for k, v in cfg.items() if k != "password"}
+        out["has_password"] = bool(cfg.get("password"))
+        out.setdefault("mode", "smb")
+        out.setdefault("port", 445)
+        return out
+
+    def merged(body):
+        """Opgeslagen config + velden uit het formulier (leeg wachtwoord = opgeslagen houden)."""
+        eff = dict(load_cfg())
+        for k in ("mode", "server", "port", "share", "username", "game_path", "local_path"):
+            if k in body and (body[k] not in (None, "") or k in ("game_path", "local_path")):
+                eff[k] = body[k]
+        if body.get("password"):
+            eff["password"] = body["password"]
+        return eff
+
+    def make_fs(cfg, base=None):
+        mode = cfg.get("mode") or ("local" if (C.GAME_REF or (C.DATA / "ref").is_dir()) else "smb")
+        if mode == "local":
+            p = cfg.get("local_path") or C.GAME_REF or str(C.DATA / "ref")
+            q = Path(p).resolve()
+            ok = [C.DATA.resolve()] + ([Path(C.GAME_REF).resolve()] if C.GAME_REF else [])
+            if not any(q == r or r in q.parents for r in ok):
+                raise HTTPException(400, f"lokaal pad moet onder {C.DATA} (of MODLAB_GAME_REF) liggen")
+            if not q.is_dir():
+                raise HTTPException(400, f"map bestaat niet: {q}")
+            return LocalFS(q)
+        gp = cfg.get("game_path", "") if base is None else base
+        return SmbFS(cfg.get("server"), cfg.get("share"), cfg.get("username"), cfg.get("password"),
+                     gp, cfg.get("port") or 445)
+
+    def is_game(fs):
+        return bool(fs.find("media/Audio") or fs.find("mediapc/Audio"))
+
+    # ---------------------------------------------------------- bron-endpoints
+    @app.get("/api/source")
+    def source_get():
+        cfg = load_cfg()
+        if not cfg and (C.GAME_REF or (C.DATA / "ref").is_dir()):
+            cfg = {"mode": "local", "local_path": C.GAME_REF or str(C.DATA / "ref")}
+        return public_cfg(cfg)
+
+    @app.post("/api/source")
+    def source_set(body: dict):
+        cfg = merged(body)
+        if cfg.get("mode") not in ("smb", "local"):
+            cfg["mode"] = "smb"
+        cfg["port"] = int(cfg.get("port") or 445)
+        cfg["game_path"] = "/".join(_parts(cfg.get("game_path", "")))
+        save_cfg(cfg)
+        reset_smb_sessions()
+        return public_cfg(cfg)
+
+    @app.post("/api/source/test")
+    def source_test(body: dict):
+        cfg = merged(body)
+        try:
+            fs = make_fs(cfg)
+            names = [e.name for e in fs.listdir("")][:40]
+            return {"ok": True, "desc": fs.desc, "entries": names, "is_game": is_game(fs)}
+        except Exception as e:
+            raise fs_error(e)
+
+    @app.post("/api/source/browse")
+    def source_browse(body: dict):
+        """Mappen op de share bekijken om de game-map te kiezen (vanaf de share-root)."""
+        cfg = merged(body)
+        if cfg.get("mode") == "local":
+            raise HTTPException(400, "bladeren is alleen voor SMB; vul bij 'lokaal' het pad in")
+        path = "/".join(_parts(body.get("path", "")))
+        try:
+            fs = make_fs(cfg, base="")
+            ents = fs.listdir(path)
+            sub = "/".join(_parts(path))
+            here = SmbFS(cfg.get("server"), cfg.get("share"), cfg.get("username"), cfg.get("password"),
+                         sub, cfg.get("port") or 445)
+            return {"path": sub, "parent": "/".join(_parts(path)[:-1]) if path else None,
+                    "dirs": [e.name for e in ents if e.is_dir and not e.name.startswith("$")],
+                    "files": sum(1 for e in ents if not e.is_dir), "is_game": is_game(here)}
+        except Exception as e:
+            raise fs_error(e)
+
+    # ---------------------------------------------------------- scan
+    def build_record(code, tree, rel, fs):
+        txt = fs.read_bytes(rel).decode("utf-8-sig", errors="replace")
+        p = carindex.parse_car_xml(txt)
+        make, _, rest = code.partition("_")
+        car = {"code": code, "make_code": make, "model_code": rest, "source": tree, "xml_rel": rel,
+               "rst_mod": p["rst"], "rpm_scalar": p.get("rpm_scalar", {}).get("Stock", ""), "props": p["props"]}
+        parts = {}
+        for ch in CHANNELS:
+            a = p["channels"].get(ch, {})
+            for lv in LEVELS:
+                eng = a.get(lv, "")
+                car[f"{ch}_{lv}"] = eng
+                if eng:
+                    e = parts.setdefault(eng, {"name": eng, "channels": [], "levels": []})
+                    if ch not in e["channels"]:
+                        e["channels"].append(ch)
+                    if lv not in e["levels"]:
+                        e["levels"].append(lv)
+        info = carindex.parse_engine_name(car["Exhaust_Stock"] or car["Engine_Stock"])
+        car.update({k: info.get(k, "") for k in ("fuel", "layout", "aspiration", "era", "family")})
+        car["parts"] = list(parts.values())
+        return car
+
+    def run_scan(cfg):
+        try:
+            fs = make_fs(cfg)
+            if not is_game(fs):
+                raise HTTPException(400, "geen FH6-map: media/Audio of mediapc/Audio niet gevonden "
+                                         "(kies de map die 'media' en 'mediapc' bevat)")
+            dirs, xmls, eng = {}, {}, {}
+            for tree in TREES:
+                dirs[tree] = {"cars": fs.find(f"{tree}/Audio/ModularCars"),
+                              "engsynth": fs.find(f"{tree}/Audio/EngineSynth")}
+            for tree in TREES:
+                d = dirs[tree]["cars"]
+                if d:
+                    for e in fs.listdir(d):
+                        if not e.is_dir and e.name.endswith("-Engine.xml"):
+                            xmls[e.name[:-len("-Engine.xml")]] = (tree, f"{d}/{e.name}")
+            for tree in TREES:
+                d = dirs[tree]["engsynth"]
+                if not d:
+                    continue
+                for e in fs.listdir(d):
+                    low = e.name.lower()
+                    if e.is_dir or not (low.endswith(".zip") or low.endswith(".xml")):
+                        continue
+                    ent = eng.setdefault(e.name[:-4].lower(), {"name": e.name[:-4]})
+                    ent.setdefault(low[-3:], {})[tree] = {"file": e.name, "size": e.size}
+            with lock:
+                SCAN.update(total=len(xmls), done=0, message="auto-xml's lezen")
+            cars, errs = [], []
+            for i, (code, (tree, rel)) in enumerate(sorted(xmls.items())):
+                try:
+                    cars.append(build_record(code, tree, rel, fs))
+                except Exception as e:
+                    errs.append(f"{code}: {type(e).__name__}: {str(e)[:120]}")
+                with lock:
+                    SCAN["done"] = i + 1
+            data = {"scanned": time.time(), "source": fs.desc, "dirs": dirs, "cars": cars, "engsynth": eng}
+            tmp = IDX_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data))
+            os.replace(tmp, IDX_FILE)
+            with lock:
+                SCAN.update(state="done", finished=time.time(), errors=errs[:20],
+                            message=f"{len(cars)} auto's, {len(eng)} motorbestanden"
+                                    + (f", {len(errs)} xml's overgeslagen" if errs else ""))
+        except Exception as e:
+            with lock:
+                SCAN.update(state="error", finished=time.time(), error=fs_error(e).detail)
+
+    @app.post("/api/cars/scan")
+    def scan_start():
+        cfg = load_cfg()
+        with lock:
+            if SCAN["state"] == "running":
+                raise HTTPException(409, "scan loopt al")
+            SCAN.update(state="running", done=0, total=0, error=None, errors=[], message="verbinden",
+                        started=time.time(), finished=None)
+        threading.Thread(target=run_scan, args=(cfg,), daemon=True).start()
+        return {"started": True}
+
+    @app.get("/api/cars/scan")
+    def scan_status():
+        with lock:
+            out = dict(SCAN)
+        out["indexed"] = IDX_FILE.is_file()
+        if out["indexed"]:
+            d = load_index()
+            out.update(cars=len(d["cars"]), scanned=d.get("scanned"), source=d.get("source"))
+        return out
+
+    # ---------------------------------------------------------- index
+    def load_index():
+        try:
+            mt = IDX_FILE.stat().st_mtime
+        except OSError:
+            raise HTTPException(404, "nog geen autolijst: klik eerst op 'Scan autolijst'")
+        if IDX["mtime"] != mt:
+            IDX.update(mtime=mt, data=json.loads(IDX_FILE.read_text()))
+        return IDX["data"]
+
+    def get_car(code):
+        if not NAME_OK.fullmatch(code or ""):
+            raise HTTPException(400, "ongeldige autocode")
+        d = load_index()
+        car = next((c for c in d["cars"] if c["code"] == code), None)
+        if not car:
+            raise HTTPException(404, "auto niet gevonden")
+        return d, car
+
+    def part_files(d, name):
+        """Beschikbare bestanden van een motor: {'zip': {tree: {...}}, 'xml': {...}}."""
+        e = d["engsynth"].get(name.lower()) or {}
+        return {"zip": e.get("zip", {}), "xml": e.get("xml", {})}
+
+    def pick_tree(avail, want=None):
+        if want in avail:
+            return want
+        for t in TREES:           # origineel (media) heeft voorrang, dan mediapc
+            if t in avail:
+                return t
+        return None
+
+    def slim(d, c):
+        return {"code": c["code"], "make_code": c["make_code"], "model_code": c["model_code"],
+                "layout": c["layout"], "aspiration": c["aspiration"], "era": c["era"], "family": c["family"],
+                "fuel": c["fuel"], "source": c["source"], "rst_mod": c["rst_mod"],
+                "exhaust": c["Exhaust_Stock"], "engines": len(c["parts"]),
+                "missing": sum(1 for p in c["parts"] if not part_files(d, p["name"])["zip"])}
+
+    @app.get("/api/cars")
+    def cars_list(q: str = "", make: str = "", layout: str = "", asp: str = "", page: int = 1, limit: int = 50):
+        d = load_index()
+        ql = q.strip().lower()
+        out = []
+        for c in d["cars"]:
+            if make and c["make_code"] != make:
+                continue
+            if layout and c["layout"] != layout:
+                continue
+            if asp and c["aspiration"] != asp:
+                continue
+            if ql and ql not in (c["code"] + " " + c["family"] + " " + " ".join(p["name"] for p in c["parts"])).lower():
+                continue
+            out.append(c)
+        limit = max(1, min(int(limit), 200))
+        page = max(1, int(page))
+        facets = {"makes": sorted({c["make_code"] for c in d["cars"]}),
+                  "layouts": sorted({c["layout"] for c in d["cars"] if c["layout"]}),
+                  "aspirations": sorted({c["aspiration"] for c in d["cars"] if c["aspiration"]})}
+        return {"total": len(out), "page": page, "limit": limit, "facets": facets,
+                "items": [slim(d, c) for c in out[(page - 1) * limit: page * limit]]}
+
+    @app.get("/api/cars/export")
+    def cars_export(fmt: str = "csv"):
+        d = load_index()
+        cols = ["code", "make_code", "model_code", "source", "rst_mod", "fuel", "layout", "aspiration", "era",
+                "family", "rpm_scalar"] + [f"{c}_{l}" for c in CHANNELS for l in LEVELS]
+        if fmt == "json":
+            body = json.dumps(d["cars"], indent=1)
+            return Response(body, media_type="application/json",
+                            headers={"Content-Disposition": 'attachment; filename="car_engine_index.json"'})
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, cols, extrasaction="ignore", delimiter=";")
+        w.writeheader()
+        w.writerows(d["cars"])
+        return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="car_engine_index.csv"'})
+
+    # ---------------------------------------------------------- voorstellen
+    def cyl_of(c):
+        m = re.search(r"(\d+)", c.get("layout") or "")
+        n = int(m.group(1)) if m else 0
+        return n if n >= 2 else None
+
+    def suggest_name(c):
+        base = c["Exhaust_Stock"] or c["Engine_Stock"] or ""
+        m = re.match(r"^([GDE])_([A-Z0-9]+)_", base)
+        pre = f"{m.group(1)}_{m.group(2)}" if m else "G_V8NM"
+        tail = re.sub(r"[^A-Za-z0-9]+", "_", c["code"]).strip("_")
+        return f"{pre}_Mod_{tail}"
+
+    def suggest_queries(c):
+        make = MAKES.get(c["make_code"].upper(), c["make_code"])
+        lay = c.get("layout") or ""
+        asp = ASP_EN.get(c.get("aspiration") or "", c.get("aspiration") or "")
+        code = next((t for t in re.split(r"[_\s]+", c.get("family") or "")
+                     if re.fullmatch(r"[A-Z]{1,3}\d{2,4}[A-Z]?", t)), "")
+        model = " ".join(t for t in re.split(r"[_\s]+", c["model_code"]) if t and not re.fullmatch(r"\d{4}", t))
+        specific = []
+        if model:
+            specific.append(f"{make} {model} exhaust")
+        if code:
+            specific.append(f"{make} {code} engine exhaust")
+        specific += [f"{make} {lay} {asp} exhaust rev".replace("  ", " ").strip(),
+                     f"{lay} {asp} engine rev onboard".replace("  ", " ").strip()]
+        generic = [f"{lay} engine revving", f"{lay} exhaust acceleration"] if lay else ["engine revving"]
+        return {"queries": [q for q in dict.fromkeys(specific) if q.strip()], "generic": generic,
+                "terms": [t for t in (make, code, lay, asp) if t]}
+
+    @app.get("/api/cars/{code}")
+    def car_get(code: str):
+        d, c = get_car(code)
+        parts = []
+        for p in c["parts"]:
+            f = part_files(d, p["name"])
+            parts.append({**p, "zip": f["zip"], "xml": f["xml"]})
+        return {**{k: v for k, v in c.items() if k not in ("parts", "props")}, "props": c["props"],
+                "parts": parts, "cyl": cyl_of(c), "suggested_name": suggest_name(c),
+                "suggestions": suggest_queries(c)}
+
+    # ---------------------------------------------------------- onderdelen
+    def source_fs():
+        try:
+            return make_fs(load_cfg())
+        except Exception as e:
+            raise fs_error(e)
+
+    def car_xml_rel(c):
+        return c["xml_rel"]
+
+    def engine_rel(d, name, kind, tree=None):
+        avail = part_files(d, name)[kind]
+        t = pick_tree(avail, tree)
+        if not t:
+            raise HTTPException(404, f"{name}.{kind} niet gevonden in de game-map")
+        folder = d["dirs"][t]["engsynth"]
+        return f"{folder}/{avail[t]['file']}", t, avail[t]["size"]
+
+    def check_part(c, name):
+        if not NAME_OK.fullmatch(name or "") or name not in {p["name"] for p in c["parts"]}:
+            raise HTTPException(400, "onbekend onderdeel voor deze auto")
+
+    def stream_fs(fs, rel, filename, size):
+        def it():
+            try:
+                with fs.open(rel) as f:
+                    while True:
+                        b = f.read(1 << 20)
+                        if not b:
+                            break
+                        yield b
+            except Exception:
+                return
+        headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+        if size:
+            headers["Content-Length"] = str(size)
+        return StreamingResponse(it(), media_type="application/octet-stream", headers=headers)
+
+    @app.get("/api/cars/{code}/file")
+    def car_file(code: str, kind: str, name: str = "", tree: str = ""):
+        """Download rechtstreeks van de bron naar de browser. kind: car_xml | engine_zip | engine_xml."""
+        d, c = get_car(code)
+        fs = source_fs()
+        if kind == "car_xml":
+            rel = car_xml_rel(c)
+            return stream_fs(fs, rel, f"{c['code']}-Engine.xml", fs.size(rel))
+        if kind in ("engine_zip", "engine_xml"):
+            check_part(c, name)
+            rel, t, size = engine_rel(d, name, kind[-3:], tree or None)
+            return stream_fs(fs, rel, f"{name}.{kind[-3:]}", size)
+        raise HTTPException(400, "kind moet car_xml, engine_zip of engine_xml zijn")
+
+    def copy_out(fs, rel, dest: Path, size=None):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if size is not None and dest.is_file() and dest.stat().st_size == size:
+            return dest
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        try:
+            with fs.open(rel) as src, open(tmp, "wb") as out:
+                shutil.copyfileobj(src, out, 1 << 20)
+            os.replace(tmp, dest)
+        finally:
+            if tmp.exists():
+                tmp.unlink()
+        return dest
+
+    def do_export(d, c, names):
+        fs = source_fs()
+        base = CARS / c["code"] / "orig"
+        res = {"dir": str(base), "files": []}
+        try:
+            rel = car_xml_rel(c)
+            p = copy_out(fs, rel, base / f"{c['code']}-Engine.xml", fs.size(rel))
+            res["car_xml"] = str(p)
+            res["files"].append({"name": p.name, "path": str(p), "size": p.stat().st_size})
+            for n in names:
+                check_part(c, n)
+                res.setdefault("engines", {})[n] = {}
+                for kind in ("zip", "xml"):
+                    if not part_files(d, n)[kind]:
+                        continue
+                    rel, t, size = engine_rel(d, n, kind)
+                    p = copy_out(fs, rel, base / "EngineSynth" / f"{n}.{kind}", size)
+                    res["engines"][n][kind] = str(p)
+                    res["files"].append({"name": p.name, "path": str(p), "size": p.stat().st_size, "tree": t})
+        except Exception as e:
+            raise fs_error(e)
+        return res
+
+    @app.post("/api/cars/{code}/export")
+    def car_export(code: str, body: dict):
+        """Kopieer auto-xml + gekozen motoren van de bron naar de server (data/cars/<code>/orig)."""
+        d, c = get_car(code)
+        names = body.get("engines")
+        if names in (None, "all"):
+            names = [p["name"] for p in c["parts"]]
+        return do_export(d, c, names)
+
+    @app.post("/api/cars/{code}/stage")
+    def car_stage(code: str, body: dict):
+        """Zet de originele onderdelen klaar voor automod: sjabloon-xml + auto-xml (+ zip) van één motor."""
+        d, c = get_car(code)
+        ch = body.get("channel") or "Exhaust"
+        lv = body.get("level") or "Stock"
+        eng = c.get(f"{ch}_{lv}") or c["Exhaust_Stock"] or c["Engine_Stock"]
+        if not eng:
+            raise HTTPException(404, f"{ch}/{lv} heeft geen motor in de auto-xml")
+        res = do_export(d, c, [eng])
+        e = res["engines"][eng]
+        return {"code": c["code"], "engine": eng, "channel": ch, "level": lv,
+                "template_xml": e.get("xml"), "car_xml": res["car_xml"], "engine_zip": e.get("zip"),
+                "name": suggest_name(c), "cyl": cyl_of(c), "layout": c["layout"], "aspiration": c["aspiration"]}
+
+    # ---------------------------------------------------------- kandidaten
+    @app.post("/api/cars/{code}/candidates")
+    def car_candidates(code: str, body: dict):
+        d, c = get_car(code)
+        key = fsmod.api_key()
+        if not key:
+            raise HTTPException(400, "FREESOUND_API_KEY ontbreekt in de container")
+        sg = suggest_queries(c)
+        queries = [q.strip() for q in (body.get("queries") or sg["queries"]) if str(q).strip()][:5]
+        group = {"queries": queries, "generic": [] if body.get("queries") else sg["generic"][:1],
+                 "terms": sg["terms"]}
+        try:
+            hits = fsmod.search_group(group, key, log=lambda *a, **k: None)
+        except Exception as e:
+            raise HTTPException(502, f"{type(e).__name__}: {e}")
+        top = max(1, min(int(body.get("top") or 15), 40))
+        return {"queries": queries, "results": [
+            {"id": s["id"], "name": s.get("name"), "license": fsmod.license_short(s.get("license")),
+             "user": s.get("username"), "url": s.get("url"), "dur": round(s.get("duration") or 0, 2),
+             "sr": s.get("samplerate"), "score": s["_score"], "query": s["_query"],
+             "generic": s.get("_generic", False),
+             "preview": (s.get("previews") or {}).get("preview-hq-mp3")} for s in hits[:top]]}
