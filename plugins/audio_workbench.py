@@ -174,7 +174,9 @@ def register(app, C):
         banks = []
         for bid in ids:
             m = json.loads((bank_dir(bid) / "meta.json").read_text())
-            loops = [r for r in m["rows"] if r.get("kind") == "loop" and r.get("rpm")]
+            loops = [r for r in m["rows"] if r.get("kind") == "loop" and r.get("rpm")
+                     and not r["name"].lower().startswith("idle")]
+            playable = [r for r in loops if r.get("metrics", {}).get("playable")]
             by_group = {}
             for r in loops:
                 by_group.setdefault(r["group"].lower(), []).append(r["rpm"])
@@ -184,7 +186,12 @@ def register(app, C):
                           "dec_rpms": sorted(by_group.get("dec", [])),
                           "rpm_min": min([r["rpm"] for r in loops], default=None),
                           "rpm_max": max([r["rpm"] for r in loops], default=None),
-                          "unplayable": [r["name"] for r in m["rows"] if not r.get("metrics", {}).get("playable")]})
+                          "unplayable": [r["name"] for r in m["rows"] if not r.get("metrics", {}).get("playable")],
+                          "avg_rms": round(float(np.mean([r["metrics"]["rms"] for r in playable])), 4) if playable else None,
+                          "avg_peak": round(float(np.mean([r["metrics"]["peak"] for r in playable])), 4) if playable else None,
+                          "samples": [{"name": r["name"], "group": r["group"], "rpm": r["rpm"],
+                                       "cycles": r.get("cycles"), "metrics": r.get("metrics")}
+                                      for r in loops]})
         return {"banks": banks}
 
     @app.post("/api/workbench/assets")
