@@ -91,7 +91,7 @@ def cmd_build(a):
         tpl = ccfg.get('template_xml') or cfg.get('template_xml')
         if tpl:
             txt = open(rel(tpl), encoding='utf-8-sig').read()
-            txt = core.engine_xml(txt, min_rpm=chan.idle_rpm, master_volume=ccfg.get('master_volume'))
+            txt = core.engine_xml(txt, min_rpm=ccfg.get('min_rpm', chan.idle_rpm), master_volume=ccfg.get('master_volume'))
             if a.dry_run:
                 print(f'  zou schrijven: {zipname}.xml (template {tpl}, MinRPM={chan.idle_rpm})')
             else:

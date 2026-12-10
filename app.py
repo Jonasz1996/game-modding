@@ -25,7 +25,7 @@ for p in (DATA, JOBS, UPLOAD):
     p.mkdir(parents=True, exist_ok=True)
 
 sys.path.insert(0, "/app")
-from plugins import fh6_audio, reshade  # noqa: E402
+from plugins import fh6_audio, reshade, audio_workbench  # noqa: E402
 
 SAFE = re.compile(r"[^A-Za-z0-9._-]")
 
@@ -240,7 +240,7 @@ def artifact(jid: str, path: str, request: Request):
     return C.stream(f, request, mime)
 
 
-for _mod in (fh6_audio, reshade):
+for _mod in (fh6_audio, audio_workbench, reshade):
     _mod.register(app, C)
     C.plugins.append(_mod)
 

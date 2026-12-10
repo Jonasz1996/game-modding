@@ -280,12 +280,12 @@ def apply_fix(x, sr, op, amount, info):
 
 
 # ---------------------------------------------------------------- rpm-curve / regio's
-def compute_rpm_curve(x, sr, an, cylinders=8, hop_sec=0.15):
+def compute_rpm_curve(x, sr, an, cylinders=8, hop_sec=0.15, rpm_max=12000):
     y = an._prep(x)
     hop = int(hop_sec * sr)
     try:
         centers, periods = an.rpm_curve(y, rpm_start=1000, rpm_end=None, rpm_min=400,
-                                        rpm_max=8500, hop=hop, nbins=300, max_step=0.02,
+                                        rpm_max=max(2000, min(int(rpm_max), 16000)), hop=hop, nbins=300, max_step=0.02,
                                         cylinders=cylinders)
     except ValueError:
         return [], []
@@ -495,9 +495,9 @@ def register(app, C):
         return {"path": p, "dur": round(dur, 3), "sr": sr, "waveform": env}
 
     @app.get("/api/audio/rpm-curve")
-    def audio_rpm_curve(path: str, cyl: int = 8):
+    def audio_rpm_curve(path: str, cyl: int = 8, rpm_max: int = 12000):
         x, sr = read_pcm16(C.safe_path(path))
-        t, r = compute_rpm_curve(x, sr, an, cyl)
+        t, r = compute_rpm_curve(x, sr, an, cyl, rpm_max=rpm_max)
         return {"times": [round(v, 2) for v in t], "rpms": [round(v) for v in r],
                 "regions": detect_regions(t, r)}
 
@@ -512,6 +512,7 @@ def register(app, C):
             if end is not None and (start is None or end <= start):
                 raise ValueError("eindtijd moet na de starttijd liggen")
             cyl = int(body.get("cyl", 8))
+            rpm_max = max(2000, min(int(body.get("rpm_max") or 12000), 16000))
             if not 1 <= cyl <= 16:
                 raise ValueError("cilinders moet tussen 1 en 16 liggen")
             x = core.load_audio(path, start, end)
@@ -520,7 +521,7 @@ def register(app, C):
             y = an._prep(x)
             try:
                 _, periods = an.rpm_curve(y, rpm_start=1000, rpm_end=None, rpm_min=400,
-                                          rpm_max=8500, hop=480, nbins=200, max_step=0.01,
+                                          rpm_max=rpm_max, hop=480, nbins=200, max_step=0.01,
                                           cylinders=cyl)
                 rp = an.K / periods
                 r0, r1 = int(np.percentile(rp, 2)), int(np.percentile(rp, 98))
