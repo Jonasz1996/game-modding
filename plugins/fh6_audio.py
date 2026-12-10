@@ -497,7 +497,7 @@ def register(app, C):
     @app.get("/api/audio/rpm-curve")
     def audio_rpm_curve(path: str, cyl: int = 8, rpm_max: int = 12000):
         x, sr = read_pcm16(C.safe_path(path))
-        t, r = compute_rpm_curve(x, sr, an, cyl)
+        t, r = compute_rpm_curve(x, sr, an, cyl, rpm_max=rpm_max)
         return {"times": [round(v, 2) for v in t], "rpms": [round(v) for v in r],
                 "regions": detect_regions(t, r)}
 
