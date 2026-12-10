@@ -210,7 +210,10 @@ def register(app, C):
         if len(data) > 5_000_000:
             raise HTTPException(413, "XML te groot.")
         try:
-            ET.fromstring(data)
+            root = ET.fromstring(data)
+            expected = "EngineSynthParameters" if role == "engine_xml" else "ModularCar"
+            if root.tag != expected:
+                raise HTTPException(400, f"Verkeerd XML-type: verwacht <{expected}>, gevonden <{root.tag}>.")
         except ET.ParseError as e:
             raise HTTPException(400, f"Ongeldige XML: {e}")
         target.write_bytes(data)
@@ -248,6 +251,19 @@ def register(app, C):
             except ET.ParseError as e:
                 issues.append(f"ModularCar XML is ongeldig: {e}")
         if m:
+            engine_path = ASSETS / "engine_xml.xml"
+            if engine_path.is_file():
+                try:
+                    engine_root = ET.parse(engine_path).getroot()
+                    channel_node = engine_root.find("Channel")
+                    xml_max = int(float(channel_node.attrib.get("MaxRPM", "0"))) if channel_node is not None else 0
+                    xml_min = int(float(channel_node.attrib.get("MinRPM", "0"))) if channel_node is not None else 0
+                    if xml_max and m.get("rpm_max") and m["rpm_max"] < xml_max * 0.9:
+                        warnings.append(f"EngineSynth XML MaxRPM is {xml_max}, maar de bank heeft samples tot {m['rpm_max']} RPM.")
+                    if xml_min and m.get("rpm_min") and m["rpm_min"] > xml_min * 1.1:
+                        warnings.append(f"EngineSynth XML MinRPM is {xml_min}, maar de hoogste ondergrens van samples is {m['rpm_min']} RPM.")
+                except (ET.ParseError, ValueError, TypeError):
+                    warnings.append("RPM-limieten konden niet uit de EngineSynth XML worden gelezen.")
             for role in ("Acc", "Dec"):
                 if not any(r.get("group", "").lower() == role.lower() and r.get("kind") == "loop" for r in m["rows"]):
                     issues.append(f"Referentiebank mist {role}-loops.")
