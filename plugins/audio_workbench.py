@@ -32,6 +32,12 @@ def register(app, C):
         value = SAFE.sub("_", Path(str(value or fallback)).name).strip("._-")
         return value[:100] or fallback
 
+    def vehicle_dir(value):
+        name = clean(value, "default_vehicle")
+        folder = ASSETS / name
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
     def bank_dir(bid):
         if not re.fullmatch(r"[0-9a-f]{12}", bid or ""):
             raise HTTPException(400, "Ongeldig bank-ID.")
@@ -198,13 +204,13 @@ def register(app, C):
         return {"banks": banks}
 
     @app.post("/api/workbench/assets")
-    async def wb_asset(role: str = Form(...), file: UploadFile = File(...)):
+    async def wb_asset(role: str = Form(...), vehicle: str = Form("default_vehicle"), file: UploadFile = File(...)):
         if role not in ("engine_xml", "car_xml"):
             raise HTTPException(400, "Rol moet engine_xml of car_xml zijn.")
         suffix = Path(file.filename or "").suffix.lower()
         if suffix != ".xml":
             raise HTTPException(400, "Alleen XML-bestanden zijn toegestaan.")
-        target = ASSETS / f"{role}.xml"
+        target = vehicle_dir(vehicle) / f"{role}.xml"
         data = await file.read(5_000_001)
         await file.close()
         if len(data) > 5_000_000:
@@ -217,24 +223,26 @@ def register(app, C):
         except ET.ParseError as e:
             raise HTTPException(400, f"Ongeldige XML: {e}")
         target.write_bytes(data)
-        return {"role": role, "name": file.filename, "saved": True}
+        return {"role": role, "name": file.filename, "vehicle": clean(vehicle, "default_vehicle"), "saved": True}
 
     @app.get("/api/workbench/assets")
-    def wb_assets():
-        return {role: {"available": (ASSETS / f"{role}.xml").is_file(),
-                       "name": f"{role}.xml" if (ASSETS / f"{role}.xml").is_file() else None}
+    def wb_assets(vehicle: str = "default_vehicle"):
+        folder = vehicle_dir(vehicle)
+        return {role: {"available": (folder / f"{role}.xml").is_file(),
+                       "name": f"{role}.xml" if (folder / f"{role}.xml").is_file() else None}
                 for role in ("engine_xml", "car_xml")}
 
     @app.post("/api/workbench/validate")
     def wb_validate(body: dict):
         bid = body.get("bank_id")
         m = json.loads((bank_dir(bid) / "meta.json").read_text()) if bid else None
-        car_path = ASSETS / "car_xml.xml"
+        asset_root = vehicle_dir(body.get("vehicle"))
+        car_path = asset_root / "car_xml.xml"
         channel = (body.get("channel") or "").strip()
         issues, warnings = [], []
         if not m:
             issues.append("Geen referentiebank geselecteerd.")
-        if not (ASSETS / "engine_xml.xml").is_file():
+        if not (asset_root / "engine_xml.xml").is_file():
             warnings.append("Geen EngineSynth XML-template opgeslagen.")
         if not car_path.is_file():
             warnings.append("Geen ModularCar XML-template opgeslagen.")
@@ -251,7 +259,7 @@ def register(app, C):
             except ET.ParseError as e:
                 issues.append(f"ModularCar XML is ongeldig: {e}")
         if m:
-            engine_path = ASSETS / "engine_xml.xml"
+            engine_path = asset_root / "engine_xml.xml"
             if engine_path.is_file():
                 try:
                     engine_root = ET.parse(engine_path).getroot()
@@ -289,6 +297,13 @@ def register(app, C):
             snippet = out / "zipmanifest_snippet.txt"
             if snippet.is_file():
                 z.write(snippet, snippet.name)
+            for filename in ("config.json", "template.xml", "car.xml"):
+                source = cfgdir / filename
+                if source.is_file():
+                    z.write(source, f"config/{filename}")
+            installer_file = cfgdir / "install.ps1"
+            if installer_file.is_file():
+                z.write(installer_file, "install.ps1")
 
     @app.post("/api/workbench/build")
     async def wb_build(body: dict):
@@ -302,6 +317,8 @@ def register(app, C):
         if not reference_id:
             raise HTTPException(400, "Kies een referentiebank; de RPM-punten en loopcycli daarvan worden hergebruikt.")
         reference_meta = json.loads((bank_dir(reference_id) / "meta.json").read_text())
+        vehicle = clean(body.get("vehicle"), "default_vehicle")
+        asset_root = vehicle_dir(vehicle)
         if reference_meta.get("manifest_missing"):
             raise HTTPException(400, "Referentiebank heeft ontbrekende manifest-bestanden; herstel de bank voordat je bouwt.")
         for role in ("Acc", "Dec"):
@@ -353,8 +370,8 @@ def register(app, C):
         channel["min_rpm"] = None
         config = {"name": name, "cylinders": cyl, "peak_db": float(body.get("peak_db", -3)),
                   "out": "out", "channels": {"Exh": channel}}
-        engine_template = ASSETS / "engine_xml.xml"
-        car_template = ASSETS / "car_xml.xml"
+        engine_template = asset_root / "engine_xml.xml"
+        car_template = asset_root / "car_xml.xml"
         if not engine_template.is_file() or not car_template.is_file():
             raise HTTPException(400, "Upload eerst zowel de EngineSynthParameters XML als de ModularCar XML-template.")
         if engine_template.is_file():
@@ -365,6 +382,7 @@ def register(app, C):
             config["car"] = {"engine_xml": "car.xml",
                              "levels": body.get("levels") or ["Stock", "Street", "Sport", "Race"]}
         (cfg / "config.json").write_text(json.dumps(config, indent=2))
+        (cfg / "install.ps1").write_text("param(\n  [string]$SourceDir = (Join-Path $PSScriptRoot 'mediapc'),\n  [string]$GameDir = 'C:\\Games\\Forza Horizon 6',\n  [switch]$DryRun,\n  [string]$Restore\n)\n$ErrorActionPreference = 'Stop'\n$target = Join-Path $GameDir 'mediapc'\nfunction Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c }\nif ($Restore) {\n  if (-not (Test-Path $Restore)) { throw \"Back-upmap niet gevonden: $Restore\" }\n  $added = Join-Path $Restore 'added.txt'\n  if (Test-Path $added) { foreach ($rel in Get-Content $added) { $p = Join-Path $target $rel; if (Test-Path $p) { Say \"Verwijder nieuw bestand: $rel\" 'Yellow'; if (-not $DryRun) { Remove-Item $p -Force } } } }\n  $bk = Join-Path $Restore 'mediapc'\n  if (Test-Path $bk) { Get-ChildItem $bk -Recurse -File | ForEach-Object { $rel = $_.FullName.Substring($bk.Length).TrimStart('\\'); $dst = Join-Path $target $rel; Say \"Terugzetten: $rel\" 'Cyan'; if (-not $DryRun) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $_.FullName $dst -Force } } }\n  Say ($(if ($DryRun) { 'DRY-RUN: niets gewijzigd.' } else { 'Terugzetten klaar.' })) 'Green'\n  return\n}\nif (-not (Test-Path $SourceDir)) { throw \"SourceDir niet gevonden: $SourceDir\" }\nif (-not (Test-Path (Join-Path $GameDir 'forzahorizon6.exe'))) { throw \"Geen forzahorizon6.exe in $GameDir\" }\nif (-not (Test-Path (Join-Path $GameDir 'wevtapi.dll'))) { Say 'LET OP: wevtapi.dll niet gevonden; custom motornamen worden mogelijk niet geladen.' 'Yellow' }\nif (Get-Process -Name 'forzahorizon6' -ErrorAction SilentlyContinue) { throw 'Sluit eerst de game.' }\n$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'\n$backup = Join-Path (Split-Path $GameDir) \"FH6_audio_backup_$stamp\"\n$files = Get-ChildItem $SourceDir -Recurse -File\nif (-not $files) { throw \"Geen bestanden in $SourceDir\" }\nSay \"Bron: $SourceDir\"; Say \"Doel: $target\"; Say \"Back-up: $backup\"\nif ($DryRun) { Say '*** DRY-RUN: er wordt niets gekopieerd ***' 'Yellow' }\n$added = @()\nforeach ($f in $files) {\n  $rel = $f.FullName.Substring((Resolve-Path $SourceDir).Path.Length).TrimStart('\\')\n  $dst = Join-Path $target $rel\n  if (Test-Path $dst) { Say \"Overschrijf (met back-up): $rel\" 'Cyan'; if (-not $DryRun) { $b = Join-Path (Join-Path $backup 'mediapc') $rel; New-Item -ItemType Directory -Force (Split-Path $b) | Out-Null; Copy-Item $dst $b -Force } }\n  else { Say \"Nieuw: $rel\" 'Green'; $added += $rel }\n  if (-not $DryRun) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $f.FullName $dst -Force }\n}\nif (-not $DryRun) { New-Item -ItemType Directory -Force $backup | Out-Null; $added | Set-Content (Join-Path $backup 'added.txt'); Say \"Installatie klaar. Back-up: $backup\" 'Green' }\nelse { Say \"DRY-RUN klaar: $($files.Count) bestanden, $($added.Count) nieuw.\" 'Yellow' }\n", encoding="utf-8")
         (C.JOBS / jid / "log.txt").write_text(f"Engine Audio Workbench build: {name}\n")
         C.newjob(jid, ID, "workbench-build", [name])
         import asyncio
