@@ -14,7 +14,7 @@ from contextlib import closing
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 DATA = Path(os.environ.get("MODLAB_DATA", "/data"))
@@ -152,6 +152,32 @@ with C.db() as c:
 @app.get("/favicon.ico")
 def favicon():
     return Response(status_code=204)
+
+# Legacy FH6 Audio URLs blijven compatibel, maar openen voortaan de centrale werkplek.
+@app.get("/review.html", include_in_schema=False)
+def legacy_review(request: Request):
+    if request.query_params.get("embed") == "1":
+        return FileResponse("/app/ui/review.html")
+    return RedirectResponse("/fh6-audio.html#review")
+
+@app.get("/engine-workbench.html", include_in_schema=False)
+def legacy_engine_workbench(request: Request):
+    if request.query_params.get("embed") == "1":
+        return FileResponse("/app/ui/engine-workbench.html")
+    return RedirectResponse("/fh6-audio.html#banks")
+
+@app.get("/automod.html", include_in_schema=False)
+def legacy_automod(request: Request):
+    if request.query_params.get("embed") == "1":
+        return FileResponse("/app/ui/automod.html")
+    return RedirectResponse("/fh6-audio.html#recordings")
+
+@app.get("/audio-library.html", include_in_schema=False)
+def legacy_audio_library(request: Request):
+    if request.query_params.get("embed") == "1":
+        return FileResponse("/app/ui/audio-library.html")
+    return RedirectResponse("/fh6-audio.html#library")
+
 
 
 @app.get("/api/health")
