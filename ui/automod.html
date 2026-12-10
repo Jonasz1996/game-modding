@@ -408,7 +408,7 @@ async function build(){
   if($('tpl').files[0]){const fd=new FormData();fd.append('file',$('tpl').files[0]);
     body.template_xml=(await responseJson(await fetch('/api/uploads',{method:'POST',body:fd}))).path}
   if($('carx').files[0]){const fd=new FormData();fd.append('file',$('carx').files[0]);
-    body.car_xml=(await (await fetch('/api/uploads',{method:'POST',body:fd})).json()).path}
+    body.car_xml=(await responseJson(await fetch('/api/uploads',{method:'POST',body:fd}))).path}
   say('build starten…');
   const r=await fetch('/api/automod/build',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(body)});
