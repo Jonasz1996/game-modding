@@ -96,20 +96,25 @@ function renderTimeSliders(){
  const root=$('timelineSliders'); if(!root)return;
  root.innerHTML=[['Idle','idle'],['Acceleration','acc'],['Deceleration','dec']].map(([label,k])=>{
   const max=Math.max(.1,sourceDuration||300),a=Number($(k+'Start').value)||0,b=Number($(k+'End').value)||0;
-  return '<div class="range-pair"><div class="range-label"><b>'+label+'</b><span>'+a.toFixed(2)+'s – '+b.toFixed(2)+'s</span></div><input aria-label="'+label+' starttijd" type="range" min="0" max="'+max+'" step="0.01" value="'+a+'" oninput="syncTimeSlider(\''+k+'\',\'start\',this.value)"><input aria-label="'+label+' eindtijd" type="range" min="0" max="'+max+'" step="0.01" value="'+b+'" oninput="syncTimeSlider(\''+k+'\',\'end\',this.value)"></div>';
+  return '<div class="range-pair"><div class="range-label"><b>'+label+'</b><span id="'+k+'RangeLabel">'+a.toFixed(2)+'s – '+b.toFixed(2)+'s</span></div><input id="'+k+'StartRange" aria-label="'+label+' starttijd" type="range" min="0" max="'+max+'" step="0.01" value="'+a+'" oninput="syncTimeSlider(\\''+k+'\\',\\'start\\',this.value)"><input id="'+k+'EndRange" aria-label="'+label+' eindtijd" type="range" min="0" max="'+max+'" step="0.01" value="'+b+'" oninput="syncTimeSlider(\\''+k+'\\',\\'end\\',this.value)"></div>';
  }).join('');
+}
+function updateTimeSlider(k){
+ const a=Number($(k+'Start').value)||0,b=Number($(k+'End').value)||0;
+ const sr=$(k+'StartRange'),er=$(k+'EndRange'),label=$(k+'RangeLabel');
+ if(sr)sr.value=a;if(er)er.value=b;if(label)label.textContent=a.toFixed(2)+'s – '+b.toFixed(2)+'s';
 }
 function syncTimeSlider(k,edge,value){
  const a=$(k+'Start'),b=$(k+'End'),v=Math.max(0,Math.min(sourceDuration||Number(value),Number(value)));
  if(edge==='start')a.value=Math.min(v,Math.max(0,Number(b.value)-.05)).toFixed(2);
  else b.value=Math.max(v,Number(a.value)+.05).toFixed(2);
- renderTimeSliders();
+ updateTimeSlider(k);
 }
 function syncTimeInput(k,edge){
  const a=$(k+'Start'),b=$(k+'End'),v=Number(edge==='start'?a.value:b.value)||0;
  if(edge==='start')a.value=Math.min(v,Math.max(0,Number(b.value)-.05)).toFixed(2);
  else b.value=Math.max(v,Number(a.value)+.05).toFixed(2);
- renderTimeSliders();
+ updateTimeSlider(k);
 }
 
 async function calculateRpm(){try{if(!sourcePath)throw Error('Laad eerst een bronopname.');const d=await api('/api/audio/rpm-curve?'+new URLSearchParams({path:sourcePath,cyl:$('analysisCyl').value,rpm_max:$('rpmMax').value}));rpmResult=d;$('rpmData').textContent=JSON.stringify(d,null,2);$('rpmSummary').textContent=d.rpms.length+' RPM-meetpunten · '+Math.min(...d.rpms)+'–'+Math.max(...d.rpms)+' RPM';drawRpmCurve(d);say('rpmSummary','RPM-curve berekend.','ok')}catch(e){say('rpmSummary',e.message,'bad')}}
