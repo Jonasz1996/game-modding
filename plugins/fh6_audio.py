@@ -222,6 +222,43 @@ def row_info(meta, wname):
     return {"rpm": None, "group": "?", "kind": "?"}, "onbekend"
 
 
+def sweep_ranges(lines):
+    """Lees MinRPM/MaxRPM + drempel-per-cent uit de granular-.txt van een EngineSynth-zip."""
+    lo = hi = None
+    thrs = []
+    for line in lines or []:
+        p = [s.strip() for s in line.split(",")]
+        if not p or not p[0]:
+            continue
+        k = p[0].lower()
+        if k == "minrpm" and len(p) > 1:
+            try:
+                lo = float(p[1])
+            except ValueError:
+                pass
+        elif k == "maxrpm" and len(p) > 1:
+            try:
+                hi = float(p[1])
+            except ValueError:
+                pass
+        elif k.startswith("thresh"):
+            try:
+                thrs.append(float(p[-1]))
+            except (ValueError, IndexError):
+                pass
+    if lo is None or hi is None:
+        rpms = [float(t) for t in thrs if t]
+        if rpms:
+            lo = min(rpms) * 0.9
+            hi = max(rpms) * 1.1
+    return {"rpm_start": int(lo) if lo else 1500, "rpm_end": int(hi) if hi else 7000}
+
+
+def engine_from_zip_name(n):
+    m = re.match(r"^(.+?)_(Exh|Eng|Int)(?:\.zip)?$", str(n), re.I)
+    return m.group(1) if m else None
+
+
 # ---------------------------------------------------------------- DSP-fixes
 def declick(x, sr, sens, width_ms, passes, info):
     y = x.copy(); total = 0
@@ -567,6 +604,76 @@ def register(app, C):
                 raise HTTPException(400, f"ffmpeg {name}: {r.stderr[-500:]}")
             res[name] = {"path": str(out), "metrics": wav_metrics(out)}
         return res
+
+    # ---------------------------------------------------------- mod als basis (stap 1)
+    def _base_dir(zip_path):
+        import hashlib
+        return C.UPLOAD / ("modbase_" + hashlib.sha1(str(zip_path).encode()).hexdigest()[:12])
+
+    @app.post("/api/modbase/load")
+    def modbase_load(body: dict):
+        """Analyseer een EngineSynth-zip: naam, cyl, bank aanmaken, sweeps extraheren."""
+        zp = C.safe_path(body.get("zip", ""))
+        z = core.read_engine_zip(zp)
+        if not z["wav"]:
+            raise HTTPException(400, "geen .wav-bestanden in zip — is dit een EngineSynth-mod-zip?")
+        meta = {}
+        for n, ls in z["txt"].items():
+            parse_manifest(ls, Path(n).stem, meta)
+        name = None
+        for n in z["files"]:
+            if n.lower().endswith(".zip"):
+                name = engine_from_zip_name(Path(n).name) or name
+            elif n.lower().endswith(".xml"):
+                name = name or engine_from_zip_name(Path(n).name)
+        name = body.get("name") or name or engine_from_zip_name(Path(zp).name) or Path(zp).stem
+        name = re.sub(r"[^A-Za-z0-9_.-]", "_", name)
+        # bank registreren (decodeert alle wav's, manifest-meta inbegrepen)
+        bid = bank_create({"source": {"type": "zip", "path": zp}, "name": name})["id"]
+        rev = bank_review(bid)
+        cyl = int(rev.get("cyl") or 8)
+        loops = [r for r in rev["rows"] if r.get("kind") == "loop" and r.get("playable")]
+        # sweeps extraheren voor de automod-builder
+        bd = _base_dir(zp); shutil.rmtree(bd, ignore_errors=True); bd.mkdir(parents=True)
+        car_xml = None
+        if body.get("car_xml"):
+            car_xml = str(bd / "car.xml")
+            shutil.copyfile(C.safe_path(body["car_xml"]), car_xml)
+        template_xml = None
+        if body.get("template_xml"):
+            template_xml = str(bd / "template.xml")
+            shutil.copyfile(C.safe_path(body["template_xml"]), template_xml)
+        sweeps = []
+        for fn, lines in sorted(z["txt"].items()):
+            m = re.match(r"^(.+?)_(Acc|Dec)_(.+)\.txt$", Path(fn).name, re.I)
+            if not m:
+                continue
+            ch_full, kind = m.group(1), m.group(2).capitalize()
+            wname = next((w for w in z["wav"] if norm_key(Path(w).name) == norm_key(f"{ch_full}_{kind}")), None)
+            if not wname:
+                continue
+            x, sr = read_pcm16(BANKS / bid / "orig" / wname.replace("_ADPCM.wav", ".wav"))
+            out = bd / f"{Path(ch_full).name}_{kind}_sweep.wav"
+            write_pcm16(out, x, sr)
+            rng = sweep_ranges(lines)
+            sweeps.append({"channel": ch_full.split("_")[-1] if "_" in ch_full else ch_full,
+                           "engine": ch_full, "kind": kind, "path": str(out),
+                           "rpm_start": rng["rpm_start"], "rpm_end": rng["rpm_end"],
+                           "dur": round(x.size / sr, 2)})
+        return {"name": name, "cyl": cyl, "bank_id": bid, "wavs": len(rev["rows"]),
+                "loops": len(loops), "sweeps": sweeps,
+                "car_xml": car_xml, "template_xml": template_xml}
+
+    @app.post("/api/modbase/clone")
+    def modbase_clone(body: dict):
+        """Geef het pad van één sweep uit de basis-zip (voor laden als bron in stap 2/3)."""
+        zp = C.safe_path(body.get("zip", ""))
+        j = modbase_load({"zip": zp})
+        want = (body.get("channel") or "").lower(), (body.get("kind") or "").lower()
+        for s in j["sweeps"]:
+            if s["channel"].lower() == want[0] and s["kind"].lower() == want[1]:
+                return s
+        raise HTTPException(404, "sweep niet gevonden in zip")
 
     # ---------------------------------------------------------- freesound
     @app.get("/api/freesound/status")
