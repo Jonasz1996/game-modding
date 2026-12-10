@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import difflib
 import re
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 from scipy.ndimage import median_filter, uniform_filter1d, maximum_filter1d
-from fastapi import File, HTTPException, Request, UploadFile
+from fastapi import File, Form, HTTPException, Request, UploadFile
 
 ID = "fh6_audio"
 NAME = "FH6 Engine Audio (fh6synth)"
@@ -502,27 +503,41 @@ def register(app, C):
 
     @app.post("/api/audio/analyze-region")
     def analyze_region(body: dict):
-        x = core.load_audio(C.safe_path(body.get("path", "")),
-                            body.get("start"), body.get("end"))
-        cyl = int(body.get("cyl", 8))
-        y = an._prep(x)
         try:
-            centers, periods = an.rpm_curve(y, rpm_start=1000, rpm_end=None, rpm_min=400,
-                                            rpm_max=8500, hop=480, nbins=200, max_step=0.01,
-                                            cylinders=cyl)
-            rp = an.K / periods
-            r0, r1 = int(np.percentile(rp, 2)), int(np.percentile(rp, 98))
-        except ValueError:
-            r0, r1 = 1000, 7000
-        try:
+            path = C.safe_path(body.get("path", ""))
+            start = float(body["start"]) if body.get("start") not in (None, "") else None
+            end = float(body["end"]) if body.get("end") not in (None, "") else None
+            if start is not None and start < 0:
+                raise ValueError("starttijd mag niet negatief zijn")
+            if end is not None and (start is None or end <= start):
+                raise ValueError("eindtijd moet na de starttijd liggen")
+            cyl = int(body.get("cyl", 8))
+            if not 1 <= cyl <= 16:
+                raise ValueError("cilinders moet tussen 1 en 16 liggen")
+            x = core.load_audio(path, start, end)
+            if x.size < SR:
+                raise ValueError("selectie is te kort: selecteer minstens 1 seconde audio")
+            y = an._prep(x)
+            try:
+                _, periods = an.rpm_curve(y, rpm_start=1000, rpm_end=None, rpm_min=400,
+                                          rpm_max=8500, hop=480, nbins=200, max_step=0.01,
+                                          cylinders=cyl)
+                rp = an.K / periods
+                r0, r1 = int(np.percentile(rp, 2)), int(np.percentile(rp, 98))
+            except ValueError:
+                r0, r1 = 1000, 7000
             offs, sc = an.segment(x, r0, r1, cylinders=cyl)
             L = np.diff(offs)
+            if not len(L):
+                raise ValueError("geen volledige mot cycli gevonden; controleer selectie en cilinder-aantal")
             return {"rpm_start": round(an.len_to_rpm(L[0])), "rpm_end": round(an.len_to_rpm(L[-1])),
                     "granules": int(len(L)), "ncc": round(float(np.mean(sc)), 2),
                     "weak": int(an.segment.weak), "dur": round(len(x) / SR, 2),
                     "mode": an.segment.mode}
+        except HTTPException:
+            raise
         except Exception as e:
-            raise HTTPException(400, str(e))
+            raise HTTPException(400, f"audio-analyse mislukt ({type(e).__name__}): {e}")
 
     @app.get("/api/audio/stream")
     def audio_stream(path: str, request: Request, start: float = 0, end: float = 0):
@@ -618,11 +633,29 @@ def register(app, C):
     async def am_build(body: dict):
         name = (body.get("name") or "").strip()
         if not re.fullmatch(r"[A-Z]_[A-Z0-9]+_[A-Za-z0-9_]+", name):
-            raise HTTPException(400, "naam moet lijken op G_V8NM_Jonas_Race_1")
-        cyl = int(body.get("cyl") or 8)
+            raise HTTPException(400, "Ongeldige motornaam. Gebruik bv. G_V8NM_BMW_S54_Race_1.")
+        try:
+            cyl = int(body.get("cyl") or 8)
+            if not 1 <= cyl <= 16:
+                raise ValueError("cilinders moet tussen 1 en 16 liggen")
+        except (TypeError, ValueError) as e:
+            raise HTTPException(400, f"Ongeldig cilinder-aantal: {e}")
         srcs = body.get("sources") or {}
-        if not srcs.get("Acc") or not srcs.get("Dec"):
-            raise HTTPException(400, "Acc en Dec bron verplicht")
+        missing = [role for role in ("Acc", "Dec")
+                   if not isinstance(srcs.get(role), dict) or not srcs[role].get("path")]
+        if missing:
+            raise HTTPException(400, f"Bronbestand ontbreekt voor: {', '.join(missing)}. Knip en analyseer eerst beide sweeps.")
+        for role in ("Acc", "Dec"):
+            s = srcs[role]
+            try:
+                s["path"] = C.safe_path(s["path"])
+                s["rpm_start"] = float(s.get("rpm_start") or (1500 if role == "Acc" else 7000))
+                s["rpm_end"] = float(s.get("rpm_end") or (7000 if role == "Acc" else 1300))
+                s["num_loops"] = s["num_loops"]
+                if s["rpm_start"] <= 0 or s["rpm_end"] <= 0 or s["num_loops"] < 1:
+                    raise ValueError("RPM en aantal loops moeten positief zijn")
+            except Exception as e:
+                raise HTTPException(400, f"Ongeldige {role}-bron: {e}")
         jid = uuid.uuid4().hex[:12]
         cfg = C.JOBS / jid / "cfg"; cfg.mkdir(parents=True)
         (C.JOBS / jid / "out").mkdir(exist_ok=True)
@@ -630,9 +663,9 @@ def register(app, C):
         for role in ("Acc", "Dec"):
             s = srcs[role]
             dst = cfg / f"{role.lower()}_sweep.wav"
-            shutil.copyfile(C.safe_path(s["path"]), dst)
-            chan[role] = {"sweep": dst.name, "rpm_start": float(s.get("rpm_start") or 1500),
-                          "rpm_end": float(s.get("rpm_end") or 7000),
+            shutil.copyfile(s["path"], dst)
+            chan[role] = {"sweep": dst.name, "rpm_start": s["rpm_start"],
+                          "rpm_end": s["rpm_end"],
                           "num_loops": int(s.get("num_loops") or 13)}
         if srcs.get("Idle") and srcs["Idle"].get("path"):
             s = srcs["Idle"]
@@ -657,3 +690,113 @@ def register(app, C):
                                       ["build", "config.json", "--wav-preview"], cfg,
                                       append=True, post=post_install))
         return {"id": jid}
+
+ 
+    # ---------------------------------------------------------- audio library
+    LIB = C.DATA / "audio-library"
+    LIB.mkdir(parents=True, exist_ok=True)
+
+    def lib_group(value):
+        value = re.sub(r"[^A-Za-z0-9._ -]", "_", (value or "").strip()).strip(" .")
+        if not value:
+            raise HTTPException(400, "Geef een groepsnaam op.")
+        return value[:80]
+
+    @app.get("/api/audio-library")
+    def audio_library_list():
+        groups = {}
+        for kind in ("original", "modded"):
+            root = LIB / kind
+            root.mkdir(parents=True, exist_ok=True)
+            for folder in root.iterdir():
+                if not folder.is_dir():
+                    continue
+                rows = groups.setdefault(folder.name, {"group": folder.name, "original": [], "modded": []})
+                for f in sorted(folder.iterdir()):
+                    if f.is_file() and f.name != "meta.json":
+                        rows[kind].append({"name": f.name, "size": f.stat().st_size,
+                                           "ext": f.suffix.lower()})
+        return {"groups": sorted(groups.values(), key=lambda x: x["group"].lower())}
+
+    @app.post("/api/audio-library/upload")
+    async def audio_library_upload(kind: str = Form(...), group: str = Form(...),
+                                   file: UploadFile = File(...)):
+        if kind not in ("original", "modded"):
+            raise HTTPException(400, "Type moet original of modded zijn.")
+        group = lib_group(group)
+        filename = re.sub(r"[^A-Za-z0-9._ -]", "_", Path(file.filename or "upload.bin").name).strip(" .")
+        if not filename or filename in (".", ".."):
+            raise HTTPException(400, "Ongeldige bestandsnaam.")
+        if Path(filename).suffix.lower() not in (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".xml", ".txt", ".zip"):
+            raise HTTPException(400, "Bestandstype niet ondersteund. Gebruik audio, XML, TXT of ZIP.")
+        folder = LIB / kind / group
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / filename
+        if target.exists():
+            target = folder / f"{target.stem}_{uuid.uuid4().hex[:6]}{target.suffix}"
+        size = 0
+        try:
+            with target.open("wb") as out:
+                while chunk := await file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > 500 * 1024 * 1024:
+                        out.close()
+                        target.unlink(missing_ok=True)
+                        raise HTTPException(413, "Bestand is groter dan 500 MB.")
+                    out.write(chunk)
+        finally:
+            await file.close()
+        return {"kind": kind, "group": group, "name": target.name, "size": size}
+
+    @app.get("/api/audio-library/file")
+    def audio_library_file(kind: str, group: str, name: str, request: Request):
+        if kind not in ("original", "modded"):
+            raise HTTPException(400, "Ongeldig bestandstype.")
+        folder = (LIB / kind / lib_group(group)).resolve()
+        target = (folder / Path(name).name).resolve()
+        if target.parent != folder or not target.is_file():
+            raise HTTPException(404, "Bestand niet gevonden.")
+        mime = "audio/wav" if target.suffix.lower() == ".wav" else "application/octet-stream"
+        return C.stream(target, request, mime)
+
+    @app.post("/api/audio-library/compare")
+    def audio_library_compare(body: dict):
+        group = lib_group(body.get("group"))
+        name = Path(body.get("name") or "").name
+        if not name:
+            raise HTTPException(400, "Bestandsnaam ontbreekt.")
+        left, right = LIB / "original" / group / name, LIB / "modded" / group / name
+        if not left.is_file() or not right.is_file():
+            raise HTTPException(404, "Voor deze bestandsnaam ontbreken de originele of gemodde versie.")
+        result = {"group": group, "name": name, "original": {"size": left.stat().st_size},
+                  "modded": {"size": right.stat().st_size}, "text_diff": None}
+        if left.suffix.lower() in (".wav", ".mp3", ".flac", ".ogg", ".m4a"):
+            result["original"]["metrics"] = wav_metrics(left) if left.suffix.lower() == ".wav" else {"note": "Audio geladen; WAV-metrieken beschikbaar na omzetting naar WAV."}
+            result["modded"]["metrics"] = wav_metrics(right) if right.suffix.lower() == ".wav" else {"note": "Audio geladen; WAV-metrieken beschikbaar na omzetting naar WAV."}
+        elif left.suffix.lower() in (".xml", ".txt"):
+            a = left.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+            b = right.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+            result["text_diff"] = list(difflib.unified_diff(a, b, fromfile="origineel", tofile="gemod", lineterm=""))[:2000]
+        return result
+
+    @app.put("/api/audio-library/file")
+    def audio_library_save(body: dict):
+        kind = body.get("kind")
+        if kind not in ("original", "modded"):
+            raise HTTPException(400, "Ongeldig bestandstype.")
+        group = lib_group(body.get("group"))
+        name = Path(body.get("name") or "").name
+        if not name.lower().endswith((".xml", ".txt")):
+            raise HTTPException(400, "Alleen XML/TXT kan hier rechtstreeks aangepast worden.")
+        folder = (LIB / kind / group).resolve()
+        target = (folder / name).resolve()
+        if target.parent != folder or not target.is_file():
+            raise HTTPException(404, "Bestand niet gevonden.")
+        content = body.get("content")
+        if not isinstance(content, str) or len(content) > 5_000_000:
+            raise HTTPException(400, "Ongeldige of te grote tekstinhoud.")
+        backup = target.with_name(target.name + ".bak")
+        if not backup.exists():
+            shutil.copy2(target, backup)
+        target.write_text(content, encoding="utf-8")
+        return {"saved": True, "backup": backup.name}
