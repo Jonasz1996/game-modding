@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FH6 Audio Studio — ModLab</title>
+<style>
+:root{color-scheme:dark;--bg:#14121a;--panel:#1d1a26;--line:#393447;--accent:#ff7a3c;--muted:#aaa2b8;--ok:#6cc24a;--bad:#ff5d5d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px system-ui,sans-serif}
+header{position:sticky;top:0;z-index:10;background:#17141e;border-bottom:1px solid var(--line);padding:14px 22px}
+.head{max-width:1700px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+h1{font-size:1.35rem;margin:0}h1 span{color:var(--accent)}.sub{color:var(--muted);font-size:.82rem;margin-top:3px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+nav button,.btn{border:1px solid var(--line);background:#26222f;color:#eee;border-radius:6px;padding:9px 12px;cursor:pointer;font:inherit}
+nav button.active,.primary{background:var(--accent);border-color:var(--accent);color:#171119;font-weight:700}
+main{max-width:1700px;margin:18px auto;padding:0 18px 30px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:13px 15px;margin-bottom:14px}
+.keyrow{display:flex;gap:9px;align-items:end;flex-wrap:wrap}.keyrow label{display:block;color:var(--muted);font-size:.8rem;margin-bottom:5px}
+input{font:inherit;background:#26222f;color:#eee;border:1px solid var(--line);border-radius:5px;padding:9px;min-width:260px}
+small,.muted{color:var(--muted)}#keyMsg{font-size:.85rem;min-height:18px;margin-top:7px}
+.status{color:var(--ok)}.error{color:var(--bad)}
+.workspace{display:none}.workspace.active{display:block}
+.framebox{background:#14121a;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+iframe{display:block;width:100%;border:0;min-height:900px;background:#14121a}
+@media(max-width:700px){header{padding:12px}main{padding:0 8px}nav button{flex:1}iframe{min-height:1100px}}
+</style>
+</head>
+<body>
+<header><div class="head"><div><h1>🎵 <span>FH6 Audio Studio</span></h1><div class="sub">Eén werkplek · fh6synth als engine · bankbeheer, analyse, vergelijking, Freesound en modbouw</div></div><a href="/" style="color:var(--accent)">ModLab dashboard</a></div>
+<nav aria-label="FH6 Audio onderdelen">
+<button class="active" data-tab="review">Bank review &amp; fixes</button>
+<button data-tab="banks">EngineSynth banken &amp; build</button>
+<button data-tab="recordings">Opnames &amp; Freesound</button>
+<button data-tab="library">Audiobibliotheek</button>
+</nav></header>
+<main>
+<section class="panel">
+ <div class="keyrow">
+  <div style="flex:1"><label for="fsKey">Freesound API-token</label><input id="fsKey" type="password" autocomplete="new-password" placeholder="Plak hier je Freesound API-token" style="width:min(520px,100%)"></div>
+  <button class="btn primary" id="saveKey">Sleutel veilig opslaan</button>
+  <button class="btn" id="clearKey">Verwijderen</button>
+  <span id="keyState" class="muted">Controleren…</span>
+ </div>
+ <div id="keyMsg" class="muted">De sleutel wordt op de server opgeslagen in de persistente data-map. Hij wordt nooit teruggestuurd of in de interface getoond.</div>
+</section>
+<section class="workspace active" id="tab-review"><div class="framebox"><iframe title="Bank review en audio fixes" data-src="/review.html?embed=1"></iframe></div></section>
+<section class="workspace" id="tab-banks"><div class="framebox"><iframe title="EngineSynth bankbeheer en build" data-src="/engine-workbench.html?embed=1"></iframe></div></section>
+<section class="workspace" id="tab-recordings"><div class="framebox"><iframe title="Opnameanalyse en Freesound" data-src="/automod.html?embed=1"></iframe></div></section>
+<section class="workspace" id="tab-library"><div class="framebox"><iframe title="Audiobibliotheek en bestandsbeheer" data-src="/audio-library.html?embed=1"></iframe></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const buttons=[...document.querySelectorAll('nav button')];
+function activate(name){
+ buttons.forEach(b=>b.classList.toggle('active',b.dataset.tab===name));
+ document.querySelectorAll('.workspace').forEach(p=>p.classList.toggle('active',p.id==='tab-'+name));
+ const frame=document.querySelector('#tab-'+name+' iframe');
+ if(frame&&!frame.src) frame.src=frame.dataset.src;
+}
+buttons.forEach(b=>b.addEventListener('click',()=>activate(b.dataset.tab)));
+function fitFrame(frame){
+ try{
+  const doc=frame.contentDocument;
+  if(!doc)return;
+  if(!doc.getElementById('fh6-embed-style')){
+   const style=doc.createElement('style');style.id='fh6-embed-style';
+   style.textContent='html,body{max-width:none!important;margin:0!important;padding:10px!important}body>h1:first-of-type,body>p:first-of-type{display:none!important}.bar a,.tabs a{display:none!important}';
+   doc.head.appendChild(style);
+  }
+  const resize=()=>{frame.style.height=Math.max(850,doc.documentElement.scrollHeight+12)+'px'};
+  resize();
+  if(frame._resizeObserver)frame._resizeObserver.disconnect();
+  frame._resizeObserver=new MutationObserver(resize);
+  frame._resizeObserver.observe(doc.body,{childList:true,subtree:true,attributes:true});
+  setTimeout(resize,500);setTimeout(resize,1800);
+ }catch(e){frame.style.height='1400px'}
+}
+document.querySelectorAll('iframe').forEach(frame=>{
+ frame.addEventListener('load',()=>fitFrame(frame));
+});
+async function fsStatus(){
+ try{
+  const r=await fetch('/api/freesound/status');const j=await r.json();
+  $('keyState').textContent=j.has_key?'✓ API-token ingesteld':'Geen API-token ingesteld';
+  $('keyState').className=j.has_key?'status':'muted';
+ }catch(e){$('keyState').textContent='Status niet beschikbaar'}
+}
+$('saveKey').onclick=async()=>{
+ const key=$('fsKey').value.trim();if(!key){$('keyMsg').textContent='Plak eerst je API-token.';return}
+ $('saveKey').disabled=true;
+ try{const r=await fetch('/api/freesound/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key})});
+ const j=await r.json();if(!r.ok)throw Error(j.detail||'Opslaan mislukt');
+ $('fsKey').value='';$('keyMsg').textContent='API-token veilig opgeslagen.';$('keyMsg').className='status';await fsStatus();
+ }catch(e){$('keyMsg').textContent=e.message;$('keyMsg').className='error'}
+ finally{$('saveKey').disabled=false}
+};
+$('clearKey').onclick=async()=>{
+ try{const r=await fetch('/api/freesound/key',{method:'DELETE'});const j=await r.json();if(!r.ok)throw Error(j.detail||'Verwijderen mislukt');
+ $('keyMsg').textContent='Opgeslagen API-token verwijderd.';$('keyMsg').className='muted';await fsStatus();
+ }catch(e){$('keyMsg').textContent=e.message;$('keyMsg').className='error'}
+};
+document.querySelector('#tab-review iframe').src=document.querySelector('#tab-review iframe').dataset.src;
+fsStatus();
+</script>
+</body></html>
