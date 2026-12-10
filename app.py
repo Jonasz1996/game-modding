@@ -155,27 +155,19 @@ def favicon():
 
 # Legacy FH6 Audio URLs blijven compatibel, maar openen voortaan de centrale werkplek.
 @app.get("/review.html", include_in_schema=False)
-def legacy_review(request: Request):
-    if request.query_params.get("embed") == "1":
-        return FileResponse("/app/ui/review.html")
+def legacy_review():
     return RedirectResponse("/fh6-audio.html#review")
 
 @app.get("/engine-workbench.html", include_in_schema=False)
-def legacy_engine_workbench(request: Request):
-    if request.query_params.get("embed") == "1":
-        return FileResponse("/app/ui/engine-workbench.html")
+def legacy_engine_workbench():
     return RedirectResponse("/fh6-audio.html#banks")
 
 @app.get("/automod.html", include_in_schema=False)
-def legacy_automod(request: Request):
-    if request.query_params.get("embed") == "1":
-        return FileResponse("/app/ui/automod.html")
+def legacy_automod():
     return RedirectResponse("/fh6-audio.html#recordings")
 
 @app.get("/audio-library.html", include_in_schema=False)
-def legacy_audio_library(request: Request):
-    if request.query_params.get("embed") == "1":
-        return FileResponse("/app/ui/audio-library.html")
+def legacy_audio_library():
     return RedirectResponse("/fh6-audio.html#library")
 
 
