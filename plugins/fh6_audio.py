@@ -585,14 +585,44 @@ def register(app, C):
         return res
 
     # ---------------------------------------------------------- freesound
+    def freesound_key():
+        # Persistente sleutel in /data; valt terug op env/home-config van fh6synth.
+        keyfile = C.DATA / "freesound_api_key"
+        if keyfile.is_file():
+            value = keyfile.read_text(encoding="utf-8", errors="ignore").strip()
+            if value:
+                return value
+        return fsmod.api_key()
+
     @app.get("/api/freesound/status")
     def fs_status():
-        k = fsmod.api_key()
+        k = freesound_key()
         return {"has_key": bool(k), "key_len": len(k) if k else 0}
+
+    @app.post("/api/freesound/key")
+    def fs_save_key(body: dict):
+        key = str(body.get("key") or "").strip()
+        keyfile = C.DATA / "freesound_api_key"
+        if not key:
+            keyfile.unlink(missing_ok=True)
+            return {"saved": False, "has_key": bool(fsmod.api_key())}
+        if len(key) < 20 or len(key) > 200 or not key.isascii() or any(ch.isspace() for ch in key):
+            raise HTTPException(400, "Ongeldige API-key. Plak de Freesound API-token zonder spaties.")
+        keyfile.write_text(key, encoding="utf-8")
+        try:
+            keyfile.chmod(0o600)
+        except OSError:
+            pass
+        return {"saved": True, "has_key": True}
+
+    @app.delete("/api/freesound/key")
+    def fs_delete_key():
+        (C.DATA / "freesound_api_key").unlink(missing_ok=True)
+        return {"deleted": True, "has_key": bool(fsmod.api_key())}
 
     @app.get("/api/freesound/search")
     def fs_search(q: str, min_dur: int = 3, max_dur: int = 300, pages: int = 1):
-        k = fsmod.api_key()
+        k = freesound_key()
         if not k:
             raise HTTPException(400, "FREESOUND_API_KEY ontbreekt in de container")
         try:
@@ -609,7 +639,7 @@ def register(app, C):
 
     @app.post("/api/freesound/fetch")
     def fs_fetch(body: dict):
-        k = fsmod.api_key()
+        k = freesound_key()
         if not k:
             raise HTTPException(400, "FREESOUND_API_KEY ontbreekt")
         if not body.get("preview") or not body.get("id"):
