@@ -320,6 +320,9 @@ def register(app, C):
             shutil.copyfile(C.safe_path(idle["path"]), target)
             channel["Idle"] = {"file": target.name, "rpm": int(idle.get("rpm") or 850),
                                "cycles": int(idle.get("cycles") or 32)}
+        # Behoud MinRPM uit de gekozen EngineSynth XML-template; Idle-RPM is samplemetadata,
+        # niet automatisch een reden om de bestaande XML-instelling te overschrijven.
+        channel["min_rpm"] = None
         config = {"name": name, "cylinders": cyl, "peak_db": float(body.get("peak_db", -3)),
                   "out": "out", "channels": {"Exh": channel}}
         engine_template = ASSETS / "engine_xml.xml"
