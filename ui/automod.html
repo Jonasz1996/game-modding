@@ -406,7 +406,7 @@ async function build(){
   const body={name:$('name').value.trim(),cyl:+$('cyl').value,peak_db:+$('peak').value,
     spectacle:$('spec').value||null,sources:srcs};
   if($('tpl').files[0]){const fd=new FormData();fd.append('file',$('tpl').files[0]);
-    body.template_xml=(await (await fetch('/api/uploads',{method:'POST',body:fd})).json()).path}
+    body.template_xml=(await responseJson(await fetch('/api/uploads',{method:'POST',body:fd}))).path}
   if($('carx').files[0]){const fd=new FormData();fd.append('file',$('carx').files[0]);
     body.car_xml=(await (await fetch('/api/uploads',{method:'POST',body:fd})).json()).path}
   say('build starten…');
