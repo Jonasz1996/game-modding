@@ -51,6 +51,7 @@ iframe{display:block;width:100%;border:0;min-height:900px;background:#14121a}
 const $=id=>document.getElementById(id);
 const buttons=[...document.querySelectorAll('nav button')];
 function activate(name){
+ if(location.hash!=='#'+name) history.replaceState(null,'','#'+name);
  buttons.forEach(b=>b.classList.toggle('active',b.dataset.tab===name));
  document.querySelectorAll('.workspace').forEach(p=>p.classList.toggle('active',p.id==='tab-'+name));
  const frame=document.querySelector('#tab-'+name+' iframe');
