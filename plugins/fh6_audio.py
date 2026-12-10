@@ -651,7 +651,7 @@ def register(app, C):
                 s["path"] = C.safe_path(s["path"])
                 s["rpm_start"] = float(s.get("rpm_start") or (1500 if role == "Acc" else 7000))
                 s["rpm_end"] = float(s.get("rpm_end") or (7000 if role == "Acc" else 1300))
-                s["num_loops"] = s["num_loops"]
+                s["num_loops"] = int(s.get("num_loops") or 13)
                 if s["rpm_start"] <= 0 or s["rpm_end"] <= 0 or s["num_loops"] < 1:
                     raise ValueError("RPM en aantal loops moeten positief zijn")
             except Exception as e:
