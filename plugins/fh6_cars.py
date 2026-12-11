@@ -828,17 +828,54 @@ def register(app, C, carindex, fsmod):
                 if r.rsplit("/", 1)[0].lower() in {a.lower() for a in ALLOWED}}
 
     # ---------------------------------------------------------- hook voor audio_workbench: auto als basis
-    def export_for_base(code, engine=None):
+    def export_for_base(code, engine=None, tree=None):
+        """Kopieer auto-xml + gekozen motor (zip + EngineSynth-xml) naar de server als basis.
+
+        Originele game-zips in 'media' zijn door de game versleuteld (zip-methode 22) en niet te lezen. 'mediapc'
+        bevat gewone zips en wint in de game toch van 'media'; daarom wordt de eerste leesbare zip gebruikt
+        (mediapc eerst, tenzij een tree is gekozen). Is geen enkele zip leesbaar, dan komt engine_zip leeg terug
+        en kan de basis alleen uit de XML's bestaan."""
+        try:
+            import ziputil
+        except ImportError:
+            ziputil = None
         d, c = get_car(code)
         eng = engine or c["Exhaust_Stock"] or c["Engine_Stock"]
         if not eng:
             raise HTTPException(404, "deze auto heeft geen Stock-motor in de auto-xml")
-        res = do_export(d, c, [eng])
-        e = res["engines"][eng]
-        if not e.get("zip") or not e.get("xml"):
-            raise HTTPException(404, f"{eng}: zip of xml ontbreekt in de game-map")
-        return {"code": c["code"], "engine": eng, "car_xml": res["car_xml"], "engine_xml": e["xml"],
-                "engine_zip": e["zip"], "cyl": cyl_of(c), "suggested_name": suggest_name(c)}
+        check_part(c, eng)
+        if tree and tree not in TREES:
+            raise HTTPException(400, "tree moet media of mediapc zijn")
+        fs = source_fs()
+        base = CARS / c["code"] / "orig"
+        out = {"code": c["code"], "engine": eng, "cyl": cyl_of(c), "suggested_name": suggest_name(c),
+               "engine_zip": None, "zip_tree": None, "xml_tree": None, "tried": []}
+        try:
+            rel = car_xml_rel(c)
+            out["car_xml"] = str(copy_out(fs, rel, base / f"{c['code']}-Engine.xml", fs.size(rel)))
+            zips = part_files(d, eng)["zip"]
+            for t in ([tree] if tree else ["mediapc", "media"]):
+                if t not in zips:
+                    continue
+                rel, _, size = engine_rel(d, eng, "zip", t)
+                zp = copy_out(fs, rel, base / "EngineSynth" / f"{eng}.{t}.zip", size)
+                enc = bool(ziputil and ziputil.is_game_encrypted(zp))
+                out["tried"].append({"tree": t, "encrypted": enc})
+                if not enc:
+                    shutil.copyfile(zp, base / "EngineSynth" / f"{eng}.zip")
+                    out["engine_zip"], out["zip_tree"] = str(base / "EngineSynth" / f"{eng}.zip"), t
+                    break
+            xmls = part_files(d, eng)["xml"]
+            xt = out["zip_tree"] if out["zip_tree"] in xmls else pick_tree(xmls, tree)
+            if not xt:
+                raise HTTPException(404, f"{eng}: EngineSynth-xml ontbreekt in de game-map")
+            rel, _, size = engine_rel(d, eng, "xml", xt)
+            out["engine_xml"], out["xml_tree"] = str(copy_out(fs, rel, base / "EngineSynth" / f"{eng}.xml", size)), xt
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise fs_error(e)
+        return out
 
     C.cars_export_for_base = export_for_base
 

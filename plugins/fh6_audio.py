@@ -280,51 +280,26 @@ def apply_fix(x, sr, op, amount, info):
 
 
 # ---------------------------------------------------------------- rpm-curve / regio's
-def compute_rpm_curve(x, sr, an, cylinders=8, hop_sec=0.15, rpm_max=12000):
-    y = an._prep(x)
-    hop = int(hop_sec * sr)
-    try:
-        centers, periods = an.rpm_curve(y, rpm_start=1000, rpm_end=None, rpm_min=400,
-                                        rpm_max=max(2000, min(int(rpm_max), 16000)), hop=hop, nbins=300, max_step=0.02,
-                                        cylinders=cylinders)
-    except ValueError:
-        return [], []
-    return (centers / sr).tolist(), (an.K / periods).tolist()
+# De toerentalcurve en de segment-analyse delen één tracker (vendor/fh6synth/rpmtrack.py), zodat stap 03 en
+# "Analyseer Idle/Acc/Dec" dezelfde getallen geven. De curve wordt per bestand + instellingen onthouden.
+_CURVES = {}
 
 
-def detect_regions(times, rpms):
-    if len(times) < 10:
-        return {"idle": None, "acc": None, "dec": None}
-    t = np.array(times); r = uniform_filter1d(np.array(rpms), size=5, mode="nearest")
-    idle_mask = r < 1200
-    idle = None
-    if idle_mask.sum() > 5:
-        idx = np.where(idle_mask)[0]
-        blocks = np.split(idx, np.where(np.diff(idx) > 1)[0] + 1)
-        lg = max(blocks, key=len)
-        if len(lg) >= 3:
-            idle = {"start": round(float(t[lg[0]]), 2), "end": round(float(t[lg[-1]]), 2),
-                    "rpm": round(float(np.mean(r[lg])))}
-    act = np.where(~idle_mask)[0]
-    if len(act) < 10:
-        return {"idle": idle, "acc": None, "dec": None}
-    at, ar = t[act], r[act]
-    dt = np.diff(at); dt[dt < 0.01] = 0.01
-    slope = uniform_filter1d(np.diff(ar) / dt, size=5, mode="nearest")
-
-    def region(mask):
-        if mask.sum() < 5:
-            return None
-        idx = np.where(mask)[0]
-        blocks = np.split(idx, np.where(np.diff(idx) > 3)[0] + 1)
-        lg = max(blocks, key=len)
-        if len(lg) < 5:
-            return None
-        oi = act[lg]
-        return {"start": round(float(t[oi[0]]), 2), "end": round(float(t[oi[-1]]), 2),
-                "rpm_start": round(float(r[oi[0]])), "rpm_end": round(float(r[oi[-1]]))}
-
-    return {"idle": idle, "acc": region(slope > 200), "dec": region(slope < -200)}
+def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=12000, octave="auto"):
+    p = Path(path)
+    st = p.stat()
+    key = (str(p), st.st_mtime_ns, st.st_size, int(cyl), engine, int(rpm_max), str(octave))
+    hit = _CURVES.get(key)
+    if hit:
+        return hit
+    x = core.load_audio(str(p))
+    c = rt.curve(x, int(cyl), engine, int(rpm_max), octave)
+    c["dur"] = round(len(x) / SR, 3)
+    c["regions"] = rt.detect_regions(c["times"], c["rpms"])
+    if len(_CURVES) >= 6:
+        _CURVES.pop(next(iter(_CURVES)))
+    _CURVES[key] = c
+    return c
 
 
 # ---------------------------------------------------------------- install-hook
@@ -343,6 +318,7 @@ def post_install(cfgdir: Path):
 # ---------------------------------------------------------------- register
 def register(app, C):
     core, an, msadpcm, carindex, zipmanifest, fsmod = _import_tool(C)
+    import rpmtrack as rt  # staat in C.TOOL (sys.path via _import_tool)
     BANKS = C.DATA / "banks"
     BANKS.mkdir(parents=True, exist_ok=True)
 
@@ -497,11 +473,18 @@ def register(app, C):
         return {"path": p, "dur": round(dur, 3), "sr": sr, "waveform": env}
 
     @app.get("/api/audio/rpm-curve")
-    def audio_rpm_curve(path: str, cyl: int = 8, rpm_max: int = 12000):
-        x, sr = read_pcm16(C.safe_path(path))
-        t, r = compute_rpm_curve(x, sr, an, cyl, rpm_max=rpm_max)
-        return {"times": [round(v, 2) for v in t], "rpms": [round(v) for v in r],
-                "regions": detect_regions(t, r)}
+    def audio_rpm_curve(path: str, cyl: int = 8, rpm_max: int = 12000, engine: str = "petrol", octave: str = "auto"):
+        if engine not in rt.ENGINE_TYPES:
+            raise HTTPException(400, "motortype moet petrol, diesel of highrev zijn")
+        if not 1 <= int(cyl) <= 16:
+            raise HTTPException(400, "cilinders moet tussen 1 en 16 liggen")
+        try:
+            c = get_curve(core, rt, C.safe_path(path), cyl, engine, rpm_max, octave)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"times": [round(float(v), 2) for v in c["times"]], "rpms": [round(float(v)) for v in c["rpms"]],
+                "regions": c["regions"], "octave": c["octave"], "octave_confidence": c["octave_confidence"],
+                "octave_note": c["octave_note"], "engine": engine}
 
     @app.post("/api/audio/analyze-region")
     def analyze_region(body: dict):
@@ -515,28 +498,29 @@ def register(app, C):
                 raise ValueError("eindtijd moet na de starttijd liggen")
             cyl = int(body.get("cyl", 8))
             rpm_max = max(2000, min(int(body.get("rpm_max") or 12000), 16000))
+            engine = body.get("engine") or "petrol"
+            if engine not in rt.ENGINE_TYPES:
+                raise ValueError("motortype moet petrol, diesel of highrev zijn")
             if not 1 <= cyl <= 16:
                 raise ValueError("cilinders moet tussen 1 en 16 liggen")
             x = core.load_audio(path, start, end)
             if x.size < SR:
                 raise ValueError("selectie is te kort: selecteer minstens 1 seconde audio")
-            y = an._prep(x)
-            try:
-                _, periods = an.rpm_curve(y, rpm_start=1000, rpm_end=None, rpm_min=400,
-                                          rpm_max=rpm_max, hop=480, nbins=200, max_step=0.01,
-                                          cylinders=cyl)
-                rp = an.K / periods
-                r0, r1 = int(np.percentile(rp, 2)), int(np.percentile(rp, 98))
-            except ValueError:
-                r0, r1 = 1000, 7000
-            offs, sc = an.segment(x, r0, r1, cylinders=cyl)
+            # toerental uit dezelfde curve als stap 03 (hele opname, dus met context), niet opnieuw op het stuk
+            c = get_curve(core, rt, path, cyl, engine, rpm_max, body.get("octave") or "auto")
+            a = start or 0.0
+            b = end if end is not None else c["dur"]
+            seg = rt.segment_rpm(c["times"], c["rpms"], a, b)
+            r0, r1 = seg["rpm_start"], seg["rpm_end"]
+            offs, sc = an.segment(x, r0, r1, cylinders=cyl)  # nu met bekende begin/eind-rpm als anker
             L = np.diff(offs)
             if not len(L):
-                raise ValueError("geen volledige mot cycli gevonden; controleer selectie en cilinder-aantal")
-            return {"rpm_start": round(an.len_to_rpm(L[0])), "rpm_end": round(an.len_to_rpm(L[-1])),
+                raise ValueError("geen volledige motorcycli gevonden; controleer selectie en cilinder-aantal")
+            return {"rpm_start": r0, "rpm_end": r1, "rpm_median": seg["rpm_median"],
+                    "granule_rpm_start": round(an.len_to_rpm(L[0])), "granule_rpm_end": round(an.len_to_rpm(L[-1])),
                     "granules": int(len(L)), "ncc": round(float(np.mean(sc)), 2),
-                    "weak": int(an.segment.weak), "dur": round(len(x) / SR, 2),
-                    "mode": an.segment.mode}
+                    "weak": int(an.segment.weak), "dur": round(len(x) / SR, 2), "mode": an.segment.mode,
+                    "octave": c["octave"], "octave_confidence": c["octave_confidence"]}
         except HTTPException:
             raise
         except Exception as e:

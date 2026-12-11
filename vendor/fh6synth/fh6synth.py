@@ -146,8 +146,8 @@ def cmd_extract(a):
     out = _guard(a.dir)
     os.makedirs(out, exist_ok=True)
     z = core.read_engine_zip(a.zip)
-    import zipfile
-    zz = zipfile.ZipFile(a.zip)
+    import ziputil
+    zz = ziputil.open_zip(a.zip)
     for n in z['files']:
         if n.endswith('.wav'):
             write_pcm_wav(os.path.join(out, n.replace('_ADPCM.wav', '.wav')), msadpcm.decode(z['wav'][n]))

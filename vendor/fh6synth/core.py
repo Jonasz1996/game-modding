@@ -15,6 +15,7 @@ from scipy.signal import resample
 
 import analysis as an
 import msadpcm
+import ziputil
 
 SR = 48000
 BLOCK = 128  # samples per MS-ADPCM-blok bij blockAlign 70
@@ -393,8 +394,8 @@ def patch_car_xml(text, channels, levels=('Stock', 'Street', 'Sport', 'Race'), r
 
 # ----------------------------------------------------------------------------- inspectie
 def read_engine_zip(path):
-    """Lees een EngineSynth-zip (Deflate) -> dict met txt-regels, dat, gedecodeerde wav's."""
-    z = zipfile.ZipFile(path)
+    """Lees een EngineSynth-zip (Deflate/Deflate64/zstd; methode 22 = versleutelde game-zip -> EncryptedGameZip) -> dict met txt-regels, dat, gedecodeerde wav's."""
+    z = ziputil.open_zip(path)
     res = {'files': z.namelist(), 'txt': {}, 'dat': {}, 'wav': {}}
     for n in z.namelist():
         b = z.read(n)
@@ -415,10 +416,8 @@ def clone_engine(src_zip, new_engine, ch, spectacle_preset=None, peak_db=-3.0, l
     new_engine = naam zonder kanaal-suffix. Geeft zip-bytes.
     """
     import spectacle
-    z = zipfile.ZipFile(src_zip)
+    z = ziputil.open_zip(src_zip)
     names = z.namelist()
-    if any(i.compress_type not in (0, 8) for i in z.infolist()):
-        raise ValueError(f'{src_zip}: geen gewone (Deflate) zip, kan niet klonen')
     old_base = None
     for n in names:
         m = re.match(rf'^{ch}_(Acc|Dec)_(.+)\.txt$', n)

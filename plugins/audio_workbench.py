@@ -25,6 +25,7 @@ SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 def register(app, C):
     from plugins import fh6_audio as audio
     core, an, msadpcm, carindex, zipmanifest, _ = audio._import_tool(C)
+    import ziputil  # staat in C.TOOL (sys.path via _import_tool)
     ROOT = C.DATA / "audio-workbench"
     BANKS, ASSETS = ROOT / "banks", ROOT / "assets"
     BANKS.mkdir(parents=True, exist_ok=True)
@@ -128,10 +129,25 @@ def register(app, C):
                 "idle_rpm": idle[0]["rpm"] if idle else None,
                 "rpm_min": min([r["rpm"] for r in loops], default=None),
                 "rpm_max": max([r["rpm"] for r in loops], default=None),
-                "errors": len(m.get("errors", []))}
+                "errors": len(m.get("errors", [])), "xml_only": bool(m.get("xml_only"))}
+
+    def make_xml_only_bank(display, cyl, vehicle):
+        """Basis zonder samples (bv. als alleen de XML's van een auto leesbaar zijn): de build gebruikt dan
+        gelijkmatig verdeelde loops in plaats van de RPM-punten van een referentiebank."""
+        bid = uuid.uuid4().hex[:12]
+        d = BANKS / bid
+        (d / "audio").mkdir(parents=True)
+        meta = {"id": bid, "name": display, "source": None, "rpm_min": None, "rpm_max": None, "manifest_missing": [],
+                "files": [], "manifests": [], "dat_files": [], "xml_files": [], "rows": [], "errors": [],
+                "cyl": int(cyl) if cyl else 8, "cyl_guessed": not cyl, "vehicle": vehicle, "created": time.time(),
+                "review_id": None, "decode_v": 2, "xml_only": True}
+        save_meta(d, meta)
+        return meta
 
     def make_review(bid, meta):
         """Maak (of vind) de review-bank die bij deze workbench-bank hoort en bewaar de koppeling op id."""
+        if meta.get("xml_only"):
+            return None  # geen samples om mee te vergelijken
         rid = meta.get("review_id")
         if rid and re.fullmatch(r"[0-9a-f]{12}", rid) and (C.DATA / "banks" / rid / "meta.json").is_file():
             return rid
@@ -150,6 +166,9 @@ def register(app, C):
         shutil.move(str(zpath), original)
         try:
             data = core.read_engine_zip(original)
+        except ziputil.EncryptedGameZip as e:
+            shutil.rmtree(d, ignore_errors=True)
+            raise HTTPException(422, str(e))
         except Exception as e:
             shutil.rmtree(d, ignore_errors=True)
             raise HTTPException(400, f"Geen geldige EngineSynth ZIP: {e}")
@@ -328,23 +347,36 @@ def register(app, C):
 
     @app.post("/api/workbench/import-car")
     async def wb_import_car(body: dict):
-        """Stap 01 vanuit de game-bron: originele motor van een auto (zip + EngineSynth-xml + auto-xml) als basis."""
+        """Stap 01 vanuit de game-bron: motor van een auto (zip + EngineSynth-xml + auto-xml) als basis.
+        body: code, engine (optioneel, standaard Exhaust Stock), tree (optioneel: media | mediapc)."""
         export = getattr(C, "cars_export_for_base", None)
         if export is None:
             raise HTTPException(500, "Game-koppeling niet geladen.")
-        got = await asyncio.to_thread(export, str(body.get("code") or ""), body.get("engine") or None)
+        got = await asyncio.to_thread(export, str(body.get("code") or ""), body.get("engine") or None,
+                                      body.get("tree") or None)
         veh = clean(got["code"], "")
         assets = {}
         for role, key in (("car_xml", "car_xml"), ("engine_xml", "engine_xml")):
             data = Path(got[key]).read_bytes()
             assets[role] = (data, Path(got[key]).name, xml_info(data, role))
         replaced = [r for r in assets if (vehicle_dir(veh, create=False) / f"{r}.xml").is_file()]
-        up = PathUpload(got["engine_zip"])
-        meta = await import_bank(up, Path(got["engine_zip"]).stem, got.get("cyl") or assets["car_xml"][2].get("cyl"), veh)
+        cyl = got.get("cyl") or assets["car_xml"][2].get("cyl")
+        note = None
+        if got.get("engine_zip"):
+            up = PathUpload(got["engine_zip"])
+            meta = await import_bank(up, got["engine"], cyl, veh)
+            if got.get("zip_tree") == "mediapc" and any(t["tree"] == "media" and t["encrypted"] for t in got["tried"]):
+                note = "Zip uit mediapc gebruikt: de media-versie is door de game versleuteld."
+        else:
+            enc = [t["tree"] for t in got["tried"] if t["encrypted"]]
+            meta = make_xml_only_bank(got["engine"], cyl, veh)
+            note = ("Alleen de XML's zijn gebruikt: " + ("de zip in " + " en ".join(enc) + " is door de game versleuteld"
+                    if enc else "er is geen zip voor deze motor") + ". Er zijn geen referentie-samples; de build verdeelt de loops gelijkmatig.")
         for role, (data, fname, info) in assets.items():
             save_asset(veh, role, data, fname, info)
         return {"bank": bank_summary(meta), "vehicle": veh, "replaced_assets": replaced, "errors": meta["errors"],
-                "suggested_name": got.get("suggested_name")}
+                "suggested_name": got.get("suggested_name"), "engine": got["engine"], "zip_tree": got.get("zip_tree"),
+                "xml_tree": got.get("xml_tree"), "xml_only": bool(meta.get("xml_only")), "note": note}
 
     @app.get("/api/workbench/banks")
     def wb_banks():
@@ -481,9 +513,12 @@ def register(app, C):
                         warnings.append(f"EngineSynth XML MinRPM is {xml_min}, maar de hoogste ondergrens van samples is {m['rpm_min']} RPM.")
                 except (ET.ParseError, ValueError, TypeError):
                     warnings.append("RPM-limieten konden niet uit de EngineSynth XML worden gelezen.")
-            for role in ("Acc", "Dec"):
-                if not any(r.get("group", "").lower() == role.lower() and r.get("kind") == "loop" for r in m["rows"]):
-                    issues.append(f"Referentiebank mist {role}-loops.")
+            if m.get("xml_only"):
+                warnings.append("Basis bestaat alleen uit XML's (geen referentie-samples): de loops worden gelijkmatig verdeeld.")
+            else:
+                for role in ("Acc", "Dec"):
+                    if not any(r.get("group", "").lower() == role.lower() and r.get("kind") == "loop" for r in m["rows"]):
+                        issues.append(f"Referentiebank mist {role}-loops.")
             if m.get("errors"):
                 warnings.append(f"{len(m['errors'])} samples konden niet worden gedecodeerd.")
             if m.get("manifest_missing"):
@@ -709,7 +744,7 @@ def register(app, C):
         asset_root = vehicle_dir(vehicle)
         if reference_meta.get("manifest_missing"):
             raise HTTPException(400, "Referentiebank heeft ontbrekende manifest-bestanden; herstel de bank voordat je bouwt.")
-        for role in ("Acc", "Dec"):
+        for role in ("Acc", "Dec") if not reference_meta.get("xml_only") else ():
             points = [r for r in reference_meta["rows"]
                       if r.get("group", "").lower() == role.lower()
                       and r.get("kind") == "loop" and r.get("rpm")
