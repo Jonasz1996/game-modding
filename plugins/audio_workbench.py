@@ -788,6 +788,14 @@ def register(app, C):
             shutil.copyfile(C.safe_path(idle["path"]), target)
             channel["Idle"] = {"file": target.name, "rpm": int(idle.get("rpm") or 850),
                                "cycles": int(idle.get("cycles") or 32)}
+            if idle.get("gain") not in (None, ""):
+                try:
+                    igain = float(idle["gain"])
+                except (TypeError, ValueError):
+                    raise HTTPException(400, "Ongeldige idle-versterking")
+                if not 0.25 <= igain <= 8:
+                    raise HTTPException(400, "Idle-versterking moet tussen 0,25 en 8 liggen")
+                channel["Idle"]["gain"] = igain
         # Behoud MinRPM uit de gekozen EngineSynth XML-template; Idle-RPM is samplemetadata,
         # niet automatisch een reden om de bestaande XML-instelling te overschrijven.
         channel["min_rpm"] = None

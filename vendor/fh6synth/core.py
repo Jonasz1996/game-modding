@@ -87,6 +87,27 @@ def to_int16(x, gain=1.0):
     return np.clip(np.round(x * gain), -32768, 32767).astype(np.int16)
 
 
+IDLE_GAIN_DEFAULT = 2.0   # stationair standaard x2 (amplitude, = +6 dB) bovenop het niveau van de laagste Acc-loops
+IDLE_CEIL_DB = -1.0       # plafond voor de idle na versterken
+
+
+def limit_circular(y, ceil, lookahead_s=0.005):
+    """Zachte look-ahead limiter die rond het loop-punt doorloopt (naad blijft naadloos).
+
+    Geeft (signaal, max. gain-reductie in dB). Pieken boven 'ceil' worden vloeiend naar beneden gebracht in
+    plaats van hard afgekapt; zo blijft de idle bij +6 dB schoon.
+    """
+    from scipy.ndimage import minimum_filter1d, uniform_filter1d
+    la = max(1, int(lookahead_s * SR))
+    need = np.minimum(1.0, ceil / np.maximum(np.abs(y), 1e-9))
+    pad = min(len(y), la * 8)
+    ext = np.concatenate([need[-pad:], need, need[:pad]])
+    m = uniform_filter1d(minimum_filter1d(ext, size=2 * la + 1), size=2 * la + 1)
+    g = m[pad:pad + len(y)]
+    out = np.clip(y * g, -ceil, ceil)
+    return out, -20 * np.log10(max(g.min(), 1e-6))
+
+
 # ----------------------------------------------------------------------------- loops
 def _piece(x, s, e, target_len, xf):
     """Bronstuk [s-xf, e+xf) zo resamplen dat de kern (s..e) precies target_len samples wordt."""
@@ -291,6 +312,9 @@ class Channel:
             y = build_loop(sx, so, list(range(best, best + k)), loop_len(rpm, cyc), cyc)
             fn = f'Idle_Dec_{rpm}_ADPCM.wav'
             self.pcm[fn] = y
+            self.idle_fn = fn
+            self.idle_gain = float(idle.get('gain', IDLE_GAIN_DEFAULT))
+            self.idle_match = bool(idle.get('match', True))
             lines['Dec'][1].append(f'Loop,{rpm},{fn},{cyc}')
             self.log(f'  [{ch} Idle] {rpm} rpm, {cyc} cycli, {len(y)/SR:.2f}s')
         for key, (name, ls) in lines.items():
@@ -335,11 +359,36 @@ class Channel:
         gain = (32767 * 10 ** (peak_db / 20)) / peak if peak_db is not None and peak > 0 else 1.0
         # gain_db uit 'eq' moet hoorbaar blijven t.o.v. andere kanalen: normaliseer naar piek + gain_db
         gain *= 10 ** (min(0, getattr(self, 'eq_gain_db', 0)) / 20)
+        idle_fn = getattr(self, 'idle_fn', None)
+        idle_gain = getattr(self, 'idle_gain', 1.0)
+        match_db = 0.0
+        if idle_fn and getattr(self, 'idle_match', True):
+            match_db = self._idle_match_db(idle_fn)
         self.log(f'  [{self.ch}] normaliseren: gain {20*np.log10(gain):+.1f} dB (zelfde voor alle bestanden), MS-ADPCM encoderen ...')
         for k, v in self.pcm.items():
             v = v - np.mean(v)  # DC-offset weg (voorkomt tikken bij overgangen)
-            self.files[k] = msadpcm.encode(to_int16(v, gain))
+            if k == idle_fn and (idle_gain != 1 or match_db > 0):
+                # Stationair los van de gedeelde normalisatie: eerst op niveau van de laagste Acc-loops
+                # (alleen omhoog), dan x idle_gain erbovenop. Acc/Dec blijven exact gelijk.
+                tot = gain * 10 ** (match_db / 20) * idle_gain
+                y, red = limit_circular(v * tot, 32767 * 10 ** (IDLE_CEIL_DB / 20))
+                self.log(f'     idle: niveau-aanpassing {match_db:+.1f} dB, x{idle_gain:g} ({20*np.log10(idle_gain):+.1f} dB), '
+                         f'totaal {20*np.log10(tot/gain):+.1f} dB t.o.v. de rest; limiter max {red:.1f} dB, '
+                         f'RMS {20*np.log10(np.sqrt(np.mean((y/32767)**2))+1e-12):.1f} dBFS')
+                if red > 6:
+                    self.log('     ! idle: limiter drukt >6 dB weg, geluid kan platter klinken; verlaag idle gain of neem de idle luider op')
+                self.files[k] = msadpcm.encode(to_int16(y))
+            else:
+                self.files[k] = msadpcm.encode(to_int16(v, gain))
         return self
+
+    def _idle_match_db(self, idle_fn):
+        """dB die de idle omhoog moet om even luid (RMS) te zijn als de laagste Acc-loops. Nooit omlaag."""
+        rms = lambda a: float(np.sqrt(np.mean((a - np.mean(a)) ** 2)) + 1e-12)
+        ref = [rms(v) for k, v in sorted(self.pcm.items()) if re.match(r'^Acc_0[1-3]_', k)]
+        if not ref:
+            return 0.0
+        return max(0.0, 20 * np.log10(float(np.mean(ref)) / rms(self.pcm[idle_fn])))
 
     def zip_bytes(self):
         return make_zip(self.files)

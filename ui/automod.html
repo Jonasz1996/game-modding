@@ -18,7 +18,7 @@ a{color:var(--ac)}small{color:#8d869c}#msg{color:var(--ac);margin:.4rem 0}
 .wfwrap{position:relative;height:160px;background:#0d0b12;border-radius:4px;cursor:crosshair;user-select:none;margin:.4rem 0}
 canvas.wf{width:100%;height:100%}
 canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
-.marker{position:absolute;top:0;bottom:0;width:3px;cursor:ew-resize}
+.marker{position:absolute;top:0;bottom:0;width:2px;pointer-events:none}
 .marker.idle{background:#5db0ff}.marker.acc{background:#ff7a3c}.marker.dec{background:#6cc24a}
 .marker .lbl{position:absolute;top:-20px;left:50%;transform:translateX(-50%);font-size:11px;color:inherit;white-space:nowrap;
   background:rgba(0,0,0,.6);padding:1px 4px;border-radius:2px}
@@ -31,7 +31,9 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
 .segbar{display:flex;gap:.4rem;flex-wrap:wrap;margin:.5rem 0}
 .segbar button{font-size:.8rem;padding:.25rem .5rem}
 .segbar button.sel{border-color:var(--ac);color:var(--ac)}
-.segbar button.detected{border-color:var(--ok)}
+.segbar button.detected,.segtab button.detected{border-color:var(--ok)}
+.segtab{width:auto;margin:.5rem 0}.segtab td,.segtab th{border:0;padding:.2rem .5rem .2rem 0}
+.segtab input{width:90px}.segtab button.sel{border-color:var(--ac);color:var(--ac)}
 </style>
 <h1>Auto-mod — zoeken, knippen, bouwen</h1><p><a href="/audio-library.html">🎧 Audiobibliotheek — originele en gemodde bestanden beheren</a></p>
 <div id="msg"></div>
@@ -77,11 +79,11 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
   </div>
   <div class="timebar"><span id="tcur">0.00s</span><span id="ttot"></span></div>
   <div class="region-info" id="regionInfo">Klik "Auto-detecteer" om idle/acc/dec te vinden op basis van RPM-gedrag</div>
+  <table class="segtab"><thead><tr><th></th><th>start (s)</th><th>eind (s)</th><th>duur</th><th></th></tr></thead>
+   <tbody id="segtab"></tbody></table>
   <div class="segbar">
-   <button onclick="playSeg('idle')" id="b_idle">▶ Idle</button>
-   <button onclick="playSeg('acc')" id="b_acc">▶ Acc</button>
-   <button onclick="playSeg('dec')" id="b_dec">▶ Dec</button>
-   <label style="margin-left:.6rem"><input type="checkbox" id="loopChk" checked> loop</label>
+   <label><input type="checkbox" id="loopChk" checked> loop</label>
+   <small>Typ seconden in: het stuk speelt direct opnieuw af.</small>
    <span id="segTimes"></span>
   </div>
   <audio id="au" style="display:none"></audio>
@@ -116,6 +118,8 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
   <div class="row">
    <div><label>rpm</label><input id="Idle_r" type="number" value="850" style="width:80px"></div>
    <div><label>cycli</label><input id="Idle_c" type="number" value="32" style="width:60px"></div>
+   <div><label>luider ×</label><input id="Idle_g" type="number" value="2" step="0.5" min="0.25" max="8" style="width:70px"></div>
+   <small>idle wordt eerst op niveau van de laagste Acc-loops gebracht, daarna × deze factor (2 = dubbel zo luid)</small>
   </div>
  </div>
 </div>
@@ -188,6 +192,7 @@ async function loadSource(path, label){
   $('srcInfo').innerHTML=`<span class="ok">✓</span> ${label} — ${DUR.toFixed(1)}s`;
   $('ttot').textContent=DUR.toFixed(2)+'s';
   $('splitter').style.display='';
+  buildSegTable();syncInputs();
   drawWave();
   drawRpm();
   say(`${label} geladen (${DUR.toFixed(1)}s). Klik "RPM-curve berekenen".`);
@@ -236,33 +241,36 @@ function drawRpm(){
 }
 window.addEventListener('resize',()=>{drawWave();drawRpm()});
 
-function setMarker(id,pct){
-  pct=Math.max(0,Math.min(1,pct));
-  MARKS[id]=pct;
-  const el=$('m_'+id);
-  if(el)el.style.left=(pct*100).toFixed(2)+'%';
-  updateTime();
+const SEGS=['idle','acc','dec'], SEGCOL={idle:'#5db0ff',acc:'#ff7a3c',dec:'#6cc24a'};
+function buildSegTable(){
+  $('segtab').innerHTML=SEGS.map(k=>`<tr><td style="color:${SEGCOL[k]};font-weight:600">${k[0].toUpperCase()+k.slice(1)}</td>
+   <td><input type="number" step="0.01" min="0" id="t_${k}_s" onchange="onSec('${k}_s')"></td>
+   <td><input type="number" step="0.01" min="0" id="t_${k}_e" onchange="onSec('${k}_e')"></td>
+   <td id="d_${k}"></td><td><button id="b_${k}" onclick="playSeg('${k}')">▶ ${k[0].toUpperCase()+k.slice(1)}</button></td></tr>`).join('');
+}
+function syncInputs(){
+  if(!DUR)return;
+  for(const k of SEGS){
+    const a=MARKS[k+'_s']*DUR, e=MARKS[k+'_e']*DUR;
+    $('t_'+k+'_s').value=a.toFixed(2); $('t_'+k+'_e').value=e.toFixed(2);
+    $('d_'+k).textContent=(e-a).toFixed(2)+' s';
+    for(const x of ['_s','_e']){const el=$('m_'+k+x);if(el)el.style.left=(MARKS[k+x]*100).toFixed(2)+'%'}
+  }
+}
+function onSec(id){
+  const k=id.split('_')[0], v=parseFloat($('t_'+id).value);
+  if(!isFinite(v)||!DUR){syncInputs();return}
+  MARKS[id]=Math.max(0,Math.min(DUR,v))/DUR;
+  syncInputs();
+  if(MARKS[k+'_e']<=MARKS[k+'_s']){say(`✗ ${k}: eind moet na start liggen`);return}
+  say('');playSeg(k);  // direct beluisteren
 }
 function pctFromX(clientX){
   const r=wrap.getBoundingClientRect();
   return (clientX-r.left)/r.width;
 }
 
-// marker drag
-let dragging=null;
-document.querySelectorAll('.marker').forEach(el=>{
-  const id=el.id.replace('m_','');
-  el.addEventListener('mousedown',e=>{dragging=id;e.preventDefault()});
-  el.addEventListener('touchstart',e=>{dragging=id;e.preventDefault()},{passive:false});
-});
-function onMove(cx){if(dragging)setMarker(dragging,pctFromX(cx))}
-document.addEventListener('mousemove',e=>onMove(e.clientX));
-document.addEventListener('touchmove',e=>onMove(e.touches[0].clientX),{passive:false});
-document.addEventListener('mouseup',()=>dragging=null);
-document.addEventListener('touchend',()=>dragging=null);
-
 wrap.addEventListener('click',e=>{
-  if(dragging)return;
   const p=pctFromX(e.clientX);
   playAt(p*DUR);
 });
@@ -314,6 +322,7 @@ async function autoDetect(){
   if(r.dec)msg+=`Dec ${r.dec.start.toFixed(1)}-${r.dec.end.toFixed(1)}s (${r.dec.rpm_start}→${r.dec.rpm_end}) `;
   if(!r.idle&&!r.acc&&!r.dec)msg='Geen regio\'s gedetecteerd — pas markers handmatig aan';
   $('regionInfo').textContent=msg;
+  syncInputs();
   drawRpm();
   updateTime();
 }
@@ -328,7 +337,7 @@ function playAt(t){
 }
 function playSeg(s){
   CUR_SEG=s;
-  document.querySelectorAll('.segbar button').forEach(b=>b.classList.remove('sel'));
+  document.querySelectorAll('.segtab button').forEach(b=>b.classList.remove('sel'));
   $('b_'+s).classList.add('sel');
   const a=MARKS[s+'_s']*DUR, b=MARKS[s+'_e']*DUR;
   au.pause();
@@ -401,7 +410,7 @@ async function build(){
     srcs[r]={path:SPLIT[r].path,rpm_start:+$(r+'_r0').value,rpm_end:+$(r+'_r1').value,num_loops:+$(r+'_n').value};
   }
   if(SPLIT&&SPLIT.Idle){
-    srcs.Idle={path:SPLIT.Idle.path,rpm:+$('Idle_r').value,cycles:+$('Idle_c').value};
+    srcs.Idle={path:SPLIT.Idle.path,rpm:+$('Idle_r').value,cycles:+$('Idle_c').value,gain:+$('Idle_g').value||2};
   }
   const body={name:$('name').value.trim(),cyl:+$('cyl').value,peak_db:+$('peak').value,
     spectacle:$('spec').value||null,sources:srcs};

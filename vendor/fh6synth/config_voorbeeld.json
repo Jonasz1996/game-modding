@@ -25,7 +25,10 @@
       "Idle": {
         "file": "idle.wav",
         "rpm": 850,
-        "cycles": 32
+        "cycles": 32,
+        "_niveau": "match: idle eerst op niveau van laagste Acc-loops (standaard true); gain: factor erbovenop (standaard 2.0)",
+        "match": true,
+        "gain": 2.0
       }
     }
   },
