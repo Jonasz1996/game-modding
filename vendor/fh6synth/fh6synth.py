@@ -6,6 +6,7 @@ Commando's:
   analyze <audio> --cyl N --rpm-start R [--rpm-end R]   toon toerentalcurve/granules van een opname
   inspect <motor.zip>                            toon inhoud/formaat van een (Deflate) EngineSynth-zip
   extract <motor.zip> <map>                      pak uit en decodeer alle wav's naar PCM16 (om te beluisteren)
+  identify <zip|xml>...                          herken onderdeel: Eng/Exh/Int/Trn/Tbo/DSC/CSC
   synth-test <map> [--cyl 8]                     maak een synthetische testmotor (sweeps + idle) + config
   roundtrip <motor.zip> --cyl N [--out MAP]      herbouw een bestaande motor uit zijn eigen sweeps en vergelijk
   zoek <groups.json> [--group ID] [--download-previews]   Freesound-kandidaten (CC0/CC-BY, API-key nodig)
@@ -24,6 +25,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import analysis as an  # noqa: E402
 import core  # noqa: E402
+import channels  # noqa: E402
 import msadpcm  # noqa: E402
 import carindex  # noqa: E402
 import freesound  # noqa: E402
@@ -226,7 +228,7 @@ def cmd_roundtrip(a):
         for l in ls[2:]:
             if l.split(',')[2].startswith('Idle'):
                 ip = os.path.join(tmp, 'idle.wav'); write_pcm_wav(ip, msadpcm.decode(src['wav'][l.split(',')[2]]))
-                cfg_ch['Idle'] = {'file': ip, 'rpm': int(l.split(',')[1]), 'cycles': int(l.split(',')[3])}
+                cfg_ch['Idle'] = {'file': ip, 'rpm': int(l.split(',')[1]), 'cycles': int(l.split(',')[3]), 'gain': 1.0}
     chan = core.Channel(base, ch, cfg_ch, a.cyl).build().encode(None)
     zb = chan.zip_bytes()
     os.makedirs(out, exist_ok=True)
@@ -255,6 +257,37 @@ def cmd_roundtrip(a):
             f0 = msadpcm.parse_wav(src['wav'][n])['fact']; f1 = msadpcm.parse_wav(new['wav'][n])['fact'] if n in new['wav'] else None
             print(f'   {n:32} {f0:7} / {f1}  {"OK" if f0 == f1 else "VERSCHIL"}')
     print(f'herbouwde zip: {zp}')
+
+
+def cmd_identify(a):
+    """Herken welk onderdeel (Eng/Exh/Int/Trn/Tbo/DSC/CSC) een zip, kanaal-xml of auto-xml is."""
+    for path in a.files:
+        kind, r = channels.identify_file(path)
+        print(f'=== {os.path.basename(path)}: {kind or "onbekend"}')
+        if kind == 'zip':
+            if r['channel']:
+                t = channels.CHANNEL_TYPES[r['channel']]
+                print(f"  onderdeel : {r['channel']} ({r['label']}), motor {r['base']}, auto-xml kanaal {t['car_channel']} ({t['car_mode']})")
+                print(f"  Acc-loops : {len(r['loops']['Acc'])}  {r['loops']['Acc'][:1]}..{r['loops']['Acc'][-1:]} rpm")
+                print(f"  Dec-loops : {len(r['loops']['Dec'])}  {r['loops']['Dec'][:1]}..{r['loops']['Dec'][-1:]} rpm")
+                print(f"  idle      : {r['idle_rpm']}   EngineLoop: {r['engine_loop_rpm']}   sweeps: {len(r['sweeps'])}")
+                print(f"  bouwen    : {'ja' if r['build_supported'] else 'nog niet (alleen herkenning)'}")
+            for w in r['warnings']:
+                print(f'  ! {w}')
+        elif kind == 'kanaal-xml':
+            print(f"  type      : {r['kind']}   {'; '.join(r['evidence'])}")
+            print(f"  MinRPM {r.get('MinRPM')}  MaxRPM {r.get('MaxRPM')}  MasterVolume {r.get('MasterVolume')}  factor {r.get('ControlValueFactor')}")
+            if 'throttle_off_vol' in r:
+                print(f"  gas dicht {r['throttle_off_vol']:.3f}  vol gas {r['throttle_full_vol']:.3f}  "
+                      f"NormEngineRPM bij idle {r.get('norm_rpm_at_idle_vol', '-')}")
+        elif kind == 'car-xml':
+            for c in r['channels']:
+                what = (', '.join(f'{k}={v}' for k, v in c['levels'].items()) if c['levels']
+                        else (f"Profile={c['profile']}" if c['profile'] else '-'))
+                print(f"  {c['name']:13} {str(c['code'] or ''):4} {c['state']:15} {what}")
+            print(f"  RPMScalar {r['rpm_scalar']}   Properties: {len(r['properties'])}")
+        else:
+            print('  ' + '; '.join(r.get('warnings', [])))
 
 
 def cmd_index(a):
@@ -317,6 +350,8 @@ def main():
     t.add_argument('--template'); t.set_defaults(f=cmd_synth_test)
     r = s.add_parser('roundtrip'); r.add_argument('zip'); r.add_argument('--cyl', type=float, required=True)
     r.add_argument('--out', default='out/roundtrip'); r.set_defaults(f=cmd_roundtrip)
+    d = s.add_parser('identify'); d.add_argument('files', nargs='+', help='zip, kanaal-xml of auto-xml')
+    d.set_defaults(f=cmd_identify)
     x = s.add_parser('index'); x.add_argument('--game', required=True, help='game-map (alleen gelezen)')
     x.add_argument('--out', default='index'); x.add_argument('--make', help='bv. MER: toon alleen dit merk')
     x.set_defaults(f=cmd_index)

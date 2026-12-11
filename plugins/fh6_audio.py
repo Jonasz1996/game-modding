@@ -717,8 +717,14 @@ def register(app, C):
         if srcs.get("Idle") and srcs["Idle"].get("path"):
             s = srcs["Idle"]
             shutil.copyfile(C.safe_path(s["path"]), cfg / "idle.wav")
+            try:
+                igain = float(s.get("gain") or 2.0)
+            except (TypeError, ValueError):
+                raise HTTPException(400, "Ongeldige idle-versterking")
+            if not 0.25 <= igain <= 8:
+                raise HTTPException(400, "Idle-versterking moet tussen 0,25 en 8 liggen")
             chan["Idle"] = {"file": "idle.wav", "rpm": int(s.get("rpm") or 850),
-                            "cycles": int(s.get("cycles") or 32)}
+                            "cycles": int(s.get("cycles") or 32), "gain": igain}
         c = {"name": name, "cylinders": cyl, "peak_db": float(body.get("peak_db", -3.0)),
              "out": "out", "channels": {"Exh": chan}}
         if body.get("spectacle"):

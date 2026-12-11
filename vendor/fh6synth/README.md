@@ -134,7 +134,24 @@ Per kanaal (`Exh`, `Eng`, `Int`), in `Acc` en `Dec`:
 | `master_volume` | (op kanaalniveau) overschrijft MasterVolume in de xml |
 | `eq` | (op kanaalniveau) klankkleur, bv. `{"lowpass": 1800, "gain_db": -4}` voor motorruimte (Eng) of `{"highpass": 250, "lowpass": 7000, "gain_db": -8}` voor inlaat (Int). Zo kun je Eng en Int uit dezelfde opname maken, en heeft de auto een volledig eigen motor: geen gedeelde standaardmotor meer, dus geen andere auto die meeverandert |
 
-En `Idle`: `file`, `rpm` (wordt ook `MinRPM`), `cycles` (standaard 32).
+En `Idle`: `file`, `rpm` (wordt ook `MinRPM`), `cycles` (standaard 32), en het niveau:
+
+| veld | betekenis |
+|---|---|
+| `match` | standaard `true`: de idle wordt eerst even luid (RMS) gemaakt als de laagste Acc-loops, nooit zachter. Zo hangt de idle niet af van hoe zacht je idle-opname toevallig was |
+| `gain` | standaard `2.0`: factor erbovenop (2 = dubbel zo luid, +6 dB). Acc/Dec blijven exact gelijk aan wat de gedeelde normalisatie geeft. Een zachte limiter (plafond −1 dBFS, rond het looppunt doorlopend) voorkomt hard afkappen; staat er in het build-log `! limiter drukt >6 dB weg`, neem de idle dan luider op of verlaag `gain` |
+
+## Onderdelen herkennen (`identify`)
+`python3 fh6synth.py identify <zip|kanaal-xml|auto-xml>...` zegt welk onderdeel het is en wat erin zit. Codes (= zip-suffix = txt-prefix):
+
+| code | onderdeel | auto-xml kanaal | bouwen |
+|---|---|---|---|
+| `Exh` / `Eng` / `Int` | uitlaat / motorruimte / inlaat | Exhaust / Engine / Intake (Stock..Race) | ja |
+| `Tbo` | turbo (`TurboRPM`, alleen Acc-loops + 1 Dec-loop) | Turbo (`Profile=`) | nog niet |
+| `DSC` / `CSC` | compressor (alleen Acc-loops) | SuperDSC / SuperCSC (`Profile=`) | nog niet |
+| `Trn` | transmissie (`TransmissionRPM`, ook `EngineLoop_Acc_<rpm>` en idle) | Transmission (`Profile=`) | nog niet |
+
+De definities staan in `channels.py` (`CHANNEL_TYPES`), met per type wat uit de voorbeeldbestanden is afgeleid en wat niet geverifieerd is (CSC is aangenomen gelijk aan DSC; hoe een `Profile=` naar een zip wijst is onbekend). Kanaal-xml's van Eng/Exh/Int zijn onderling niet te onderscheiden en komen als `EngineFamily`.
 
 ---
 
