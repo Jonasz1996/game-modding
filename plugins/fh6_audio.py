@@ -615,6 +615,66 @@ def register(app, C):
             raise HTTPException(400, r.stderr[-800:])
         return {"path": str(out), "metrics": wav_metrics(out)}
 
+    # ---------------------------------------------------------- YouTube (zoeken + audio als WAV)
+    def _yt():
+        try:
+            import yt_dlp
+            return yt_dlp
+        except ImportError:
+            raise HTTPException(501, "yt-dlp is niet geïnstalleerd in de container. Voeg 'yt-dlp' toe aan requirements.txt "
+                                     "en bouw opnieuw (docker compose up -d --build).")
+
+    @app.get("/api/youtube/search")
+    def yt_search(q: str, n: int = 10):
+        ydl_mod = _yt()
+        q = q.strip()
+        if not q:
+            raise HTTPException(400, "Vul een zoekopdracht in.")
+        opts = {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True}
+        try:
+            with ydl_mod.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(f"ytsearch{max(1, min(n, 20))}:{q}", download=False)
+        except Exception as e:
+            raise HTTPException(502, f"YouTube zoeken mislukt: {type(e).__name__}: {str(e)[:200]}")
+        out = []
+        for e in (info or {}).get("entries") or []:
+            vid = e.get("id") or ""
+            if not re.fullmatch(r"[\w-]{11}", vid):
+                continue
+            out.append({"id": vid, "title": e.get("title"), "channel": e.get("channel") or e.get("uploader"),
+                        "dur": e.get("duration"), "url": f"https://www.youtube.com/watch?v={vid}"})
+        return {"query": q, "count": len(out), "results": out}
+
+    @app.post("/api/youtube/fetch")
+    def yt_fetch(body: dict):
+        """Download de audio van één video en zet hem om naar mono 48 kHz WAV (zoals Freesound-previews)."""
+        ydl_mod = _yt()
+        vid = str(body.get("id") or "")
+        if not re.fullmatch(r"[\w-]{11}", vid):
+            raise HTTPException(400, "Ongeldige video-id.")
+        max_min = 30
+        tmp = C.UPLOAD / "youtube"; tmp.mkdir(parents=True, exist_ok=True)
+        opts = {"quiet": True, "no_warnings": True, "format": "bestaudio/best", "noplaylist": True,
+                "outtmpl": str(tmp / f"yt{vid}.%(ext)s"), "match_filter": ydl_mod.utils.match_filter_func(f"duration <= {max_min * 60}")}
+        try:
+            with ydl_mod.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
+                src = ydl.prepare_filename(info) if info else None
+        except Exception as e:
+            raise HTTPException(502, f"YouTube downloaden mislukt: {type(e).__name__}: {str(e)[:200]}")
+        if not src or not Path(src).is_file():
+            raise HTTPException(400, f"Niet gedownload (video langer dan {max_min} min of niet beschikbaar).")
+        out = C.UPLOAD / f"yt{vid}.wav"
+        r = subprocess.run(["ffmpeg", "-y", "-i", src, "-vn", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", str(out)],
+                           capture_output=True, text=True)
+        try:
+            Path(src).unlink()
+        except OSError:
+            pass
+        if r.returncode:
+            raise HTTPException(400, r.stderr[-600:])
+        return {"path": str(out), "title": (info or {}).get("title"), "metrics": wav_metrics(out)}
+
     # ---------------------------------------------------------- automod
     @app.post("/api/automod/build")
     async def am_build(body: dict):
