@@ -122,7 +122,7 @@ details.fold>summary,details#carsBox>summary{cursor:pointer;color:var(--muted);p
 </section>
 <section class="section" id="install"><h2>🚀 Build in de game installeren of downloaden</h2>
 <div class="panel"><b>Installeren in de game</b>
-<div class="row"><div class="field"><label>Build</label><select id="instJob"><option value="">Nog geen build</option></select></div><button onclick="showInstDownloads()">⬇ Download bestanden</button><button onclick="gameInstall(true)">Controleer (er wordt niets geschreven)</button><button class="primary" onclick="gameInstall(false)">Installeer in game</button></div>
+<div class="row"><div class="field"><label>Build</label><select id="instJob"><option value="">Nog geen build</option></select></div><button onclick="showInstDownloads()">⬇ Download bestanden</button><button onclick="gameInstall(true)">Controleer (er wordt niets geschreven)</button><label style="display:flex;align-items:center;gap:6px"><input id="instManifest" type="checkbox" checked> zipmanifest.user.xml bijwerken</label><button class="primary" onclick="gameInstall(false)">Installeer in game</button></div>
 <small>Sluit eerst de game. Overschreven bestanden worden eerst op de server bewaard; met "Terugzetten" zet je alles terug. Met "Download bestanden" haal je de gebouwde bestanden binnen om zelf te kopiëren.</small>
 <div id="instState" class="status"></div><div id="instDownloads"></div><div id="instPlan"></div><div id="backupList"></div></div>
 </section>
@@ -379,9 +379,11 @@ async function showArtifacts(id,files){$('buildState').textContent='Build afgero
 /* ---------- builds: lijst, vergelijking (stap 05) en installeren ---------- */
 let JOBLIST=[];
 async function loadJobs(){
- try{const all=await api('/api/jobs');JOBLIST=all.filter(j=>j.op==='workbench-build'&&j.status==='done');
-  const opts=JOBLIST.map(j=>{let n='';try{n=JSON.parse(j.argv)[0]}catch(_){}return '<option value="'+esc(j.id)+'">'+esc(n||j.id)+' · '+new Date(j.created*1000).toLocaleString('nl-BE',{dateStyle:'short',timeStyle:'short'})+'</option>'}).join('')||'<option value="">Nog geen afgeronde build</option>';
-  for(const id of ['cmpJob','instJob']){const sel=$(id),keep=sel.value;sel.innerHTML=opts;if(keep&&JOBLIST.some(j=>j.id===keep))sel.value=keep}
+ try{const all=await api('/api/jobs');JOBLIST=all.filter(j=>(j.op==='workbench-build'||j.op==='workbench-clone')&&j.status==='done');
+  const optOf=j=>{let n='';try{n=JSON.parse(j.argv)[0]}catch(_){}return '<option value="'+esc(j.id)+'">'+(j.op==='workbench-clone'?'kopie · ':'')+esc(n||j.id)+' · '+new Date(j.created*1000).toLocaleString('nl-BE',{dateStyle:'short',timeStyle:'short'})+'</option>'};
+  const optsAll=JOBLIST.map(optOf).join('')||'<option value="">Nog geen afgeronde build</option>';
+  const optsBuilds=JOBLIST.filter(j=>j.op==='workbench-build').map(optOf).join('')||'<option value="">Nog geen afgeronde build</option>';
+  for(const [id,opts] of [['cmpJob',optsBuilds],['instJob',optsAll]]){const sel=$(id),keep=sel.value;sel.innerHTML=opts;if(keep&&JOBLIST.some(j=>j.id===keep))sel.value=keep}
  }catch(_){}
 }
 function loadCmpJobs(){loadJobs()}
@@ -434,8 +436,17 @@ $('carsList').addEventListener('click',async e=>{
    pk.innerHTML='<div class="row"><div class="field"><label>Motoronderdeel (EngineSynth)</label><select class="pkEng">'+opts+'</select></div>'+
     '<div class="field"><label>Zip uit</label><select class="pkTree"><option value="">Automatisch (leesbare zip)</option><option value="mediapc">mediapc</option><option value="media">media (origineel, vaak versleuteld)</option></select></div>'+
     '<button class="primary" data-car="'+esc(code)+'">Importeer als basis</button></div>'+
+    '<div class="row"><div class="field"><label>Naam eigen kopie (zonder _Exh/_Eng/_Int)</label><input class="pkClone" placeholder="G_V8NM_MijnAuto_Race_1" style="min-width:260px"></div>'+
+    '<button data-clone="'+esc(code)+'" title="Zet de originele zip om naar een eigen kopie onder deze naam, met bijgewerkte auto-XML en zipmanifest">Kloon naar eigen kopie</button></div>'+
     '<p class="muted">Standaard Exhaust Stock. De auto-XML (ModularCar) en de EngineSynth-XML komen uit dezelfde bron; de zip wordt uit mediapc genomen als de media-versie versleuteld is.</p>';
    box.appendChild(pk)}catch(err){say('srcState',err.message,'bad')}finally{pick.disabled=false}return}
+ const cl=e.target.closest('button[data-clone]');
+ if(cl){const pk=cl.closest('.partpick'),name=pk.querySelector('.pkClone').value.trim();if(!name){say('srcState','Vul een naam in voor de eigen kopie.','bad');return}
+  cl.disabled=true;try{say('srcState','Kopie '+name+' maken…');
+   const r=await post('/api/workbench/clone',{code:cl.dataset.clone,engine:pk.querySelector('.pkEng').value,tree:pk.querySelector('.pkTree').value,name});
+   await loadJobs();$('instJob').value=r.id;
+   say('srcState','Kopie klaar: '+r.name+' (afgeleid van '+r.from+', '+r.channel+'). '+r.references_changed+' verwijzing(en) in '+r.car_xml+' omgezet. Installeer hem in stap 06 (kies die build) — zipmanifest wordt dan ook bijgewerkt.'+(r.warnings.length?' Let op: '+r.warnings.join(' '):''),r.references_changed?'ok':'warn');
+  }catch(err){say('srcState',err.message,'bad')}finally{cl.disabled=false}return}
  const b=e.target.closest('button[data-car]');if(!b)return;b.disabled=true;
  const pk=b.closest('.partpick');const body={code:b.dataset.car};if(pk){body.engine=pk.querySelector('.pkEng').value;body.tree=pk.querySelector('.pkTree').value}
  try{say('srcState','Motor van '+b.dataset.car+' ophalen en analyseren…');const r=await post('/api/workbench/import-car',body);await loadBanks(r.bank.id,{review:!r.xml_only});$('carsBox').open=false;location.hash='#base';
@@ -444,9 +455,9 @@ function carsExport(){location.href='/api/cars/export?fmt=csv'}
 async function gameInstall(dry){
  try{const id=$('instJob').value;if(!id)throw Error('Kies een afgeronde build.');
   if(!dry&&!confirm('Build naar de game schrijven? Sluit eerst de game. Overschreven bestanden worden bewaard zodat je ze kunt terugzetten.'))return;
-  say('instState',dry?'Controleren…':'Schrijven naar de game…');const d=await post('/api/game/install',{job_id:id,dry_run:dry});
-  $('instPlan').innerHTML='<table><tr><th>Bestand</th><th>Grootte</th><th>Actie</th></tr>'+d.files.map(f=>'<tr><td>'+esc(f.target)+'</td><td>'+Math.round(f.size/1024)+' KB</td><td>'+(f.exists?'<span class="warn">overschrijven (was '+Math.round(f.old_size/1024)+' KB)</span>':'<span class="ok">nieuw</span>')+'</td></tr>').join('')+'</table>';
-  say('instState',dry?'Dit zou er gebeuren naar '+d.source+' (niets geschreven).':'Klaar: '+d.written+' bestanden geschreven naar '+d.source+' · back-up '+d.backup,dry?'':'ok');if(!dry)loadBackups();
+  say('instState',dry?'Controleren…':'Schrijven naar de game…');const d=await post('/api/game/install',{job_id:id,dry_run:dry,manifest:$('instManifest').checked});
+  $('instPlan').innerHTML='<table><tr><th>Bestand</th><th>Grootte</th><th>Actie</th></tr>'+d.files.map(f=>'<tr><td>'+esc(f.target)+'</td><td>'+Math.round(f.size/1024)+' KB</td><td>'+(f.note?'<span class="warn">'+esc(f.note)+'</span>':f.exists?'<span class="warn">overschrijven (was '+Math.round(f.old_size/1024)+' KB)</span>':'<span class="ok">nieuw</span>')+'</td></tr>').join('')+'</table>';
+  say('instState',(d.manifest_note?'⚠ '+d.manifest_note+' · ':'')+(dry?'Dit zou er gebeuren naar '+d.source+' (niets geschreven).':'Klaar: '+d.written+' bestanden geschreven naar '+d.source+' · back-up '+d.backup),dry?'':'ok');if(!dry)loadBackups();
  }catch(e){say('instState',e.message,'bad')}
 }
 async function loadBackups(){try{const b=await api('/api/game/backups');$('backupList').innerHTML=b.length?'<b>Eerdere installaties</b><table><tr><th>Moment</th><th>Overschreven</th><th>Nieuw</th><th></th></tr>'+b.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+x.overwritten+'</td><td>'+x.added+'</td><td>'+(x.restored?'<span class="muted">teruggezet</span>':'<button data-restore="'+esc(x.id)+'">Terugzetten</button>')+'</td></tr>').join('')+'</table>':''}catch(_){}}
