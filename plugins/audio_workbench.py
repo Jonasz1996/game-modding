@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import closing
 import re
 import shutil
 import subprocess
@@ -892,6 +893,74 @@ def register(app, C):
         return {"job": jid, "dir": pdirs[0].name, "built": built, "reference": refs, "summary": summary, "sources": sources,
                 "advice": make_advice(built, refs, sources, _joblog(jid), cyl)}
 
+    def save_raw(jid, raw):
+        """Bewaar de ruwe bronopnames (bv. de YouTube-wav's) bij de build, zodat je ze later opnieuw kunt knippen."""
+        items = []
+        seen = set()
+        for i, r_ in enumerate((raw or [])[:8]):
+            try:
+                src = Path(C.safe_path(str(r_.get("path"))))
+            except HTTPException:
+                continue
+            if src in seen:
+                continue
+            seen.add(src)
+            d = C.JOBS / jid / "raw"
+            d.mkdir(parents=True, exist_ok=True)
+            fn = f"{i + 1}_{re.sub(r'[^A-Za-z0-9._-]+', '_', src.name)[:80]}"
+            shutil.copyfile(src, d / fn)
+            items.append({"file": fn, "label": str(r_.get("label") or src.name)[:160]})
+        if items:
+            (C.JOBS / jid / "raw" / "index.json").write_text(json.dumps(items, ensure_ascii=False))
+
+    @app.get("/api/workbench/builds")
+    def wb_builds():
+        """Bewaarde builds met parameters, geknipte bronnen en ruwe opnames (voor het tabblad 'Bewaarde mods')."""
+        with closing(C.db()) as c:
+            rows = [dict(r) for r in c.execute(
+                "SELECT * FROM jobs WHERE plugin=? AND op IN ('workbench-build','workbench-clone') AND status='done' "
+                "ORDER BY created DESC LIMIT 150", (ID,))]
+        out = []
+        for r in rows:
+            d = C.JOBS / r["id"]
+            try:
+                name = json.loads(r["argv"])[0]
+            except (ValueError, IndexError, TypeError):
+                name = r["id"]
+            item = {"id": r["id"], "op": r["op"], "name": name, "created": r["created"], "vehicle": None,
+                    "parts": [], "cyl": None, "peak_db": None, "sources": [], "raw": []}
+            cf = d / "cfg" / "config.json"
+            if cf.is_file():
+                try:
+                    cfgj = json.loads(cf.read_text())
+                except ValueError:
+                    cfgj = {}
+                car = (cfgj.get("car") or {}).get("engine_xml") or ""
+                item.update(vehicle=cfgj.get("vehicle") or re.sub(r"-Engine\.xml$", "", car, flags=re.I) or None,
+                            cyl=cfgj.get("cylinders"), peak_db=cfgj.get("peak_db"), parts=list((cfgj.get("channels") or {})))
+                for part_, ch in (cfgj.get("channels") or {}).items():
+                    for role in ("Acc", "Dec", "Idle"):
+                        fn = (ch.get(role) or {}).get("sweep") or (ch.get(role) or {}).get("file")
+                        f_ = d / "cfg" / fn if fn else None
+                        if f_ and f_.is_file():
+                            ent = {"part": part_, "role": role, "path": str(f_), "size": f_.stat().st_size}
+                            if role == "Idle":
+                                ent["gain"] = ch[role].get("gain")
+                            item["sources"].append(ent)
+            ri = d / "raw" / "index.json"
+            if ri.is_file():
+                try:
+                    for e_ in json.loads(ri.read_text()):
+                        f_ = d / "raw" / e_["file"]
+                        if f_.is_file():
+                            item["raw"].append({"path": str(f_), "label": e_.get("label"), "size": f_.stat().st_size})
+                except (ValueError, KeyError):
+                    pass
+            if item["op"] == "workbench-clone":
+                item["vehicle"] = item["vehicle"] or None
+            out.append(item)
+        return out
+
     @app.post("/api/workbench/rebuild")
     async def wb_rebuild(body: dict):
         """Bouw een eerdere build opnieuw met nieuwe instellingen, zonder de video's/knipsels opnieuw te doen.
@@ -943,6 +1012,8 @@ def register(app, C):
         dst = C.JOBS / new / "cfg"
         dst.parent.mkdir(parents=True)
         shutil.copytree(src, dst, ignore=shutil.ignore_patterns("out"))
+        if (C.JOBS / jid / "raw").is_dir():
+            shutil.copytree(C.JOBS / jid / "raw", C.JOBS / new / "raw")
         (dst / "config.json").write_text(json.dumps(config, indent=2))
         (C.JOBS / new / "out").mkdir(exist_ok=True)
         name = config.get("name") or new
@@ -1096,7 +1167,9 @@ def register(app, C):
             shutil.copyfile(car_template, cfg / car_name)
             config["car"] = {"engine_xml": car_name,
                              "levels": body.get("levels") or ["Stock", "Street", "Sport", "Race"]}
+        config["vehicle"] = vehicle
         (cfg / "config.json").write_text(json.dumps(config, indent=2))
+        save_raw(jid, body.get("raw"))
         (cfg / "install.ps1").write_text("param(\n  [string]$SourceDir = (Join-Path $PSScriptRoot 'mediapc'),\n  [string]$GameDir = 'C:\\Games\\Forza Horizon 6',\n  [switch]$DryRun,\n  [string]$Restore\n)\n$ErrorActionPreference = 'Stop'\n$target = Join-Path $GameDir 'mediapc'\nfunction Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c }\nif ($Restore) {\n  if (-not (Test-Path $Restore)) { throw \"Back-upmap niet gevonden: $Restore\" }\n  $added = Join-Path $Restore 'added.txt'\n  if (Test-Path $added) { foreach ($rel in Get-Content $added) { $p = Join-Path $target $rel; if (Test-Path $p) { Say \"Verwijder nieuw bestand: $rel\" 'Yellow'; if (-not $DryRun) { Remove-Item $p -Force } } } }\n  $bk = Join-Path $Restore 'mediapc'\n  if (Test-Path $bk) { Get-ChildItem $bk -Recurse -File | ForEach-Object { $rel = $_.FullName.Substring($bk.Length).TrimStart('\\'); $dst = Join-Path $target $rel; Say \"Terugzetten: $rel\" 'Cyan'; if (-not $DryRun) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $_.FullName $dst -Force } } }\n  Say ($(if ($DryRun) { 'DRY-RUN: niets gewijzigd.' } else { 'Terugzetten klaar.' })) 'Green'\n  return\n}\nif (-not (Test-Path $SourceDir)) { throw \"SourceDir niet gevonden: $SourceDir\" }\nif (-not (Test-Path (Join-Path $GameDir 'forzahorizon6.exe'))) { throw \"Geen forzahorizon6.exe in $GameDir\" }\nif (-not (Test-Path (Join-Path $GameDir 'wevtapi.dll'))) { Say 'LET OP: wevtapi.dll niet gevonden; custom motornamen worden mogelijk niet geladen.' 'Yellow' }\nif (Get-Process -Name 'forzahorizon6' -ErrorAction SilentlyContinue) { throw 'Sluit eerst de game.' }\n$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'\n$backup = Join-Path (Split-Path $GameDir) \"FH6_audio_backup_$stamp\"\n$files = Get-ChildItem $SourceDir -Recurse -File\nif (-not $files) { throw \"Geen bestanden in $SourceDir\" }\nSay \"Bron: $SourceDir\"; Say \"Doel: $target\"; Say \"Back-up: $backup\"\nif ($DryRun) { Say '*** DRY-RUN: er wordt niets gekopieerd ***' 'Yellow' }\n$added = @()\nforeach ($f in $files) {\n  $rel = $f.FullName.Substring((Resolve-Path $SourceDir).Path.Length).TrimStart('\\')\n  $dst = Join-Path $target $rel\n  if (Test-Path $dst) { Say \"Overschrijf (met back-up): $rel\" 'Cyan'; if (-not $DryRun) { $b = Join-Path (Join-Path $backup 'mediapc') $rel; New-Item -ItemType Directory -Force (Split-Path $b) | Out-Null; Copy-Item $dst $b -Force } }\n  else { Say \"Nieuw: $rel\" 'Green'; $added += $rel }\n  if (-not $DryRun) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $f.FullName $dst -Force }\n}\nif (-not $DryRun) { New-Item -ItemType Directory -Force $backup | Out-Null; $added | Set-Content (Join-Path $backup 'added.txt'); Say \"Installatie klaar. Back-up: $backup\" 'Green' }\nelse { Say \"DRY-RUN klaar: $($files.Count) bestanden, $($added.Count) nieuw.\" 'Yellow' }\n", encoding="utf-8")
         (C.JOBS / jid / "log.txt").write_text(f"Engine Audio Workbench build: {name} · onderdelen: {', '.join(sp['part'] for sp in specs)}\n"
                                               + "".join(f"  {n_}\n" for n_ in build_notes))
