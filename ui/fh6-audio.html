@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ModLab · FH6 Audio Workbench</title>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--accent:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:9px}button{cursor:pointer}button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#1a1010;font-weight:700}button.danger:hover{border-color:var(--bad);color:var(--bad)}button:disabled{opacity:.5;cursor:not-allowed}a{color:#ffad83}
+.app{display:grid;grid-template-columns:245px minmax(0,1fr);min-height:100vh}aside{position:sticky;top:0;height:100vh;overflow:auto;background:#171520;border-right:1px solid var(--line);padding:18px 13px}
+.brand{padding:5px 8px 17px;border-bottom:1px solid var(--line);margin-bottom:15px}.brand b{font-size:20px}.brand small{display:block;color:var(--muted)}
+nav{display:grid;gap:6px}nav a{display:block;text-decoration:none;color:#d9d4e2;padding:10px;border-radius:7px}nav a:hover{background:#292433;color:#ffad83}.navhint{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#817a91;padding:12px 10px 4px}
+main{padding:24px;min-width:0;max-width:1600px;width:100%;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;margin-bottom:18px}.top h1{font-size:24px;margin:0}.top p{margin:3px 0;color:var(--muted)}
+.pills{display:flex;gap:8px;flex-wrap:wrap}.pill{font-size:12px;border:1px solid var(--line);border-radius:20px;padding:6px 10px;color:var(--muted);background:var(--panel)}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:17px;margin:15px 0;scroll-margin-top:14px}.section h2{margin:0 0 5px;font-size:17px}.intro{color:var(--muted);margin:0 0 14px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.field label{display:block;color:var(--muted);font-size:12px;margin:0 0 5px}.field input,.field select{width:100%}.row{display:flex;align-items:end;gap:9px;flex-wrap:wrap}.row .field{min-width:150px;flex:1}
+.panel{background:#211e2b;border:1px solid var(--line);border-radius:9px;padding:12px;margin:10px 0}.muted,small{color:var(--muted)}.status{min-height:20px;color:var(--accent);margin:8px 0}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted)}audio{width:190px;max-width:100%}pre,textarea{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:12px;white-space:pre-wrap;overflow:auto;max-height:330px;width:100%;font:12px ui-monospace,monospace}
+.filetree{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.filecard{border:1px solid var(--line);border-radius:8px;padding:12px}.filecard h3{margin:0 0 7px;font-size:14px}.fileline{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #302c3a;font-size:12px}.fileline:last-child{border:0}
+.results{overflow:auto}.result{padding:10px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(180px,1fr) auto auto;gap:10px;align-items:center}.result:last-child{border:0}
+.steps{display:flex;gap:6px;flex-wrap:wrap}.steps a{background:#242130;border:1px solid var(--line);border-radius:20px;padding:6px 10px;text-decoration:none;font-size:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.range-pair{display:grid;gap:5px;margin:9px 0}.range-pair input{width:100%;padding:0;accent-color:var(--accent)}.range-label{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}
+/* golfvorm met versleepbare begin-/eindbalken */
+.wavebox{position:relative;height:160px;background:#0d0b12;border:1px solid var(--line);border-radius:8px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair;overflow:hidden;margin:8px 0 4px}
+.wavebox canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.seg{position:absolute;top:0;bottom:0;pointer-events:none}.seg.idle{background:rgba(93,176,255,.15)}.seg.acc{background:rgba(255,122,60,.15)}.seg.dec{background:rgba(108,194,74,.15)}.seg.off,.handle.off{display:none}
+.handle{position:absolute;top:0;bottom:0;width:22px;margin-left:-11px;cursor:ew-resize;touch-action:none;z-index:3;outline:none}
+.handle::before{content:"";position:absolute;left:9px;top:0;bottom:0;width:4px;border-radius:2px;background:var(--c)}
+.handle::after{content:"";position:absolute;left:4px;top:50%;width:14px;height:34px;margin-top:-17px;border-radius:7px;background:var(--c);box-shadow:0 0 0 2px #0008}
+.handle:hover::before,.handle:focus-visible::before,.handle.drag::before{width:6px;left:8px;box-shadow:0 0 0 2px #fff4}
+.handle .tag{position:absolute;top:var(--ty);left:16px;font-size:11px;line-height:1;padding:3px 5px;border-radius:3px;background:var(--c);color:#111;white-space:nowrap;font-weight:700;pointer-events:none}
+.handle.end .tag{left:auto;right:16px}
+.handle.idle{--c:#5db0ff;--ty:4px}.handle.acc{--c:#ff7a3c;--ty:26px}.handle.dec{--c:#6cc24a;--ty:48px}
+.playhead{position:absolute;top:0;bottom:0;width:2px;background:#fff;z-index:2;pointer-events:none;display:none}
+#cmpSources,#instPlan,#backupList,#cmpSummary{overflow:auto;max-width:100%}
+.wavehint{font-size:12px;color:var(--muted);margin:2px 0 10px}
+@media(max-width:900px){.app{grid-template-columns:1fr}aside{height:auto;position:relative;padding:10px;border:0;border-bottom:1px solid var(--line)}.brand{margin:0;padding:3px 7px 8px;border:0}nav{display:flex;overflow:auto}nav a{white-space:nowrap}.navhint{display:none}main{padding:12px}.two{grid-template-columns:1fr}}
+#carsList,#searchResults,#ytResults{max-height:300px;overflow:auto}#carsList .result{padding:4px 0;font-size:13px;gap:8px}#carsList .result button,#carsList .result a{padding:4px 8px;font-size:12px}
+details.fold>summary,details#carsBox>summary{cursor:pointer;color:var(--muted);padding:4px 0;font-weight:600}details#carsBox{margin-top:10px}details#carsBox>summary{color:#eee}
+</style></head><body>
+<div class="app">
+<aside><div class="brand"><b>🔧 ModLab</b><small>FH6 Audio · Complete Mod Workbench</small></div>
+<div class="navhint">FH6 audio workflow</div><nav>
+<a href="#files">01 · Game, bestanden & auto's</a><a href="#base">02 · Auto & basis-mod</a><a href="#source">03 · Audio zoeken</a><a href="#analysis">04 · Analyseren & knippen</a><a href="#review">05 · Bank review</a><a href="#build">06 · Mod bouwen</a><a href="#install">🚀 Installeren / downloaden</a></nav><div class="navhint">Platform</div><nav><a href="/">← Terug naar ModLab plugins</a><a href="/reshade.html">🎨 ReShade plugin</a></nav>
+</aside>
+<main>
+<div class="top"><div><h1>FH6 Audio Workbench</h1><p>Van bestaande EngineSynth-bank en ModularCars XML naar een nieuwe, downloadbare audiomod.</p></div><div class="pills"><span class="pill" id="apiState">API controleren…</span><span class="pill" id="fsState">Freesound controleren…</span></div></div>
+<div class="steps"><a href="#files">Game</a><a href="#base">Auto + basis</a><a href="#source">Audio zoeken</a><a href="#analysis">Analyse</a><a href="#review">Review</a><a href="#build">Build</a><a href="#install">Installeren</a></div>
+
+<section class="section" id="files"><h2>01 · Game-koppeling, bestanden en export</h2><p class="intro">Koppel je gamemap (SMB of lokale map), scan de autolijst en kies daar een auto als basis. De lijst is compact en klapt in en uit.</p>
+<div class="panel" id="gamePanel"><b>🎮 Game-bron (SMB of lokale map)</b> <small>— de server leest de originele autolijst en motoren, en schrijft je build (met back-up) rechtstreeks in de gamemap</small>
+<div class="grid" style="margin-top:8px">
+<div class="field"><label>Soort bron</label><select id="srcMode"><option value="smb">SMB (Windows-share)</option><option value="local">Lokale map op de server</option></select></div>
+<div class="field smbf"><label>Server (IP/naam)</label><input id="srcServer" placeholder="192.168.10.101" autocomplete="off"></div>
+<div class="field smbf"><label>Share</label><input id="srcShare" placeholder="c" autocomplete="off"></div>
+<div class="field smbf"><label>Gebruiker</label><input id="srcUser" autocomplete="off"></div>
+<div class="field smbf"><label>Wachtwoord</label><input id="srcPass" type="password" autocomplete="new-password" placeholder="leeg = opgeslagen houden"></div>
+<div class="field"><label>Game-map op de share (bevat media en mediapc)</label><input id="srcPath" placeholder="Games/Forza Horizon 6" autocomplete="off"></div>
+<div class="field localf"><label>Lokale map (onder /data)</label><input id="srcLocal" placeholder="/data/ref" autocomplete="off"></div>
+</div>
+<div class="row"><button onclick="srcTest()">Test verbinding</button><button class="smbf" onclick="srcBrowse('')">Bladeren…</button><button class="primary" onclick="srcSave()">Opslaan</button><button onclick="scanCars()">Scan autolijst</button><span id="srcState" class="status"></span></div>
+<div id="srcBrowse" class="muted"></div>
+<details id="carsBox" open style="display:none"><summary class="carsum">🚗 Autolijst</summary><div class="row" style="margin-top:10px"><div class="field"><label>Zoek auto of motor</label><input id="carQ" placeholder="bv. audi, r8, V10" oninput="carsDebounce()"></div><button onclick="carsExport()">Autolijst als CSV</button></div><div id="carsList" class="results"></div><div id="carPager" class="muted"></div></details>
+</div>
+</section>
+<section class="section" id="base"><h2>02 · Kies voertuig en bestaande mod als basis</h2><p class="intro">Importeer de ModularCars-XML, de EngineSynth-XML en de EngineSynth-ZIP van een auto in één keer. De naam van de auto, de bank en het aantal cilinders worden uit je bestanden gehaald (je kunt ze aanpassen). De ZIP wordt direct uitgepakt en geanalyseerd en staat daarna klaar voor de review (stap 05) en de build.</p>
+
+<div class="panel"><b>🚗 Actieve basis</b> <small>— alles in stap 04 t/m 06 en de installatie werkt met deze auto en bank</small>
+<div class="grid" style="margin-top:8px">
+<div class="field"><label>Actieve referentiebank</label><select id="reference"><option value="">Nog geen banken: importeer hieronder een auto</option></select></div>
+<div class="field"><label>Auto / voertuigmap</label><input id="vehicle" placeholder="volgt uit de import" autocomplete="off"></div>
+<div class="field"><label>Cilinders</label><input id="cyl" type="number" min="1" max="16" placeholder="?"></div>
+<div class="field"><label>Max RPM analyse</label><input id="rpmMax" type="number" min="2000" max="16000" value="12000"></div>
+</div>
+<div id="bankSummary" class="muted" style="margin:8px 0">Nog geen bank gekozen.</div>
+<div class="row"><span id="carXmlState" class="muted"></span><span id="engineXmlState" class="muted"></span><button id="deleteBankBtn" class="danger" onclick="deleteBank()" disabled>Verwijder deze bank</button></div>
+<div id="sampleInventory"></div></div>
+
+<div class="panel"><b>➕ Nieuwe auto importeren</b>
+<div class="three" style="margin-top:8px">
+<div><b>🚗 ModularCars engine XML</b><p class="muted">Bijv. AUD_2_SportQuattro_86-Engine.xml</p><input id="carXml" type="file" accept=".xml"></div>
+<div><b>⚙️ EngineSynth parameters XML</b><p class="muted">Bijv. G_I5NM_…_Exh.xml</p><input id="engineXml" type="file" accept=".xml"></div>
+<div><b>📦 EngineSynth ZIP-bank</b><p class="muted">Bijv. JB_AU_2_SportQuattro_86_Exh.zip</p><input id="bankZip" type="file" accept=".zip"></div>
+</div>
+<div id="detected" class="muted" style="margin:10px 0">Kies je bestanden: de namen worden hier uit afgeleid.</div>
+<div class="grid">
+<div class="field"><label>Auto / voertuigmap (uit XML-naam)</label><input id="impVehicle" placeholder="bv. AUD_2_SportQuattro_86" autocomplete="off"></div>
+<div class="field"><label>Banknaam (uit ZIP-naam)</label><input id="impName" placeholder="bv. JB_AU_2_SportQuattro_86_Exh" autocomplete="off"></div>
+<div class="field"><label>Cilinders (uit motornaam)</label><input id="impCyl" type="number" min="1" max="16" placeholder="auto"></div>
+</div>
+<div class="row" style="margin-top:10px"><button class="primary" id="importBtn" onclick="importAll()">Importeer & analyseer</button><button onclick="clearImport()">Leegmaken</button><small>Zonder ZIP worden alleen de gekozen XML's bijgewerkt voor de actieve auto.</small></div>
+<div id="baseState" class="status"></div></div>
+</section>
+<section class="section" id="source"><h2>03 · Zoek of upload nieuwe motoropname</h2><p class="intro">Zoek een opname op Freesound of YouTube, of upload zelf een WAV/MP3/FLAC. Een gekozen opname wordt als WAV geladen in stap 04.</p>
+<div class="panel"><div class="row"><div class="field"><label>Freesound zoekopdracht</label><input id="query" placeholder="bv. merk model 5 cylinder turbo exhaust rev acceleration"></div><div class="field"><label>Minimum duur (sec.)</label><input id="minDur" type="number" value="4"></div><div class="field"><label>Maximum duur (sec.)</label><input id="maxDur" type="number" value="300"></div><button class="primary" onclick="searchFreesound()">Zoek Freesound</button></div><details class="fold" open><summary>Resultaten</summary><div id="searchResults" class="results"></div></details></div>
+<div class="panel"><b>▶ YouTube zoeken en als WAV downloaden</b> <small>— voor eigen gebruik; gebruik alleen opnames waar je het recht toe hebt</small>
+<div class="row" style="margin-top:6px"><div class="field"><label>YouTube zoekopdracht</label><input id="ytQuery" placeholder="bv. audi r8 v10 exhaust revs" onkeydown="if(event.key==='Enter')searchYoutube()"></div><button class="primary" onclick="searchYoutube()">Zoek YouTube</button></div>
+<details class="fold" open><summary>Resultaten</summary><div id="ytResults" class="results"><span class="muted">Nog niet gezocht.</span></div></details></div>
+<div class="panel"><div class="row"><div class="field"><label>Eigen audio uploaden</label><input id="sourceFile" type="file" accept="audio/*,.wav"></div><button onclick="uploadSource()">Upload bronbestand</button></div><div id="sourceState" class="status">Geen bronopname geladen.</div><audio id="sourcePlayer" controls style="display:none;width:100%"></audio></div>
+</section>
+<section class="section" id="analysis"><h2>04 · Geluid herkennen, analyseren en knippen</h2><p class="intro">Python/FH6Synth analyseert de RPM-curve. Gebruik automatische regio-detectie als startpunt en sleep de gekleurde balken in de golfvorm of typ de seconden in (het stuk speelt dan direct af) om de grenzen te corrigeren. Daarna worden aparte Idle-, Acc- en Dec-WAV's aangemaakt.</p>
+<div class="row"><div class="field"><label>Cilinders van de opname (RPM-detectie)</label><input id="analysisCyl" type="number" min="1" max="16" placeholder="8"></div><div class="field"><label>Motortype (bepaalt het idle-bereik)</label><select id="engineType"><option value="petrol">Benzine</option><option value="diesel">Diesel</option><option value="highrev">Hoogtoerig / race</option></select></div><div class="field"><label>RPM-schaal</label><select id="rpmOctave"><option value="auto">Automatisch</option><option value="-2">× ¼</option><option value="-1">× ½</option><option value="0">× 1</option><option value="1">× 2</option><option value="2">× 4</option></select></div><button onclick="calculateRpm()">Bereken RPM-curve</button><button class="primary" onclick="detectRegions()">Auto-detecteer Idle / Acc / Dec</button></div>
+<div class="wavebox" id="wavebox"><canvas id="wave"></canvas><div id="segLayer"></div><div class="playhead" id="playhead"></div></div>
+<div class="row" style="margin:4px 0"><button onclick="playFull()">▶ Volledige opname</button><button onclick="stopPlay()">■ Stop</button><label class="chk"><input id="loopPreview" type="checkbox" checked> loop segment-preview</label><span id="wavePos" class="muted"></span></div>
+<div class="wavehint">Sleep een gekleurde balk (blauw = Idle, oranje = Acc, groen = Dec) om begin of einde te verplaatsen; met de pijltjestoetsen verschuif je een geselecteerde balk fijn (Shift = grof, Alt = extra fijn). Klik in de golfvorm om vanaf dat punt te luisteren.</div>
+<div id="rpmSummary" class="muted">Nog geen analyse.</div><pre id="rpmData">RPM-resultaten verschijnen hier.</pre>
+<div class="grid">
+<div class="panel"><b style="color:#5db0ff">Idle segment</b><br><label><input id="includeIdle" type="checkbox" checked onchange="refreshSegUI()"> Neem Idle mee in de build</label><div class="row"><div class="field"><label>Start sec.</label><input id="idleStart" type="number" step=".01" value="0" oninput="segTyping('idle')" onchange="segCommit('idle','start')"></div><div class="field"><label>Einde sec.</label><input id="idleEnd" type="number" step=".01" value="3" oninput="segTyping('idle')" onchange="segCommit('idle','end')"></div></div><div class="row"><div class="field"><label>Idle RPM</label><input id="idleRpm" type="number" value="850"></div><div class="field"><label>Idle luider ×</label><input id="idleGain" type="number" step=".5" min=".25" max="8" value="2" title="eerst op niveau van de laagste Acc-loops, dan × deze factor (2 = dubbel zo luid)"></div><div class="field"><label>Cycles</label><input id="idleCycles" type="number" value="32"></div></div><button onclick="previewSegment('idle')">▶ Preview Idle</button><button onclick="analyzeSegment('Idle')">Analyseer Idle</button><div id="idleAnalysis" class="muted"></div></div>
+<div class="panel"><b style="color:#ff7a3c">Acceleration sweep</b><div class="row"><div class="field"><label>Start sec.</label><input id="accStart" type="number" step=".01" value="3" oninput="segTyping('acc')" onchange="segCommit('acc','start')"></div><div class="field"><label>Einde sec.</label><input id="accEnd" type="number" step=".01" value="12" oninput="segTyping('acc')" onchange="segCommit('acc','end')"></div></div><div class="row"><div class="field"><label>RPM start</label><input id="accRpmStart" type="number" value="1400"></div><div class="field"><label>RPM einde</label><input id="accRpmEnd" type="number" value="8000"></div><div class="field"><label>Loops</label><input id="accLoops" type="number" value="16"></div></div><button onclick="previewSegment('acc')">▶ Preview Acc</button><button onclick="analyzeSegment('Acc')">Analyseer Acc</button><div id="accAnalysis" class="muted"></div></div>
+<div class="panel"><b style="color:#6cc24a">Deceleration sweep</b><div class="row"><div class="field"><label>Start sec.</label><input id="decStart" type="number" step=".01" value="12" oninput="segTyping('dec')" onchange="segCommit('dec','start')"></div><div class="field"><label>Einde sec.</label><input id="decEnd" type="number" step=".01" value="22" oninput="segTyping('dec')" onchange="segCommit('dec','end')"></div></div><div class="row"><div class="field"><label>RPM start</label><input id="decRpmStart" type="number" value="8000"></div><div class="field"><label>RPM einde</label><input id="decRpmEnd" type="number" value="1400"></div><div class="field"><label>Loops</label><input id="decLoops" type="number" value="16"></div></div><button onclick="previewSegment('dec')">▶ Preview Dec</button><button onclick="analyzeSegment('Dec')">Analyseer Dec</button><div id="decAnalysis" class="muted"></div></div>
+</div>
+<div class="row"><button class="primary" onclick="splitSource()">Knip geselecteerde segmenten naar WAV</button><span id="splitState" class="status"></span></div><div id="splitFiles"></div>
+</section>
+<section class="section" id="review"><h2>05 · Bestaande mod inspecteren en vergelijken</h2><p class="intro">Bekijk alle WAV-samples uit de basisbank, luister naar originele audio, controleer RPM/loop-informatie en herstel loop-clicks of declick-problemen. De referentiebank zelf blijft ongewijzigd; fixes worden als patches bewaard.</p>
+<div class="row"><div class="field"><label>Review van de actieve basis uit stap 02</label><div id="reviewBankLabel" class="muted">Nog geen bank. Importeer eerst een auto in stap 02.</div></div><button onclick="loadReview()">Review opnieuw laden</button><button onclick="batchFix('loop')">Batch loop-fix</button><button onclick="batchFix('all')">Batch loop + declick</button></div><div id="reviewSummary" class="muted"></div><div class="results" id="reviewRows"></div>
+<div class="panel" id="cmpPanel" style="margin-top:14px"><b>🆚 Nieuwe build vergelijken met de basis</b>
+<div class="row" style="margin-top:6px"><div class="field"><label>Build (uit stap 06)</label><select id="cmpJob"><option value="">Nog geen build in deze browser</option></select></div><button class="primary" onclick="compareBuild()">Vergelijk build met basis</button><button onclick="loadCmpJobs(true)" title="Zoek eerdere builds op de server">↻</button></div>
+<small>Per gebouwd sample: loop-click, niveau en klankkleur t.o.v. het originele sample op hetzelfde toerental, en sprongen naar de buursamples (vorige/volgende RPM) naast wat bij het origineel normaal is. De bronopnames uit stap 03/04 staan eronder.</small>
+<div id="cmpState" class="status"></div><div id="cmpSummary"></div><div class="results" id="cmpRows" style="overflow:auto"></div><div id="cmpSources"></div></div>
+</section>
+<section class="section" id="build"><h2>06 · Nieuwe audiomod bouwen met FH6Synth CLI</h2><p class="intro">De geselecteerde basisbank levert de RPM-punten en loopcycli. De nieuwe Acc/Dec-opnames worden door de fh6synth CLI omgezet naar nieuwe samples, XML-configuratie en preview-bestanden.</p>
+<div class="grid"><div class="field"><label>Onderdeel</label><select id="buildPart" onchange="partChanged()" title="Welk onderdeel van de auto je bouwt; het voorvoegsel/suffix volgt hieruit"><option value="Exh">Uitlaat (Exh)</option><option value="Eng">Motor (Eng)</option><option value="Int">Inlaat (Int)</option></select></div><div class="field"><label>Nieuwe motornaam (zonder <span id="partSuffix">_Exh</span>)</label><input id="buildName" placeholder="bv. G_V10NM_AudiR8_Mod_1" autocomplete="off"><div id="partNote" class="warn" style="font-size:12px"></div><div id="nameCheck" class="muted" style="margin-top:4px;font-size:12px"></div><button type="button" id="nameSugBtn" onclick="useSuggestion()" style="margin-top:4px;padding:4px 8px;font-size:12px">Gebruik suggestie</button></div><div class="field"><label>Peak dB</label><input id="peakDb" type="number" value="-3" step=".5"></div><div class="field"><label>Basisbank uit stap 02</label><div id="buildReferenceLabel" class="muted">Wordt automatisch overgenomen uit stap 02.</div></div></div>
+<div class="row"><label><input type="checkbox" id="levelStock" checked> Stock</label><label><input type="checkbox" id="levelStreet" checked> Street</label><label><input type="checkbox" id="levelSport" checked> Sport</label><label><input type="checkbox" id="levelRace" checked> Race</label><button onclick="validateBase()">Valideer XML + bank</button><button class="primary" onclick="buildMod()">⚙ Bouw nieuwe mod</button></div>
+<pre id="validation">Nog niet gevalideerd.</pre><div id="buildState" class="status"></div><div id="buildArtifacts"></div>
+</section>
+<section class="section" id="install"><h2>🚀 Build in de game installeren of downloaden</h2>
+<div class="panel"><b>Installeren in de game</b>
+<div class="row"><div class="field"><label>Build</label><select id="instJob"><option value="">Nog geen build</option></select></div><button onclick="showInstDownloads()">⬇ Download bestanden</button><button onclick="gameInstall(true)">Controleer (er wordt niets geschreven)</button><label style="display:flex;align-items:center;gap:6px"><input id="instManifest" type="checkbox" checked> zipmanifest.user.xml bijwerken</label><button class="primary" onclick="gameInstall(false)">Installeer in game</button></div>
+<small>Sluit eerst de game. Overschreven bestanden worden eerst op de server bewaard; met "Terugzetten" zet je alles terug. Met "Download bestanden" haal je de gebouwde bestanden binnen om zelf te kopiëren.</small>
+<div id="instState" class="status"></div><div id="instDownloads"></div><div id="instPlan"></div><div id="backupList"></div></div>
+</section>
+</main></div>
+<script>
+const $=id=>document.getElementById(id);
+let sourcePath=null,sourceDuration=0,waveEnv=[],rpmResult=null,splitSources={},reviewRows=[],reviewId=null,activeJob=null;
+let BANKS=[],activeId=null,reviewLoadedFor=null,reviewToken=0,playing={offset:0},dragState=null;
+const KEYS=['idle','acc','dec'],LABEL={idle:'Idle',acc:'Acc',dec:'Dec'},NAME_RE=/^[A-Z]_[A-Z0-9]+_[A-Za-z0-9_]+$/;
+async function api(url,opts={}){const r=await fetch(url,opts);const t=await r.text();let j={};try{j=t?JSON.parse(t):{}}catch(_){j={detail:t}}if(!r.ok)throw Error(j.detail||('HTTP '+r.status));return j}
+function say(id,t,cls=''){const e=$(id);e.textContent=t;e.className='status '+cls}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function lsGet(k){try{return localStorage.getItem(k)}catch(_){return null}}
+function lsSet(k,v){try{localStorage.setItem(k,v)}catch(_){}}
+const num=(id,fb)=>{const v=Number($(id).value);return Number.isFinite(v)&&$(id).value!==''?v:fb};
+const activeBank=()=>BANKS.find(b=>b.id===activeId)||null;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+/* ---------- stap 02: auto + basis ---------- */
+const stem=n=>String(n||'').replace(/\.[^.]+$/,'');
+const CHAN_RE=/_(Exh|Eng|Int|InL|InR)$/i;
+function cylFromName(n){const m=/^[GDE]_([A-Z]+)(\d+)/.exec(stem(n));const c=m?+m[2]:0;return c>=1&&c<=16?c:null}
+function setAuto(id,v){const e=$(id);if(v===undefined||v===null||v===''||e.dataset.touched)return;e.value=v}
+let autoName='',nameTimer=null;
+function bumpBuildName(){checkName(true)}
+const PART_BUILDABLE=['Exh','Eng','Int'],PARTS=['Exh','Eng','Int','Trn','Tbo','DSC','CSC'];
+function partOfName(n){const m=/_(Exh|Eng|Int|Trn|Tbo|DSC|CSC)$/i.exec(n||'');return m?PARTS.find(x=>x.toLowerCase()===m[1].toLowerCase()):'Exh'}
+function setPartFromBank(b){const c=partOfName(b&&b.name);$('buildPart').value=PART_BUILDABLE.includes(c)?c:'Exh';partChanged(c)}
+function partChanged(orig){$('partSuffix').textContent='_'+$('buildPart').value;
+ const bad=orig&&!PART_BUILDABLE.includes(orig);$('partNote').textContent=bad?('De basisbank is een '+orig+'-onderdeel; dat kan nog niet gebouwd worden (alleen herkend). Kies Exh, Eng of Int.'):'';
+ if($('buildName').value.trim())checkName(false)}
+async function checkName(fill){
+ const e=$('buildName'),name=e.value.trim();
+ try{
+  const d=await api('/api/workbench/name-check?'+new URLSearchParams({name,vehicle:$('vehicle').value.trim(),bank_id:activeId||'',cyl:$('cyl').value||0,part:$('buildPart').value}));
+  nameSug=d.suggestion;
+  if(fill&&(!name||name===autoName)&&activeId){e.value=d.suggestion;autoName=d.suggestion;return checkName(false)}
+  const out=[];
+  if(!name)out.push('<span class="muted">Kies een naam: <code>'+esc(d.suggestion)+'</code> (voorstel)</span>');
+  else{for(const x of d.problems)out.push('<span class="bad">✗ '+esc(x)+'</span>');for(const x of d.warnings)out.push('<span class="warn">⚠ '+esc(x)+'</span>');if(d.valid&&!d.warnings.length)out.push('<span class="ok">✓ Naam is geldig</span>');if(d.valid)out.push('<span class="muted">Maakt: '+d.files.map(esc).join(', ')+(d.car_xml?' · auto-XML: '+esc(d.car_xml):'')+'</span>')}
+  $('nameCheck').innerHTML=out.join('<br>');$('nameSugBtn').style.display=name===d.suggestion?'none':'';
+  return d;
+ }catch(err){$('nameCheck').textContent=err.message}
+}
+let nameSug='';
+function useSuggestion(){if(!nameSug)return;$('buildName').value=nameSug;autoName=nameSug;checkName(false)}
+$('buildName').addEventListener('input',()=>{clearTimeout(nameTimer);nameTimer=setTimeout(()=>checkName(false),300)});
+for(const id of ['impVehicle','impName','impCyl','analysisCyl'])$(id).addEventListener('input',()=>{$(id).dataset.touched='1'});
+$('engineType').addEventListener('change',()=>{$('engineType').dataset.touched='1'});
+async function peekCarXml(file){try{const doc=new DOMParser().parseFromString(await file.text(),'application/xml');if(doc.querySelector('parsererror'))return '';const ch=[...doc.querySelectorAll('Channel')];const c=ch.find(x=>x.getAttribute('Name')==='Exhaust')||ch.find(x=>x.getAttribute('Name')==='Engine')||ch[0];return c?(c.getAttribute('Stock')||''):''}catch(_){return ''}}
+async function autofill(){
+ const car=$('carXml').files[0],eng=$('engineXml').files[0],zip=$('bankZip').files[0];
+ const engName=car?await peekCarXml(car):'';
+ const vehicle=car?stem(car.name).replace(/-Engine$/i,''):(zip?stem(zip.name).replace(CHAN_RE,''):'');
+ const cyl=cylFromName(engName)||cylFromName(eng&&eng.name)||cylFromName(zip&&zip.name);
+ setAuto('impVehicle',vehicle);setAuto('impName',zip?stem(zip.name):'');setAuto('impCyl',cyl);
+ const parts=[];if(vehicle)parts.push('auto <b>'+esc($('impVehicle').value||vehicle)+'</b>');if(zip)parts.push('bank <b>'+esc($('impName').value||stem(zip.name))+'</b>');if($('impCyl').value||cyl)parts.push('<b>'+esc($('impCyl').value||cyl)+'</b> cilinders'+(engName?' (uit '+esc(engName)+')':''));
+ $('detected').innerHTML=parts.length?'Herkend: '+parts.join(' · '):'Kies je bestanden: de namen worden hier uit afgeleid.';
+}
+for(const id of ['carXml','engineXml','bankZip'])$(id).addEventListener('change',autofill);
+function clearImport(){for(const id of ['carXml','engineXml','bankZip'])$(id).value='';for(const id of ['impVehicle','impName','impCyl']){$(id).value='';delete $(id).dataset.touched}$('detected').textContent='Kies je bestanden: de namen worden hier uit afgeleid.'}
+function xhrForm(url,fd,onUp){return new Promise((res,rej)=>{const x=new XMLHttpRequest();x.open('POST',url);x.upload.onprogress=e=>{if(e.lengthComputable&&onUp)onUp(e.loaded,e.total)};x.upload.onload=()=>onUp&&onUp(-1,-1);x.onerror=()=>rej(Error('Netwerkfout tijdens uploaden'));x.onload=()=>{let j={};try{j=x.responseText?JSON.parse(x.responseText):{}}catch(_){j={detail:x.responseText}}x.status>=200&&x.status<300?res(j):rej(Error(j.detail||('HTTP '+x.status)))};x.send(fd)})}
+async function importAll(){
+ const btn=$('importBtn');
+ try{
+  const zip=$('bankZip').files[0],car=$('carXml').files[0],eng=$('engineXml').files[0];
+  if(!zip&&!car&&!eng)throw Error('Kies eerst de ZIP en/of XML-bestanden.');
+  btn.disabled=true;
+  if(!zip){
+   const veh=$('vehicle').value.trim();if(!veh)throw Error('Zonder ZIP worden alleen XML\'s bijgewerkt voor de actieve auto; kies of importeer eerst een auto.');
+   const done=[];for(const [role,f] of [['car_xml',car],['engine_xml',eng]]){if(!f)continue;const fd=new FormData();fd.append('role',role);fd.append('vehicle',veh);fd.append('file',f);const r=await api('/api/workbench/assets',{method:'POST',body:fd});done.push(r.name)}
+   clearImport();await refreshAssets();say('baseState','XML bijgewerkt voor '+veh+': '+done.join(', '),'ok');return;
+  }
+  const fd=new FormData();fd.append('bank_zip',zip);if(car)fd.append('car_xml',car);if(eng)fd.append('engine_xml',eng);
+  fd.append('vehicle',$('impVehicle').value.trim());fd.append('name',$('impName').value.trim());fd.append('cyl',$('impCyl').value);
+  say('baseState','Uploaden…');
+  const r=await xhrForm('/api/workbench/import',fd,(l,t)=>{say('baseState',l<0?'Server pakt de ZIP uit en analyseert alle samples…':'Uploaden… '+Math.round(l/t*100)+'% ('+(l/1048576).toFixed(1)+' MB)')});
+  clearImport();
+  await loadBanks(r.bank.id,{review:true});
+  const rep=r.replaced_assets.length?' · bestaande '+r.replaced_assets.map(x=>x==='car_xml'?'ModularCars-XML':'EngineSynth-XML').join(' + ')+' van deze auto vervangen':'';
+  say('baseState','Geïmporteerd: auto '+r.vehicle+' · bank '+r.bank.name+' · '+r.bank.cyl+' cilinders · '+r.bank.samples+' WAV-samples'+rep+' · review klaar.','ok');
+ }catch(e){say('baseState','Import mislukt: '+e.message,'bad')}finally{btn.disabled=false}
+}
+function bankLabel(b){return (b.vehicle||'zonder auto')+' · '+b.name+' · '+b.samples+' WAV · '+(b.rpm_min??'?')+'–'+(b.rpm_max??'?')+' RPM'}
+async function loadBanks(prefer,opts={}){
+ BANKS=await api('/api/workbench/banks');
+ $('reference').innerHTML=BANKS.map(b=>'<option value="'+esc(b.id)+'">'+esc(bankLabel(b))+'</option>').join('')||'<option value="">Nog geen banken: importeer hieronder een auto</option>';
+ const pick=BANKS.find(b=>b.id===prefer)||BANKS.find(b=>b.id===lsGet('fh6.activeBank'))||BANKS[0]||null;
+ if(pick)await activateBank(pick.id,opts);else{activeId=null;reviewLoadedFor=null;renderEmptyBase()}
+}
+function renderEmptyBase(){$('vehicle').value='';$('cyl').value='';$('bankSummary').textContent='Nog geen bank gekozen.';$('sampleInventory').innerHTML='';$('carXmlState').textContent='';$('engineXmlState').textContent='';$('reviewBankLabel').textContent='Nog geen bank. Importeer eerst een auto in stap 02.';$('buildReferenceLabel').textContent='Nog geen bank.';$('reviewRows').innerHTML='';$('reviewSummary').textContent='';$('deleteBankBtn').disabled=true}
+async function activateBank(id,opts={}){
+ const b=BANKS.find(x=>x.id===id);if(!b)return;
+ activeId=id;reviewLoadedFor=null;lsSet('fh6.activeBank',id);$('reference').value=id;$('deleteBankBtn').disabled=false;
+ $('vehicle').value=b.vehicle||'';$('cyl').value=b.cyl||'';setPartFromBank(b);
+ const ac=$('analysisCyl');if(!ac.dataset.touched)ac.value=b.cyl||'';const et=$('engineType');if(!et.dataset.touched)et.value=/(?:^|[^A-Za-z])D_[A-Z]\d/.test(b.name||'')?'diesel':'petrol';
+ $('reviewBankLabel').innerHTML='Auto <b>'+esc(b.vehicle||'(niet gekoppeld)')+'</b> · bank <b>'+esc(b.name)+'</b>';
+ $('buildReferenceLabel').innerHTML='<b>'+esc(b.name)+'</b> · '+esc(b.vehicle||'auto niet gekoppeld');
+ $('reviewRows').innerHTML='';$('reviewSummary').textContent='';
+ await Promise.all([showBank(id).catch(e=>say('baseState',e.message,'bad')),refreshAssets()]);
+ if(activeId!==id)return;
+ if(opts.review)await loadReview();else maybeLoadReview();
+}
+async function refreshAssets(){
+ const veh=$('vehicle').value.trim();
+ if(!veh){$('carXmlState').textContent='ModularCars-XML: kies een auto';$('engineXmlState').textContent='';return}
+ try{const a=await api('/api/workbench/assets?vehicle='+encodeURIComponent(veh));
+  $('carXmlState').innerHTML=a.car_xml.available?'<span class="ok">✓</span> ModularCars-XML: '+esc(a.car_xml.name):'<span class="warn">✗ ModularCars-XML ontbreekt voor '+esc(veh)+'</span>';
+  $('engineXmlState').innerHTML=a.engine_xml.available?'<span class="ok">✓</span> EngineSynth-XML: '+esc(a.engine_xml.name):'<span class="warn">✗ EngineSynth-XML ontbreekt voor '+esc(veh)+'</span>';
+  bumpBuildName()}catch(e){say('baseState',e.message,'bad')}
+}
+async function saveBankField(field,value){
+ const b=activeBank();if(!b)return;
+ try{const r=await api('/api/workbench/banks/'+b.id+'/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({[field]:value})});Object.assign(b,r);
+  $('reference').selectedOptions[0].textContent=bankLabel(b);
+  if(field==='vehicle'){$('buildReferenceLabel').innerHTML='<b>'+esc(b.name)+'</b> · '+esc(b.vehicle||'auto niet gekoppeld');$('reviewBankLabel').innerHTML='Auto <b>'+esc(b.vehicle||'(niet gekoppeld)')+'</b> · bank <b>'+esc(b.name)+'</b>';await refreshAssets()}
+  if(field==='cyl'){const ac=$('analysisCyl');if(!ac.dataset.touched)ac.value=b.cyl}
+ }catch(e){say('baseState',e.message,'bad');$('vehicle').value=b.vehicle||'';$('cyl').value=b.cyl||''}
+}
+$('vehicle').addEventListener('change',()=>saveBankField('vehicle',$('vehicle').value.trim()));
+$('cyl').addEventListener('change',()=>saveBankField('cyl',$('cyl').value));
+$('reference').addEventListener('change',async e=>{if(e.target.value)await activateBank(e.target.value,{review:true})});
+async function deleteBank(){
+ const b=activeBank();if(!b)return;
+ if(!confirm('Bank "'+b.name+'" ('+(b.vehicle||'zonder auto')+') verwijderen, inclusief de review-data? De XML-bestanden van de auto blijven bewaard.'))return;
+ try{await api('/api/workbench/banks/'+b.id,{method:'DELETE'});lsSet('fh6.activeBank','');await loadBanks();say('baseState','Bank "'+b.name+'" verwijderd.','ok')}catch(e){say('baseState',e.message,'bad')}
+}
+async function showBank(id){const b=await api('/api/workbench/banks/'+id);if(id!==activeId)return;$('bankSummary').textContent=b.name+' · '+b.rows.length+' WAV · '+b.xml_files.length+' XML · '+b.manifests.length+' manifest/TXT · RPM '+(b.rpm_min??'?')+'–'+(b.rpm_max??'?')+' · '+b.errors.length+' decodefouten'+(b.cyl_guessed?' · cilinders geschat, controleer ze':'');$('sampleInventory').innerHTML='<details class="fine"><summary>Uitgepakte WAV-inventaris ('+b.rows.length+')</summary><div style="max-height:350px;overflow:auto"><table><tr><th>Groep</th><th>RPM</th><th>WAV</th><th>Cycles</th><th>Luisteren</th><th>Analyse</th></tr>'+b.rows.map(r=>'<tr><td>'+esc(r.group)+'</td><td>'+(r.rpm??'—')+'</td><td>'+esc(r.name)+'</td><td>'+(r.cycles??'—')+'</td><td>'+(r.metrics?.playable?'<audio controls preload="none" src="/api/workbench/banks/'+id+'/audio?name='+encodeURIComponent(r.name)+'"></audio>':'<small>'+esc(r.metrics?.error||'Niet decodeerbaar')+'</small>')+'</td><td>RMS '+(r.metrics?.rms??'—')+' · peak '+(r.metrics?.peak??'—')+'</td></tr>').join('')+'</table></div></details>'}
+
+/* ---------- stap 03: bron ---------- */
+async function searchFreesound(){try{const q=$('query').value.trim();if(!q)throw Error('Vul een zoekopdracht in.');say('searchResults','Freesound doorzoeken…');const d=await api('/api/freesound/search?'+new URLSearchParams({q,min_dur:$('minDur').value,max_dur:$('maxDur').value,pages:2}));$('searchResults').innerHTML=d.results.map(x=>'<div class="result"><div><b>'+esc(x.name)+'</b><br><small>'+esc(x.user)+' · '+x.dur+' sec · '+esc(x.license)+' · score '+x.score+'</small><br><a href="'+esc(x.url)+'" target="_blank" rel="noopener">Freesound bronpagina</a></div><audio controls preload="none" src="'+esc(x.preview)+'"></audio><button class="primary" data-fs-id="'+esc(x.id)+'" data-fs-preview="'+esc(x.preview)+'" data-fs-name="'+esc(x.name)+'">Gebruik opname</button></div>').join('')||'<p class="muted">Geen resultaten.</p>'}catch(e){say('searchResults',e.message,'bad')}}
+$('searchResults').addEventListener('click',e=>{const b=e.target.closest('button[data-fs-id]');if(b)useFreesound(Number(b.dataset.fsId),b.dataset.fsPreview,b.dataset.fsName)});
+async function useFreesound(id,preview,name){try{say('sourceState','Freesound preview downloaden en omzetten naar WAV…');const d=await api('/api/freesound/fetch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,preview})});await loadSource(d.path,name+' (Freesound preview)')}catch(e){say('sourceState',e.message,'bad')}}
+async function searchYoutube(){try{const q=$('ytQuery').value.trim();if(!q)throw Error('Vul een zoekopdracht in.');say('ytResults','YouTube doorzoeken…');const d=await api('/api/youtube/search?'+new URLSearchParams({q}));$('ytResults').innerHTML=d.results.map(x=>{const m=x.dur?Math.floor(x.dur/60)+':'+String(Math.round(x.dur%60)).padStart(2,'0'):'?';return '<div class="result"><div><b>'+esc(x.title)+'</b><br><small>'+esc(x.channel||'')+' · '+m+' · <a href="'+esc(x.url)+'" target="_blank" rel="noopener">openen op YouTube</a></small></div><span></span><button class="primary" data-yt-id="'+esc(x.id)+'" data-yt-title="'+esc(x.title)+'">Download als WAV en gebruik</button></div>'}).join('')||'<p class="muted">Geen resultaten.</p>'}catch(e){say('ytResults',e.message,'bad')}}
+$('ytResults').addEventListener('click',e=>{const b=e.target.closest('button[data-yt-id]');if(b)useYoutube(b.dataset.ytId,b.dataset.ytTitle)});
+async function useYoutube(id,title){try{say('sourceState','YouTube-audio downloaden en omzetten naar WAV…');const d=await post('/api/youtube/fetch',{id});await loadSource(d.path,(d.title||title)+' (YouTube)')}catch(e){say('sourceState',e.message,'bad')}}
+async function uploadSource(){try{const f=$('sourceFile').files[0];if(!f)throw Error('Selecteer een audiobestand.');say('sourceState','Uploaden…');const fd=new FormData();fd.append('file',f);const d=await api('/api/uploads',{method:'POST',body:fd});await loadSource(d.path,d.name)}catch(e){say('sourceState',e.message,'bad')}}
+async function loadSource(path,label){
+ const d=await api('/api/audio/info?path='+encodeURIComponent(path));
+ sourcePath=path;sourceDuration=d.dur;waveEnv=d.waveform||[];rpmResult=null;splitSources={};$('splitFiles').innerHTML='';$('splitState').textContent='';$('rpmData').textContent='RPM-resultaten verschijnen hier.';$('rpmSummary').textContent='Nog geen analyse.';$('rpmSummary').className='muted';
+ // nieuwe opname: verdeel de balken netjes over de duur (de detectie scherpt dit aan)
+ const D=d.dur,f=x=>(D*x).toFixed(2);
+ $('idleStart').value=f(0);$('idleEnd').value=f(.1);$('accStart').value=f(.12);$('accEnd').value=f(.5);$('decStart').value=f(.52);$('decEnd').value=f(.92);
+ refreshSegUI();drawWave();
+ const p=$('sourcePlayer');p.src='/api/audio/stream?path='+encodeURIComponent(path);playing={offset:0};p.loop=false;p.style.display='block';
+ say('sourceState','Bron geladen: '+label+' · '+d.dur+' sec · '+d.sr+' Hz','ok');
+}
+
+/* ---------- stap 04: golfvorm met versleepbare balken ---------- */
+const box=$('wavebox'),cv=$('wave');
+function drawWave(){
+ const dpr=window.devicePixelRatio||1,w=box.clientWidth,h=box.clientHeight;if(!w||!h)return;
+ cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);const x=cv.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);
+ if(!sourceDuration||!waveEnv.length){x.fillStyle='#6f6880';x.font='13px system-ui';x.textAlign='center';x.fillText('Laad eerst een bronopname (stap 03)',w/2,h/2);return}
+ x.strokeStyle='#373142';x.beginPath();x.moveTo(0,h/2);x.lineTo(w,h/2);x.stroke();
+ x.fillStyle='#ff7a3caa';const bw=w/waveEnv.length;waveEnv.forEach((v,i)=>{const a=Math.max(1,v*h*.42);x.fillRect(i*bw,h/2-a/2,Math.max(1,bw-.5),a)});
+ const step=[1,2,5,10,15,30,60,120,300].find(s=>s/sourceDuration*w>=64)||300;x.fillStyle='#8d869c';x.font='10px system-ui';x.textAlign='left';x.strokeStyle='#ffffff14';
+ for(let t=0;t<=sourceDuration;t+=step){const px=t/sourceDuration*w;x.beginPath();x.moveTo(px,0);x.lineTo(px,h);x.stroke();x.fillText(t+'s',px+3,h-4)}
+ if(rpmResult&&rpmResult.rpms&&rpmResult.rpms.length){
+  const lo=Math.min(...rpmResult.rpms),hi=Math.max(...rpmResult.rpms);x.strokeStyle='#78d16b';x.lineWidth=2;x.beginPath();
+  rpmResult.rpms.forEach((r,i)=>{const px=rpmResult.times[i]/sourceDuration*w,py=h-((r-lo)/(hi-lo||1))*h*.8-12;i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();x.lineWidth=1;
+  x.fillStyle='#78d16b';x.textAlign='right';x.fillText(hi+' rpm',w-4,12);x.fillText(lo+' rpm',w-4,h-16);
+ }
+}
+function buildHandles(){
+ const layer=$('segLayer');layer.innerHTML='';
+ for(const k of KEYS){
+  const s=document.createElement('div');s.className='seg '+k;s.id='seg_'+k;layer.appendChild(s);
+  for(const edge of ['start','end']){
+   const h=document.createElement('div');h.className='handle '+k+' '+edge;h.id='h_'+k+'_'+edge;h.tabIndex=0;h.setAttribute('role','slider');h.setAttribute('aria-label',LABEL[k]+(edge==='start'?' begin':' einde'));
+   h.innerHTML='<span class="tag"></span>';layer.appendChild(h);
+   h.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();h.focus();h.setPointerCapture(e.pointerId);h.classList.add('drag');dragState={k,edge,h}});
+   h.addEventListener('pointermove',e=>{if(dragState&&dragState.h===h)moveEdge(k,edge,timeAt(e.clientX))});
+   const end=()=>{if(dragState&&dragState.h===h){h.classList.remove('drag');dragState=null}};h.addEventListener('pointerup',end);h.addEventListener('pointercancel',end);
+   h.addEventListener('keydown',e=>{const d={ArrowLeft:-1,ArrowRight:1,ArrowDown:-1,ArrowUp:1}[e.key];if(!d)return;e.preventDefault();const st=e.shiftKey?.5:e.altKey?.01:.05;moveEdge(k,edge,num(k+(edge==='start'?'Start':'End'),0)+d*st)});
+   h.addEventListener('click',e=>e.stopPropagation());
+  }
+ }
+}
+function timeAt(clientX){const r=box.getBoundingClientRect();return clamp((clientX-r.left)/r.width,0,1)*sourceDuration}
+function moveEdge(k,edge,t){
+ const a=$(k+'Start'),b=$(k+'End'),min=.05,D=sourceDuration||Infinity;
+ if(edge==='start')a.value=clamp(t,0,Math.max(0,num(k+'End',0)-min)).toFixed(2);else b.value=clamp(t,num(k+'Start',0)+min,D).toFixed(2);
+ refreshSegUI();
+}
+function segTyping(k){refreshSegUI(true)}
+function segCommit(k,edge){moveEdge(k,edge,num(k+(edge==='start'?'Start':'End'),0));previewSegment(k)}  // seconden invullen = direct beluisteren
+function refreshSegUI(typing){
+ const D=sourceDuration;
+ for(const k of KEYS){
+  const a=num(k+'Start',0),b=num(k+'End',0),off=(k==='idle'&&!$('includeIdle').checked)||!D;
+  const seg=$('seg_'+k);if(!seg)continue;seg.classList.toggle('off',off);
+  seg.style.left=(D?a/D*100:0)+'%';seg.style.width=(D?Math.max(0,b-a)/D*100:0)+'%';
+  for(const [edge,t] of [['start',a],['end',b]]){const h=$('h_'+k+'_'+edge);h.classList.toggle('off',off);h.style.left=(D?clamp(t,0,D)/D*100:0)+'%';h.querySelector('.tag').textContent=(edge==='start'?'▸ ':'◂ ')+LABEL[k]+' '+t.toFixed(2)+'s';h.setAttribute('aria-valuemin','0');h.setAttribute('aria-valuemax',D||0);h.setAttribute('aria-valuenow',t.toFixed(2))}
+ }
+}
+box.addEventListener('click',e=>{if(e.target.closest('.handle')||!sourceDuration)return;playFrom(timeAt(e.clientX))});
+box.addEventListener('mousemove',e=>{if(sourceDuration)$('wavePos').textContent=timeAt(e.clientX).toFixed(2)+' s'});
+box.addEventListener('mouseleave',()=>{$('wavePos').textContent=''});
+new ResizeObserver(drawWave).observe(box);
+/* afspelen + afspeelkop */
+const player=$('sourcePlayer'),ph=$('playhead');
+function setPlayhead(t){if(!sourceDuration){ph.style.display='none';return}ph.style.display='block';ph.style.left=clamp(t/sourceDuration,0,1)*100+'%'}
+function raf(){if(!player.paused&&!player.ended){setPlayhead(playing.offset+player.currentTime);requestAnimationFrame(raf)}}
+player.addEventListener('play',()=>requestAnimationFrame(raf));player.addEventListener('pause',()=>setPlayhead(playing.offset+player.currentTime));player.addEventListener('ended',()=>{ph.style.display='none'});
+const fullUrl=()=>new URL('/api/audio/stream?path='+encodeURIComponent(sourcePath),location.href).href;
+function playFrom(t){
+ if(!sourcePath)return;player.loop=false;
+ if(playing.mode==='full'&&player.src===fullUrl()){player.currentTime=t;player.play();return}
+ playing={mode:'full',offset:0};player.src=fullUrl();player.addEventListener('loadedmetadata',()=>{player.currentTime=t;player.play()},{once:true});player.load();
+}
+function playFull(){playFrom(0)}
+function stopPlay(){player.pause();player.currentTime=0;ph.style.display='none'}
+function previewSegment(k){
+ if(!sourcePath)return;const a=num(k+'Start',0),b=num(k+'End',0);if(b<=a)return;
+ playing={mode:'seg',offset:a};player.loop=$('loopPreview').checked;
+ player.src='/api/audio/stream?'+new URLSearchParams({path:sourcePath,start:a,end:b});player.play();
+}
+/* analyse */
+function recCyl(){return num('analysisCyl',num('cyl',8))}
+const rpmOpts=()=>({engine:$('engineType').value,octave:$('rpmOctave').value,rpm_max:$('rpmMax').value});
+const rpmKey=()=>[recCyl(),$('engineType').value,$('rpmOctave').value,$('rpmMax').value].join('|');
+const OCT_TXT={'-2':'× ¼','-1':'× ½','0':'× 1','1':'× 2','2':'× 4'};
+function octaveNote(d){const sure=d.octave_confidence==='idle'||d.octave_confidence==='handmatig';return (sure?'':'⚠ ')+'RPM-schaal '+(OCT_TXT[d.octave]||d.octave)+' ('+d.octave_confidence+'): '+d.octave_note+(sure?'':'. Klopt het niet? Kies de schaal en het motortype zelf.')}
+async function calculateRpm(){try{if(!sourcePath)throw Error('Laad eerst een bronopname.');say('rpmSummary','RPM-curve berekenen… (kan even duren)');const cyl=recCyl();const d=await api('/api/audio/rpm-curve?'+new URLSearchParams({path:sourcePath,cyl,...rpmOpts()}));d.cyl=cyl;d.key=rpmKey();rpmResult=d;$('rpmData').textContent=JSON.stringify(d,null,2);drawWave();say('rpmSummary',d.rpms.length+' RPM-meetpunten · '+Math.min(...d.rpms)+'–'+Math.max(...d.rpms)+' RPM (groene lijn in de golfvorm) · '+octaveNote(d),d.octave_confidence==='idle'||d.octave_confidence==='handmatig'?'ok':'warn')}catch(e){say('rpmSummary',e.message,'bad')}}
+async function detectRegions(){try{if(!sourcePath)throw Error('Laad eerst een bronopname.');if(!rpmResult||rpmResult.key!==rpmKey())await calculateRpm();if(!rpmResult)return;const r=rpmResult.regions||{};let found=[];for(const k of KEYS)if(r[k]){$(k+'Start').value=Number(r[k].start).toFixed(2);$(k+'End').value=Number(r[k].end).toFixed(2);found.push(LABEL[k]);if(k==='idle'&&r[k].rpm)$('idleRpm').value=r[k].rpm;if(k!=='idle'){if(r[k].rpm_start)$(k+'RpmStart').value=r[k].rpm_start;if(r[k].rpm_end)$(k+'RpmEnd').value=r[k].rpm_end}}
+ $('rpmData').textContent=JSON.stringify({rpm:rpmResult,regions:r},null,2);refreshSegUI();drawWave();
+ say('rpmSummary',(found.length?'Gevonden: '+found.join(', ')+'. Controleer de grenzen, sleep de balken waar nodig en luister de segmenten.':'Geen regio\'s herkend: zet de balken handmatig.')+' · '+octaveNote(rpmResult),found.length&&(rpmResult.octave_confidence==='idle'||rpmResult.octave_confidence==='handmatig')?'ok':'warn')}catch(e){say('rpmSummary',e.message,'bad')}}
+async function analyzeSegment(role){const k=role.toLowerCase();try{if(!sourcePath)throw Error('Laad eerst een opname.');$(k+'Analysis').textContent='Analyseren…';const d=await api('/api/audio/analyze-region',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:sourcePath,start:$(k+'Start').value,end:$(k+'End').value,cyl:recCyl(),...rpmOpts()})});$(k+'Analysis').textContent='Gedetecteerd (zelfde curve als hierboven): '+(role==='Idle'?d.rpm_median+' RPM':d.rpm_start+' → '+d.rpm_end+' RPM')+' · '+d.granules+' cycli · NCC '+d.ncc+(d.octave_confidence==='idle'||d.octave_confidence==='handmatig'?'':' · ⚠ RPM-schaal onzeker, controleer stap 04');if(role==='Acc'){$('accRpmStart').value=d.rpm_start;$('accRpmEnd').value=d.rpm_end}else if(role==='Dec'){$('decRpmStart').value=d.rpm_start;$('decRpmEnd').value=d.rpm_end}else $('idleRpm').value=d.rpm_median}catch(e){$(k+'Analysis').textContent='Analyse mislukt: '+e.message}}
+async function splitSource(){try{if(!sourcePath)throw Error('Laad eerst een opname.');splitSources={};const segs=[['Idle','idle'],['Acc','acc'],['Dec','dec']].filter(([r,k])=>(r!=='Idle'||$('includeIdle').checked)&&+$(k+'End').value>+$(k+'Start').value).map(([r,k])=>({name:r,start:+$(k+'Start').value,end:+$(k+'End').value}));const d=await api('/api/audio/split',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:sourcePath,segments:segs})});for(const [k,v] of Object.entries(d))splitSources[k]=v.path;$('splitFiles').innerHTML=Object.entries(d).map(([k,v])=>'<div class="fileline"><span>'+k+' · '+v.metrics.dur+' sec · '+v.metrics.sr+' Hz</span><a href="/api/audio/stream?path='+encodeURIComponent(v.path)+'" target="_blank">Luister / open WAV</a></div>').join('');say('splitState','Segmenten aangemaakt.','ok')}catch(e){say('splitState',e.message,'bad')}}
+
+/* ---------- stap 05: review van de actieve bank ---------- */
+async function loadReview(){
+ const b=activeBank();
+ if(!b){say('reviewSummary','Importeer eerst een auto in stap 02.','warn');return}
+ const my=++reviewToken;
+ try{
+  say('reviewSummary','Review van '+b.name+' laden…');
+  if(!b.review_id){const r=await api('/api/workbench/banks/'+b.id+'/review',{method:'POST'});b.review_id=r.review_id}
+  const id=b.review_id,d=await api('/api/banks/'+id+'/review?cyl='+encodeURIComponent(num('cyl',b.cyl||8)));
+  if(my!==reviewToken||activeId!==b.id)return;
+  reviewId=id;reviewLoadedFor=b.id;reviewRows=d.rows;
+  $('reviewSummary').className='muted';$('reviewSummary').textContent=(b.vehicle?b.vehicle+' · ':'')+d.name+' · '+d.rows.length+' WAV · '+d.meta_sources.join(', ');
+  $('reviewRows').innerHTML='<table><tr><th>Groep</th><th>RPM</th><th>Bestand</th><th>Duur</th><th>Loop-click</th><th>Wave / status</th><th>Audio</th><th>Fix</th></tr>'+d.rows.map((r,i)=>'<tr><td>'+esc(r.group)+'</td><td>'+(r.rpm??'—')+'</td><td>'+esc(r.name)+'</td><td>'+(r.dur??'—')+'s</td><td>'+(r.loop_click??'—')+'</td><td>'+(r.playable?'OK':'Niet speelbaar')+'</td><td><audio controls preload="none" src="/api/banks/'+id+'/audio?name='+encodeURIComponent(r.name)+(r.has_patch?'&src=patch':'')+'"></audio></td><td><button onclick="fixSample('+i+')">Loop + declick</button></td></tr>').join('')+'</table>';
+ }catch(e){if(my===reviewToken)say('reviewSummary',e.message,'bad')}
+}
+function maybeLoadReview(){const r=$('review').getBoundingClientRect();if(activeId&&reviewLoadedFor!==activeId&&r.top<innerHeight&&r.bottom>0)loadReview()}
+new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)&&activeId&&reviewLoadedFor!==activeId)loadReview()},{threshold:.05}).observe($('review'));
+async function fixSample(i){try{const r=reviewRows[i];const d=await api('/api/banks/'+reviewId+'/fix',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:r.name,src:r.has_patch?'patch':'orig',ops:[{op:'dc'},{op:'declick',amount:6},{op:'loop',amount:15}]})});await loadReview();say('reviewSummary',r.name+' gefixt · loop-click '+d.before.loop_click+' → '+d.after.loop_click,'ok')}catch(e){say('reviewSummary',e.message,'bad')}}
+async function batchFix(mode){try{if(reviewLoadedFor!==activeId)await loadReview();if(!reviewId)throw Error('Geen review geladen.');const d=await api('/api/banks/'+reviewId+'/fixbatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,threshold:1.5})});await loadReview();say('reviewSummary',d.fixed.length+' bestanden hersteld · '+d.skipped+' overgeslagen','ok')}catch(e){say('reviewSummary',e.message,'bad')}}
+
+/* ---------- stap 06: build ---------- */
+async function validateBase(){try{if(!activeId)throw Error('Importeer eerst een auto in stap 02.');const d=await api('/api/workbench/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bank_id:activeId,vehicle:$('vehicle').value.trim(),channel:$('buildName').value+'_Exh'})});$('validation').textContent=JSON.stringify(d,null,2);say('buildState',d.valid?'Validatie geslaagd':'Validatie heeft aandachtspunten',d.valid?'ok':'warn')}catch(e){$('validation').textContent=e.message}}
+async function buildMod(){try{if(!activeId)throw Error('Importeer eerst een auto in stap 02.');if(!splitSources.Acc||!splitSources.Dec)throw Error('Knip eerst Acc en Dec naar WAV (stap 04).');const nc=await checkName(false);if(!nc||!nc.valid)throw Error('Motornaam: '+((nc&&nc.problems||[]).join(' ')||'vul een geldige naam in.'));if(nc.warnings.length&&!confirm('Let op:\n- '+nc.warnings.join('\n- ')+'\n\nToch bouwen?'))return;const levels=['Stock','Street','Sport','Race'].filter(x=>$('level'+x).checked);if(!levels.length)throw Error('Selecteer minstens één level.');const body={name:$('buildName').value.trim(),part:$('buildPart').value,vehicle:$('vehicle').value.trim(),cyl:num('cyl',0)||undefined,peak_db:+$('peakDb').value,reference_id:activeId,levels,sources:{Acc:{path:splitSources.Acc,rpm_start:+$('accRpmStart').value,rpm_end:+$('accRpmEnd').value,num_loops:+$('accLoops').value},Dec:{path:splitSources.Dec,rpm_start:+$('decRpmStart').value,rpm_end:+$('decRpmEnd').value,num_loops:+$('decLoops').value}}};if(splitSources.Idle)body.sources.Idle={path:splitSources.Idle,rpm:+$('idleRpm').value,cycles:+$('idleCycles').value,gain:+$('idleGain').value||2};say('buildState','FH6Synth build wordt gestart…');$('buildArtifacts').innerHTML='';const d=await api('/api/workbench/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});activeJob=d.id;$('buildState').textContent='Job '+d.id+' gestart · basis: '+d.reference;pollJob(d.id)}catch(e){say('buildState',e.message,'bad')}}
+async function pollJob(id,fails=0){try{const j=await api('/api/jobs/'+id);$('validation').textContent=j.log||'Build bezig…';$('buildState').textContent='Job '+id+' · '+j.status;if(j.status==='done'||j.status==='failed'){await showArtifacts(id,j.artifacts);await loadJobs();if(j.status==='done'){$('cmpJob').value=id;$('instJob').value=id}return}setTimeout(()=>pollJob(id),1800)}catch(e){if(fails<5)setTimeout(()=>pollJob(id,fails+1),2500);else say('buildState',e.message,'bad')}}
+async function showInstDownloads(){try{const id=$('instJob').value;if(!id)throw Error('Kies eerst een build.');const j=await api('/api/jobs/'+id);const links=(j.artifacts||[]).filter(f=>!f.endsWith('log.txt')).map(f=>'<div class="fileline"><span>'+esc(f)+'</span><a href="/api/jobs/'+id+'/file?path='+encodeURIComponent(f)+'" download>Download</a></div>').join('');$('instDownloads').innerHTML='<div class="panel">'+(links||'<span class="muted">Geen bestanden.</span>')+'</div>'}catch(e){say('instState',e.message,'bad')}}
+async function showArtifacts(id,files){$('buildState').textContent='Build afgerond · bestanden: '+files.length;const links=files.filter(f=>!f.endsWith('log.txt')).map(f=>'<div class="fileline"><span>'+esc(f)+'</span><a href="/api/jobs/'+id+'/file?path='+encodeURIComponent(f)+'" download>Download</a></div>').join('');$('buildArtifacts').innerHTML='<div class="panel"><b>Build artifacts · job '+id+'</b>'+links+'</div>'}
+
+
+/* ---------- builds: lijst, vergelijking (stap 05) en installeren ---------- */
+let JOBLIST=[];
+async function loadJobs(){
+ try{const all=await api('/api/jobs');JOBLIST=all.filter(j=>(j.op==='workbench-build'||j.op==='workbench-clone')&&j.status==='done');
+  const optOf=j=>{let n='';try{n=JSON.parse(j.argv)[0]}catch(_){}return '<option value="'+esc(j.id)+'">'+(j.op==='workbench-clone'?'kopie · ':'')+esc(n||j.id)+' · '+new Date(j.created*1000).toLocaleString('nl-BE',{dateStyle:'short',timeStyle:'short'})+'</option>'};
+  const optsAll=JOBLIST.map(optOf).join('')||'<option value="">Nog geen afgeronde build</option>';
+  const optsBuilds=JOBLIST.filter(j=>j.op==='workbench-build').map(optOf).join('')||'<option value="">Nog geen afgeronde build</option>';
+  for(const [id,opts] of [['cmpJob',optsBuilds],['instJob',optsAll]]){const sel=$(id),keep=sel.value;sel.innerHTML=opts;if(keep&&JOBLIST.some(j=>j.id===keep))sel.value=keep}
+ }catch(_){}
+}
+function loadCmpJobs(){loadJobs()}
+const f2=v=>v==null?'—':v;
+async function compareBuild(){
+ try{
+  const id=$('cmpJob').value;if(!id)throw Error('Bouw eerst een mod (stap 06) en kies die hier.');if(!activeId)throw Error('Kies eerst een basisbank (stap 02).');
+  say('cmpState','Build vergelijken met de basis…');
+  const sources=['Acc','Dec','Idle'].filter(r=>splitSources[r]).map(r=>({role:r,path:splitSources[r],start:0,end:0}));
+  const d=await api('/api/workbench/review-build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({job_id:id,bank_id:activeId,cyl:num('cyl',0)||undefined,sources})});
+  const s=d.summary;
+  $('cmpSummary').innerHTML='<div class="panel"><b>'+s.built+' samples gebouwd · '+(s.flagged?'<span class="warn">'+s.flagged+' met aandachtspunt</span>':'<span class="ok">geen aandachtspunten</span>')+'</b><br><small>Loop-click (mediaan): build <b>'+f2(s.loop_click_built)+'</b> vs basis <b>'+f2(s.loop_click_ref)+'</b> · niveausprong naar de buur: build <b>'+f2(s.neighbor_ddb_built)+' dB</b> vs basis <b>'+f2(s.neighbor_ddb_ref)+' dB</b> · spectrumsprong naar de buur: build <b>'+f2(s.neighbor_spec_built)+'</b> vs basis <b>'+f2(s.neighbor_spec_ref)+'</b></small></div>';
+  const base='/api/jobs/'+id+'/file?path=';
+  $('cmpRows').innerHTML='<table><tr><th>Groep</th><th>RPM</th><th>Loop-click<br><small>build / basis</small></th><th>Niveau Δ dB<br><small>t.o.v. basis</small></th><th>Klankkleur Δ</th><th>Buur Δ dB<br><small>vorige / volgende</small></th><th>Buur klankkleur<br><small>vorige / volgende</small></th><th>Luister<br><small>build · basis</small></th><th>Status</th></tr>'+d.built.map(r=>'<tr><td>'+esc(r.group)+'</td><td>'+r.rpm+'</td><td>'+f2(r.loop_click)+' / '+f2(r.ref_loop_click)+'</td><td>'+f2(r.d_db)+'</td><td>'+f2(r.spec_vs_ref)+'</td><td>'+f2(r.prev_ddb)+' / '+f2(r.next_ddb)+'</td><td>'+f2(r.prev_spec)+' / '+f2(r.next_spec)+'</td><td><audio controls preload="none" src="'+base+encodeURIComponent('cfg/out/preview/'+d.dir+'/'+r.name)+'"></audio>'+(r.ref_name?'<br><audio controls preload="none" src="/api/workbench/banks/'+activeId+'/audio?name='+encodeURIComponent(r.ref_name)+'"></audio>':'')+'</td><td>'+(r.flags.length?'<span class="warn">'+r.flags.map(esc).join('<br>')+'</span>':'<span class="ok">OK</span>')+'</td></tr>').join('')+'</table>';
+  $('cmpSources').innerHTML=d.sources.length?'<div class="panel"><b>Bronopnames (stap 03/04) t.o.v. de basis</b><table><tr><th>Rol</th><th>Duur</th><th>Niveau dB</th><th>Basis dB</th><th>Helderheid (Hz)</th><th>Basis (Hz)</th></tr>'+d.sources.map(x=>x.error?'<tr><td>'+esc(x.role)+'</td><td colspan="5" class="bad">'+esc(x.error)+'</td></tr>':'<tr><td>'+esc(x.role)+'</td><td>'+x.dur+'s</td><td>'+x.db+'</td><td>'+f2(x.ref_db)+'</td><td>'+x.centroid+'</td><td>'+f2(x.ref_centroid)+'</td></tr>').join('')+'</table><small>Een bron die veel zachter/helderder of donkerder is dan de basis klinkt na de build anders; het niveau wordt wel genormaliseerd.</small></div>':'';
+  say('cmpState','Vergelijking klaar.','ok');
+ }catch(e){say('cmpState',e.message,'bad')}
+}
+
+/* ---------- game-koppeling ---------- */
+function srcModeUi(){const smb=$('srcMode').value==='smb';document.querySelectorAll('.smbf').forEach(e=>e.style.display=smb?'':'none');document.querySelectorAll('.localf').forEach(e=>e.style.display=smb?'none':'')}
+$('srcMode').addEventListener('change',srcModeUi);
+function srcBody(){return {mode:$('srcMode').value,server:$('srcServer').value.trim(),share:$('srcShare').value.trim(),username:$('srcUser').value.trim(),password:$('srcPass').value,game_path:$('srcPath').value.trim(),local_path:$('srcLocal').value.trim()}}
+async function srcLoad(){
+ try{const c=await api('/api/source');$('srcMode').value=c.mode||'smb';$('srcServer').value=c.server||'';$('srcShare').value=c.share||'';$('srcUser').value=c.username||'';$('srcPath').value=c.game_path||'';$('srcLocal').value=c.local_path||'';$('srcPass').placeholder=c.has_password?'opgeslagen (leeg laten om te houden)':'wachtwoord';srcModeUi();
+  const s=await api('/api/cars/scan');if(s.indexed){$('carsBox').style.display='';carsLoad(1)}}catch(e){srcModeUi()}
+}
+const post=(url,body)=>api(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+async function srcSave(){try{await post('/api/source',srcBody());$('srcPass').value='';say('srcState','Bron opgeslagen.','ok');srcLoad()}catch(e){say('srcState',e.message,'bad')}}
+async function srcTest(){try{say('srcState','Verbinden…');const d=await post('/api/source/test',srcBody());say('srcState',(d.is_game?'✓ FH6-map gevonden':'Verbonden, maar dit lijkt geen FH6-map (media/mediapc ontbreken)')+' · '+d.desc+' · '+d.entries.slice(0,8).join(', '),d.is_game?'ok':'warn')}catch(e){say('srcState',e.message,'bad')}}
+async function srcBrowse(path){try{const d=await post('/api/source/browse',{...srcBody(),path});$('srcBrowse').innerHTML='<div class="panel"><b>/'+esc(d.path)+'</b> '+(d.is_game?'<span class="ok">✓ FH6-map</span> <button type="button" onclick="pickPath(\''+esc(d.path).replace(/'/g,"\\'")+'\')">Kies deze map</button>':'')+'<br>'+(d.parent!==null?'<a href="#" data-b="'+esc(d.parent)+'">⬆ ..</a><br>':'')+d.dirs.map(x=>'<a href="#" data-b="'+esc(d.path?d.path+'/'+x:x)+'">📁 '+esc(x)+'</a>').join('<br>')+'</div>'}catch(e){say('srcState',e.message,'bad')}}
+$('srcBrowse').addEventListener('click',e=>{const a=e.target.closest('a[data-b]');if(a){e.preventDefault();srcBrowse(a.dataset.b)}});
+function pickPath(p){$('srcPath').value=p;$('srcBrowse').innerHTML='';say('srcState','Map gekozen: '+p+' · klik op Opslaan.','ok')}
+async function scanCars(){try{await post('/api/cars/scan');say('srcState','Autolijst scannen…');for(;;){await new Promise(r=>setTimeout(r,1000));const s=await api('/api/cars/scan');if(s.state==='running'){say('srcState','Scannen… '+s.done+'/'+s.total+' '+s.message);continue}if(s.state==='error')throw Error(s.error);say('srcState',s.message,'ok');$('carsBox').style.display='';carsLoad(1);break}}catch(e){say('srcState',e.message,'bad')}}
+let carTimer=null,carPage=1;
+function carsDebounce(){clearTimeout(carTimer);carTimer=setTimeout(()=>carsLoad(1),250)}
+async function carsLoad(page){
+ carPage=page;try{const d=await api('/api/cars?'+new URLSearchParams({q:$('carQ').value,page,limit:25}));
+  $('carsList').innerHTML=d.items.map(c=>'<div class="result"><div><b>'+esc(c.code)+'</b><br><small>'+esc(c.exhaust)+' · '+esc(c.layout||'?')+' · '+esc(c.aspiration||'')+' · '+c.engines+' motoronderdelen'+(c.missing?' · '+c.missing+' zonder zip':'')+'</small></div><button class="primary" data-pick="'+esc(c.code)+'">Gebruik als basis</button><a href="/api/cars/'+encodeURIComponent(c.code)+'/file?kind=car_xml" download>auto-XML ⬇</a></div>').join('')||'<p class="muted">Niets gevonden.</p>';
+  const pages=Math.max(1,Math.ceil(d.total/d.limit));$('carPager').innerHTML=d.total+' auto\'s · pagina '+d.page+'/'+pages+' '+(d.page>1?'<button onclick="carsLoad('+(d.page-1)+')">‹</button>':'')+(d.page<pages?'<button onclick="carsLoad('+(d.page+1)+')">›</button>':'')}catch(e){$('carsList').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}
+}
+$('carsList').addEventListener('click',async e=>{
+ const pick=e.target.closest('button[data-pick]');
+ if(pick){const code=pick.dataset.pick,box=pick.closest('.result');let pk=box.querySelector('.partpick');
+  if(pk){pk.remove();return}
+  pick.disabled=true;
+  try{const c=await api('/api/cars/'+encodeURIComponent(code));pk=document.createElement('div');pk.className='partpick';pk.style.cssText='flex-basis:100%;margin-top:8px';
+   const def=c.Exhaust_Stock||c.Engine_Stock;
+   const opts=c.parts.map(p=>{const trees=Object.keys(p.zip||{});return '<option value="'+esc(p.name)+'"'+(p.name===def?' selected':'')+'>'+esc(p.name)+' — '+esc(p.channels.join('/'))+' ('+esc(p.levels.join('/'))+') · zip: '+(trees.join('+')||'geen')+'</option>'}).join('');
+   pk.innerHTML='<div class="row"><div class="field"><label>Motoronderdeel (EngineSynth)</label><select class="pkEng">'+opts+'</select></div>'+
+    '<div class="field"><label>Zip uit</label><select class="pkTree"><option value="">Automatisch (leesbare zip)</option><option value="mediapc">mediapc</option><option value="media">media (origineel, vaak versleuteld)</option></select></div>'+
+    '<button class="primary" data-car="'+esc(code)+'">Importeer als basis</button></div>'+
+    '<div class="row"><div class="field"><label>Naam eigen kopie (zonder _Exh/_Eng/_Int)</label><input class="pkClone" placeholder="G_V8NM_MijnAuto_Race_1" style="min-width:260px"></div>'+
+    '<button data-clone="'+esc(code)+'" title="Zet de originele zip om naar een eigen kopie onder deze naam, met bijgewerkte auto-XML en zipmanifest">Kloon naar eigen kopie</button></div>'+
+    '<p class="muted">Standaard Exhaust Stock. De auto-XML (ModularCar) en de EngineSynth-XML komen uit dezelfde bron; de zip wordt uit mediapc genomen als de media-versie versleuteld is.</p>';
+   box.appendChild(pk)}catch(err){say('srcState',err.message,'bad')}finally{pick.disabled=false}return}
+ const cl=e.target.closest('button[data-clone]');
+ if(cl){const pk=cl.closest('.partpick'),name=pk.querySelector('.pkClone').value.trim();if(!name){say('srcState','Vul een naam in voor de eigen kopie.','bad');return}
+  cl.disabled=true;try{say('srcState','Kopie '+name+' maken…');
+   const r=await post('/api/workbench/clone',{code:cl.dataset.clone,engine:pk.querySelector('.pkEng').value,tree:pk.querySelector('.pkTree').value,name});
+   await loadJobs();$('instJob').value=r.id;
+   say('srcState','Kopie klaar: '+r.name+' (afgeleid van '+r.from+', '+r.channel+'). '+r.references_changed+' verwijzing(en) in '+r.car_xml+' omgezet. Installeer hem in stap 06 (kies die build) — zipmanifest wordt dan ook bijgewerkt.'+(r.warnings.length?' Let op: '+r.warnings.join(' '):''),r.references_changed?'ok':'warn');
+  }catch(err){say('srcState',err.message,'bad')}finally{cl.disabled=false}return}
+ const b=e.target.closest('button[data-car]');if(!b)return;b.disabled=true;
+ const pk=b.closest('.partpick');const body={code:b.dataset.car};if(pk){body.engine=pk.querySelector('.pkEng').value;body.tree=pk.querySelector('.pkTree').value}
+ try{say('srcState','Motor van '+b.dataset.car+' ophalen en analyseren…');const r=await post('/api/workbench/import-car',body);await loadBanks(r.bank.id,{review:!r.xml_only});$('carsBox').open=false;location.hash='#base';
+  say('baseState','Basis uit de game: '+r.vehicle+' · '+r.engine+' · '+r.bank.cyl+' cilinders · '+(r.xml_only?'alleen XML (geen samples)':r.bank.samples+' WAV-samples'+(r.zip_tree?' uit '+r.zip_tree:''))+(r.note?' — '+r.note:''),r.xml_only?'warn':'ok');}catch(err){say('srcState',err.message,'bad')}finally{b.disabled=false}});
+function carsExport(){location.href='/api/cars/export?fmt=csv'}
+async function gameInstall(dry){
+ try{const id=$('instJob').value;if(!id)throw Error('Kies een afgeronde build.');
+  if(!dry&&!confirm('Build naar de game schrijven? Sluit eerst de game. Overschreven bestanden worden bewaard zodat je ze kunt terugzetten.'))return;
+  say('instState',dry?'Controleren…':'Schrijven naar de game…');const d=await post('/api/game/install',{job_id:id,dry_run:dry,manifest:$('instManifest').checked});
+  $('instPlan').innerHTML='<table><tr><th>Bestand</th><th>Grootte</th><th>Actie</th></tr>'+d.files.map(f=>'<tr><td>'+esc(f.target)+'</td><td>'+Math.round(f.size/1024)+' KB</td><td>'+(f.note?'<span class="warn">'+esc(f.note)+'</span>':f.exists?'<span class="warn">overschrijven (was '+Math.round(f.old_size/1024)+' KB)</span>':'<span class="ok">nieuw</span>')+'</td></tr>').join('')+'</table>';
+  say('instState',(d.manifest_note?'⚠ '+d.manifest_note+' · ':'')+(dry?'Dit zou er gebeuren naar '+d.source+' (niets geschreven).':'Klaar: '+d.written+' bestanden geschreven naar '+d.source+' · back-up '+d.backup),dry?'':'ok');if(!dry)loadBackups();
+ }catch(e){say('instState',e.message,'bad')}
+}
+async function loadBackups(){try{const b=await api('/api/game/backups');$('backupList').innerHTML=b.length?'<b>Eerdere installaties</b><table><tr><th>Moment</th><th>Overschreven</th><th>Nieuw</th><th></th></tr>'+b.map(x=>'<tr><td>'+esc(x.id)+'</td><td>'+x.overwritten+'</td><td>'+x.added+'</td><td>'+(x.restored?'<span class="muted">teruggezet</span>':'<button data-restore="'+esc(x.id)+'">Terugzetten</button>')+'</td></tr>').join('')+'</table>':''}catch(_){}}
+$('backupList').addEventListener('click',async e=>{const b=e.target.closest('button[data-restore]');if(!b||!confirm('Installatie '+b.dataset.restore+' terugzetten?'))return;try{const r=await post('/api/game/restore',{id:b.dataset.restore});say('instState','Teruggezet: '+r.actions.length+' acties.','ok');loadBackups()}catch(err){say('instState',err.message,'bad')}});
+
+async function init(){
+ try{const [h,fs]=await Promise.all([api('/api/health'),api('/api/freesound/status')]);$('apiState').textContent='API: online · '+h.plugins.join(', ');$('fsState').textContent=fs.has_key?'Freesound: API-key actief':'Freesound: API-key ontbreekt'}catch(e){$('apiState').textContent='API: offline';say('baseState',e.message,'bad');return}
+ try{await loadBanks()}catch(e){say('baseState',e.message,'bad')}
+ loadJobs();srcLoad();loadBackups();
+}
+buildHandles();refreshSegUI();drawWave();init();
+</script></body></html>

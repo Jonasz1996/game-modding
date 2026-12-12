@@ -1,0 +1,898 @@
+"""Engine Audio Workbench: ZIP-bankbeheer, vergelijking, templates en build/export."""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import shutil
+import subprocess
+import time
+import uuid
+import zipfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import numpy as np
+from fastapi import File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
+
+ID = "audio_workbench"
+NAME = "Engine Audio Workbench"
+SCRIPT = "fh6synth.py"
+SAFE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def register(app, C):
+    from plugins import fh6_audio as audio
+    core, an, msadpcm, carindex, zipmanifest, _ = audio._import_tool(C)
+    import ziputil  # staat in C.TOOL (sys.path via _import_tool)
+    ROOT = C.DATA / "audio-workbench"
+    BANKS, ASSETS = ROOT / "banks", ROOT / "assets"
+    BANKS.mkdir(parents=True, exist_ok=True)
+    ASSETS.mkdir(parents=True, exist_ok=True)
+
+    def clean(value, fallback="bank"):
+        value = SAFE.sub("_", Path(str(value or fallback)).name).strip("._-")
+        return value[:100] or fallback
+
+    def vehicle_dir(value, create=True):
+        name = clean(value, "default_vehicle")
+        folder = ASSETS / name
+        if create:
+            folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
+    def bank_dir(bid):
+        if not re.fullmatch(r"[0-9a-f]{12}", bid or ""):
+            raise HTTPException(400, "Ongeldig bank-ID.")
+        d = BANKS / bid
+        if not (d / "meta.json").is_file():
+            raise HTTPException(404, "Bank niet gevonden.")
+        return d
+
+    CHANNEL_SUFFIX = re.compile(r"_(Exh|Eng|Int|InL|InR)$", re.I)
+    PART_CODES = ("Exh", "Eng", "Int")  # onderdelen die fh6synth kan bouwen (channels.CHANNEL_TYPES[..]['build'])
+
+    def bank_part(meta):
+        """Onderdeelcode (Exh/Eng/Int/...) van een bank, uit de zipnaam; standaard Exh."""
+        import channels
+        return channels.code_from_zip_name(str(meta.get("name") or "")) or "Exh"
+
+    def engine_base(name):
+        """G_I5NM_Foo_Stock_1_Exh -> G_I5NM_Foo_Stock_1"""
+        return CHANNEL_SUFFIX.sub("", str(name or ""))
+
+    def guess_cyl(*names):
+        """Cilinders uit motornamen als G_I5NM_..., D_V6TM_...; None als er niets herkenbaars is."""
+        for n in names:
+            stem = Path(str(n or "")).stem
+            m = re.match(r"^[GDE]_([A-Z]+\d+)", stem)
+            if m:
+                c = audio.LAYOUT_CYL.get(m.group(1).upper())
+                if c:
+                    return c
+        return None
+
+    def xml_info(data, role):
+        """Valideer een upload als <ModularCar> of <EngineSynthParameters> en lees de nuttige velden uit."""
+        try:
+            root = ET.fromstring(data)
+        except ET.ParseError as e:
+            raise HTTPException(400, f"Ongeldige XML: {e}")
+        expected = "EngineSynthParameters" if role == "engine_xml" else "ModularCar"
+        if root.tag != expected:
+            hint = {"ModularCar": " (dit lijkt de EngineSynth-XML; zet hem bij het andere veld)",
+                    "EngineSynthParameters": " (dit lijkt de ModularCars-XML; zet hem bij het andere veld)"}.get(root.tag, "")
+            raise HTTPException(400, f"Verkeerd XML-type: verwacht <{expected}>, gevonden <{root.tag}>.{hint}")
+        info = {}
+        text = data.decode("utf-8-sig", errors="replace")
+        if role == "car_xml":
+            ch = carindex.parse_car_xml(text)["channels"]
+            names = {k: v.get("Stock") or next((x for x in v.values() if x), "") for k, v in ch.items()}
+            info["engines"] = names
+            info["exhaust"] = names.get("Exhaust") or names.get("Engine") or ""
+            info["cyl"] = guess_cyl(info["exhaust"], names.get("Engine"))
+        else:
+            node = root.find("Channel")
+            if node is not None:
+                for key in ("MinRPM", "MaxRPM"):
+                    try:
+                        info[key.lower()] = int(float(node.attrib.get(key, "")))
+                    except ValueError:
+                        pass
+        return info
+
+    def save_asset(vehicle, role, data, filename, info):
+        folder = vehicle_dir(vehicle)
+        (folder / f"{role}.xml").write_bytes(data)
+        (folder / f"{role}.json").write_text(json.dumps({"name": clean(filename, f"{role}.xml"), "info": info,
+                                                         "saved": time.time()}))
+
+    def read_asset(vehicle, role):
+        folder = vehicle_dir(vehicle, create=False)
+        ok = (folder / f"{role}.xml").is_file()
+        meta = {}
+        try:
+            meta = json.loads((folder / f"{role}.json").read_text())
+        except (OSError, ValueError):
+            pass
+        return {"available": ok, "name": (meta.get("name") or f"{role}.xml") if ok else None,
+                "info": meta.get("info") or {}}
+
+    def save_meta(d, meta):
+        tmp = d / "meta.json.tmp"
+        tmp.write_text(json.dumps(meta, indent=2))
+        tmp.replace(d / "meta.json")
+
+    def bank_summary(m, mtime=None):
+        loops = [r for r in m["rows"] if r.get("kind") == "loop" and r.get("rpm")
+                 and not r["name"].lower().startswith("idle")]
+        idle = [r for r in m["rows"] if r["name"].lower().startswith("idle") and r.get("rpm")]
+        return {"id": m["id"], "name": m["name"], "cyl": m["cyl"], "vehicle": m.get("vehicle"),
+                "review_id": m.get("review_id"), "created": m.get("created") or mtime or 0,
+                "samples": len(m["rows"]), "acc": len([r for r in loops if r["group"].lower() == "acc"]),
+                "dec": len([r for r in loops if r["group"].lower() == "dec"]),
+                "idle_rpm": idle[0]["rpm"] if idle else None,
+                "rpm_min": min([r["rpm"] for r in loops], default=None),
+                "rpm_max": max([r["rpm"] for r in loops], default=None),
+                "errors": len(m.get("errors", [])), "xml_only": bool(m.get("xml_only"))}
+
+    def make_xml_only_bank(display, cyl, vehicle):
+        """Basis zonder samples (bv. als alleen de XML's van een auto leesbaar zijn): de build gebruikt dan
+        gelijkmatig verdeelde loops in plaats van de RPM-punten van een referentiebank."""
+        bid = uuid.uuid4().hex[:12]
+        d = BANKS / bid
+        (d / "audio").mkdir(parents=True)
+        meta = {"id": bid, "name": display, "source": None, "rpm_min": None, "rpm_max": None, "manifest_missing": [],
+                "files": [], "manifests": [], "dat_files": [], "xml_files": [], "rows": [], "errors": [],
+                "cyl": int(cyl) if cyl else 8, "cyl_guessed": not cyl, "vehicle": vehicle, "created": time.time(),
+                "review_id": None, "decode_v": 2, "xml_only": True}
+        save_meta(d, meta)
+        return meta
+
+    def make_review(bid, meta):
+        """Maak (of vind) de review-bank die bij deze workbench-bank hoort en bewaar de koppeling op id."""
+        if meta.get("xml_only"):
+            return None  # geen samples om mee te vergelijken
+        rid = meta.get("review_id")
+        if rid and re.fullmatch(r"[0-9a-f]{12}", rid) and (C.DATA / "banks" / rid / "meta.json").is_file():
+            return rid
+        creator = getattr(C, "review_create", None)
+        if creator is None:
+            raise HTTPException(500, "Review-module niet geladen.")
+        made = creator({"name": meta["name"], "cyl": meta["cyl"],
+                        "source": {"type": "zip", "path": str(BANKS / bid / "source.zip")}})
+        meta["review_id"] = made["id"]
+        save_meta(BANKS / bid, meta)
+        return made["id"]
+
+    def parse_bank(zpath, bid, display_name, cyl=None, vehicle=None):
+        d = BANKS / bid
+        original = d / "source.zip"
+        shutil.move(str(zpath), original)
+        try:
+            data = core.read_engine_zip(original)
+        except ziputil.EncryptedGameZip as e:
+            shutil.rmtree(d, ignore_errors=True)
+            raise HTTPException(422, str(e))
+        except Exception as e:
+            shutil.rmtree(d, ignore_errors=True)
+            raise HTTPException(400, f"Geen geldige EngineSynth ZIP: {e}")
+        meta, cycle_map = {}, {}
+        for name, lines in data["txt"].items():
+            audio.parse_manifest(lines, Path(name).stem, meta)
+            for line in lines:
+                parts = [v.strip() for v in line.split(",")]
+                if len(parts) >= 4 and parts[0] == "Loop":
+                    try:
+                        cycle_map[audio.norm_key(parts[2])] = int(parts[3])
+                    except ValueError:
+                        pass
+        rows, errors = [], []
+        decoded = d / "audio"
+        decoded.mkdir(exist_ok=True)
+        for name in data["files"]:
+            low = name.lower()
+            if low.endswith(".wav"):
+                info, source = audio.row_info(meta, name)
+                row = {"name": name, **info, "cycles": cycle_map.get(audio.norm_key(name)),
+                       "meta_source": source, "bytes": len(data["wav"].get(name, b""))}
+                try:
+                    raw = data["wav"][name]
+                    wav = msadpcm.parse_wav(raw)
+                    if wav["fmt"]["tag"] == 2:
+                        pcm = msadpcm.decode(raw).astype(np.float64) / 32768.0  # int16 -> -1..1 (anders hard geclipt)
+                        audio.write_pcm16(decoded / (Path(name).stem + ".wav"), pcm, wav["fmt"]["rate"])
+                        row["metrics"] = audio.wav_metrics(decoded / (Path(name).stem + ".wav"))
+                    elif wav["fmt"]["tag"] == 1:
+                        (decoded / (Path(name).stem + ".wav")).write_bytes(raw)
+                        row["metrics"] = audio.wav_metrics(decoded / (Path(name).stem + ".wav"))
+                    else:
+                        row["metrics"] = {"playable": False, "error": "Niet ondersteund WAV-formaat"}
+                except Exception as e:
+                    row["metrics"] = {"playable": False, "error": str(e)}
+                    errors.append(f"{name}: {e}")
+                rows.append(row)
+        xml_files = [n for n in data["files"] if n.lower().endswith(".xml")]
+        loop_rows = [r for r in rows if r.get("kind") == "loop" and r.get("rpm") and not r["name"].lower().startswith("idle")]
+        referenced = set(meta)
+        actual = {audio.norm_key(n) for n in data["wav"]}
+        manifest_missing = sorted(referenced - actual)
+        meta_out = {
+            "id": bid, "name": display_name, "source": original.name,
+            "rpm_min": min([r["rpm"] for r in loop_rows], default=None),
+            "rpm_max": max([r["rpm"] for r in loop_rows], default=None),
+            "manifest_missing": manifest_missing,
+            "files": data["files"], "manifests": list(data["txt"]),
+            "dat_files": list(data["dat"]), "xml_files": xml_files,
+            "rows": rows, "errors": errors,
+            "cyl": int(cyl) if cyl else (guess_cyl(display_name, Path(zpath).name) or 8),
+            "cyl_guessed": not cyl,
+            "vehicle": vehicle, "created": time.time(), "review_id": None, "decode_v": 2,
+        }
+        save_meta(d, meta_out)
+        return meta_out
+
+    def migrate_banks():
+        """Oudere banken zijn met hard geclipte WAV's opgeslagen (decode_v < 2): opnieuw decoderen uit source.zip
+        en de bijbehorende review-bank laten opnieuw aanmaken (die bevatte dezelfde geclipte audio)."""
+        for f in list(BANKS.glob("*/meta.json")):
+            try:
+                old = json.loads(f.read_text())
+                d = f.parent
+                if old.get("decode_v", 1) >= 2 or not (d / "source.zip").is_file():
+                    continue
+                tmp = d / "_redecode.zip"
+                shutil.copyfile(d / "source.zip", tmp)
+                shutil.rmtree(d / "audio", ignore_errors=True)
+                (d / "audio").mkdir()
+                new = parse_bank(tmp, d.name, old.get("name"), old.get("cyl"), old.get("vehicle"))
+                new.update(cyl_guessed=old.get("cyl_guessed", new.get("cyl_guessed")), created=old.get("created", new["created"]))
+                rid = old.get("review_id") or ""
+                if re.fullmatch(r"[0-9a-f]{12}", rid):
+                    shutil.rmtree(C.DATA / "banks" / rid, ignore_errors=True)
+                new["review_id"] = None
+                save_meta(d, new)
+            except Exception as e:  # een kapotte bank mag het opstarten niet blokkeren
+                print(f"[audio_workbench] migratie bank {f.parent.name} mislukt: {e}")
+
+    migrate_banks()
+
+    async def save_upload_zip(file, d, limit=500 * 1024 * 1024):
+        filename = clean(file.filename, "engine.zip")
+        if not filename.lower().endswith(".zip"):
+            raise HTTPException(400, "Upload een EngineSynth .zip-bestand.")
+        tmp = d / filename
+        total = 0
+        with tmp.open("wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                total += len(chunk)
+                if total > limit:
+                    raise HTTPException(413, "ZIP groter dan 500 MB.")
+                out.write(chunk)
+        return tmp
+
+    async def import_bank(file, display, cyl, vehicle):
+        """ZIP opslaan, uitpakken/analyseren en de review-bank koppelen. Zware stappen draaien in een thread
+        zodat de server tijdens het importeren bereikbaar blijft."""
+        bid = uuid.uuid4().hex[:12]
+        d = BANKS / bid
+        d.mkdir(parents=True)
+        try:
+            tmp = await save_upload_zip(file, d)
+            display = (display or tmp.stem).strip()[:120]
+            meta = await asyncio.to_thread(parse_bank, tmp, bid, display, cyl, vehicle)
+            await asyncio.to_thread(make_review, bid, meta)
+            return meta
+        except Exception:
+            shutil.rmtree(d, ignore_errors=True)
+            raise
+        finally:
+            await file.close()
+
+    def parse_cyl(value):
+        try:
+            c = int(float(value))
+        except (TypeError, ValueError):
+            return None
+        return c if 1 <= c <= 16 else None
+
+    @app.post("/api/workbench/banks")
+    async def wb_import(file: UploadFile = File(...), name: str = Form(""), cyl: str = Form(""),
+                        vehicle: str = Form("")):
+        meta = await import_bank(file, name, parse_cyl(cyl), clean(vehicle, "") if vehicle else None)
+        return {**bank_summary(meta), "manifests": meta["manifests"], "errors": meta["errors"]}
+
+    @app.post("/api/workbench/import")
+    async def wb_import_all(bank_zip: UploadFile = File(...), car_xml: UploadFile = File(None),
+                            engine_xml: UploadFile = File(None), vehicle: str = Form(""),
+                            name: str = Form(""), cyl: str = Form("")):
+        """Eén stap voor stap 01: ModularCars-XML + EngineSynth-XML + ZIP-bank samen importeren.
+
+        De auto-naam wordt uit de bestanden afgeleid (tenzij opgegeven) zodat de XML's nooit stilzwijgend
+        onder de naam van een andere auto terechtkomen."""
+        assets = {}
+        for role, up in (("car_xml", car_xml), ("engine_xml", engine_xml)):
+            if up is None or not getattr(up, "filename", ""):
+                continue
+            if Path(up.filename).suffix.lower() != ".xml":
+                raise HTTPException(400, f"{up.filename}: alleen XML-bestanden zijn toegestaan.")
+            data = await up.read(5_000_001)
+            await up.close()
+            if len(data) > 5_000_000:
+                raise HTTPException(413, "XML te groot.")
+            assets[role] = (data, up.filename, xml_info(data, role))
+        zip_stem = Path(clean(bank_zip.filename, "engine.zip")).stem
+        derived = (re.sub(r"-Engine$", "", Path(assets["car_xml"][1]).stem, flags=re.I) if "car_xml" in assets
+                   else engine_base(zip_stem))
+        veh = clean(vehicle, "") if vehicle.strip() else clean(derived, "")
+        if not veh:
+            raise HTTPException(400, "Geen autonaam af te leiden; vul het veld 'Auto / voertuigmap' in.")
+        cyl_n = (parse_cyl(cyl)
+                 or (assets.get("car_xml") and assets["car_xml"][2].get("cyl"))
+                 or (assets.get("engine_xml") and guess_cyl(assets["engine_xml"][1]))
+                 or guess_cyl(zip_stem, name))
+        replaced = [r for r in assets if (vehicle_dir(veh, create=False) / f"{r}.xml").is_file()]
+        meta = await import_bank(bank_zip, name.strip() or zip_stem, cyl_n, veh)
+        for role, (data, fname, info) in assets.items():
+            save_asset(veh, role, data, fname, info)
+        return {"bank": bank_summary(meta), "vehicle": veh, "replaced_assets": replaced,
+                "manifests": meta["manifests"], "errors": meta["errors"],
+                "assets": {r: read_asset(veh, r) for r in ("car_xml", "engine_xml")}}
+
+    class PathUpload:
+        """Laat een bestand op schijf zich gedragen als een UploadFile (voor import_bank)."""
+        def __init__(self, path):
+            self.filename, self._f = Path(path).name, open(path, "rb")
+
+        async def read(self, n=-1):
+            return self._f.read(n)
+
+        async def close(self):
+            self._f.close()
+
+    @app.post("/api/workbench/import-car")
+    async def wb_import_car(body: dict):
+        """Stap 01 vanuit de game-bron: motor van een auto (zip + EngineSynth-xml + auto-xml) als basis.
+        body: code, engine (optioneel, standaard Exhaust Stock), tree (optioneel: media | mediapc)."""
+        export = getattr(C, "cars_export_for_base", None)
+        if export is None:
+            raise HTTPException(500, "Game-koppeling niet geladen.")
+        got = await asyncio.to_thread(export, str(body.get("code") or ""), body.get("engine") or None,
+                                      body.get("tree") or None)
+        veh = clean(got["code"], "")
+        assets = {}
+        for role, key in (("car_xml", "car_xml"), ("engine_xml", "engine_xml")):
+            data = Path(got[key]).read_bytes()
+            assets[role] = (data, Path(got[key]).name, xml_info(data, role))
+        replaced = [r for r in assets if (vehicle_dir(veh, create=False) / f"{r}.xml").is_file()]
+        cyl = got.get("cyl") or assets["car_xml"][2].get("cyl")
+        note = None
+        if got.get("engine_zip"):
+            up = PathUpload(got["engine_zip"])
+            meta = await import_bank(up, got["engine"], cyl, veh)
+            if got.get("zip_tree") == "mediapc" and any(t["tree"] == "media" and t["encrypted"] for t in got["tried"]):
+                note = "Zip uit mediapc gebruikt: de media-versie is door de game versleuteld."
+        else:
+            enc = [t["tree"] for t in got["tried"] if t["encrypted"]]
+            meta = make_xml_only_bank(got["engine"], cyl, veh)
+            note = ("Alleen de XML's zijn gebruikt: " + ("de zip in " + " en ".join(enc) + " is door de game versleuteld"
+                    if enc else "er is geen zip voor deze motor") + ". Er zijn geen referentie-samples; de build verdeelt de loops gelijkmatig.")
+        for role, (data, fname, info) in assets.items():
+            save_asset(veh, role, data, fname, info)
+        return {"bank": bank_summary(meta), "vehicle": veh, "replaced_assets": replaced, "errors": meta["errors"],
+                "suggested_name": got.get("suggested_name"), "engine": got["engine"], "zip_tree": got.get("zip_tree"),
+                "xml_tree": got.get("xml_tree"), "xml_only": bool(meta.get("xml_only")), "note": note}
+
+    @app.post("/api/workbench/clone")
+    async def wb_clone(body: dict):
+        """Eigen kopie van het originele motoronderdeel van een auto (bij stap 01, naast 'Importeer als basis').
+
+        body: code, engine (optioneel), tree (optioneel), name (nieuwe naam zonder kanaalsuffix).
+        Resultaat is een afgeronde 'job' met zip + xml onder de nieuwe naam en de auto-xml die ernaar verwijst,
+        zodat je hem in stap 06 net als een build kunt installeren (inclusief zipmanifest.user.xml)."""
+        export = getattr(C, "cars_export_for_base", None)
+        if export is None:
+            raise HTTPException(500, "Game-koppeling niet geladen.")
+        name = str(body.get("name") or "").strip()
+        got = await asyncio.to_thread(export, str(body.get("code") or ""), body.get("engine") or None,
+                                      body.get("tree") or None)
+        if not got.get("engine_zip"):
+            enc = [t["tree"] for t in got["tried"] if t["encrypted"]]
+            raise HTTPException(400, "Klonen kan niet: " + ("de zip in " + " en ".join(enc) + " is door de game versleuteld"
+                                if enc else "er is geen zip voor deze motor") + ". Zet eerst een gewone (niet-versleutelde) kopie in "
+                                "mediapc/Audio/EngineSynth (de game zelf gebruikt die dan in plaats van de media-versie); ontsleutelen kan ModLab niet.")
+        old_part = got["engine"]
+        avoid = [engine_base(old_part)]
+        exists = getattr(C, "engine_exists", None)
+        if exists and name and exists(name):
+            avoid.append(name)
+        problems, warnings, _ = check_name(name, got.get("cyl"), avoid)
+        if problems:
+            raise HTTPException(400, "Naam: " + " ".join(problems))
+        try:
+            code, zname, zdata = await asyncio.to_thread(core.clone_part, got["engine_zip"], name)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        new_part = zname[:-4]
+        jid = uuid.uuid4().hex[:12]
+        cfg = C.JOBS / jid / "cfg"
+        es, mc = cfg / "out" / "mediapc" / "Audio" / "EngineSynth", cfg / "out" / "mediapc" / "Audio" / "ModularCars"
+        es.mkdir(parents=True); mc.mkdir(parents=True)
+        (es / zname).write_bytes(zdata)
+        (es / (new_part + ".xml")).write_bytes(Path(got["engine_xml"]).read_bytes())
+        car_text = Path(got["car_xml"]).read_text(encoding="utf-8-sig")
+        car_new, n_ref = core.retarget_car_xml(car_text, old_part, new_part)
+        car_name = clean(Path(got["car_xml"]).name, "auto-Engine.xml")
+        (mc / car_name).write_text(car_new, encoding="utf-8", newline="\r\n")
+        audio.post_install(cfg)
+        log = [f"Kloon van {old_part} ({'zip uit ' + str(got.get('zip_tree'))}) -> {new_part}",
+               f"Onderdeel herkend als {code}; {zname} en {new_part}.xml geschreven.",
+               f"{car_name}: {n_ref} verwijzing(en) naar {old_part} omgezet naar {new_part}."]
+        if not n_ref:
+            log.append("! De auto-xml verwees niet naar dit onderdeel; alleen de zip + xml zijn gekloond.")
+        log += [f"! {w}" for w in warnings]
+        (C.JOBS / jid / "log.txt").write_text("\n".join(log) + "\n")
+        C.newjob(jid, ID, "workbench-clone", [name])
+        C.setstatus(jid, "done", 0)
+        return {"id": jid, "name": new_part, "from": old_part, "channel": code, "car_xml": car_name,
+                "references_changed": n_ref, "warnings": warnings, "files": [zname, new_part + ".xml", car_name]}
+
+    @app.get("/api/workbench/banks")
+    def wb_banks():
+        out = []
+        for f in BANKS.glob("*/meta.json"):
+            try:
+                out.append(bank_summary(json.loads(f.read_text()), f.stat().st_mtime))
+            except Exception:
+                continue
+        return sorted(out, key=lambda x: (-(x["created"] or 0), x["name"].lower()))
+
+    @app.post("/api/workbench/banks/{bid}/review")
+    async def wb_bank_review(bid: str):
+        """Zorgt dat een (oudere) bank een gekoppelde review-bank heeft."""
+        d = bank_dir(bid)
+        meta = json.loads((d / "meta.json").read_text())
+        rid = await asyncio.to_thread(make_review, bid, meta)
+        return {"id": bid, "review_id": rid}
+
+    @app.delete("/api/workbench/banks/{bid}")
+    def wb_bank_delete(bid: str):
+        d = bank_dir(bid)
+        meta = json.loads((d / "meta.json").read_text())
+        rid = meta.get("review_id") or ""
+        if re.fullmatch(r"[0-9a-f]{12}", rid) and (C.DATA / "banks" / rid / "meta.json").is_file():
+            shutil.rmtree(C.DATA / "banks" / rid, ignore_errors=True)
+        shutil.rmtree(d, ignore_errors=True)
+        return {"deleted": bid, "name": meta.get("name")}
+
+    @app.get("/api/workbench/banks/{bid}")
+    def wb_bank(bid: str):
+        m = json.loads((bank_dir(bid) / "meta.json").read_text())
+        return m
+
+    @app.get("/api/workbench/banks/{bid}/audio")
+    def wb_audio(bid: str, name: str, request: Request):
+        d = bank_dir(bid)
+        safe = Path(name).name
+        p = d / "audio" / (Path(safe).stem + ".wav")
+        if not p.is_file():
+            raise HTTPException(404, "Sample niet gevonden.")
+        return C.stream(p, request, "audio/wav")
+
+    @app.get("/api/workbench/banks/{bid}/source")
+    def wb_source(bid: str):
+        p = bank_dir(bid) / "source.zip"
+        return FileResponse(p, filename="EngineSynth-bank.zip")
+
+    @app.post("/api/workbench/compare")
+    def wb_compare(body: dict):
+        ids = body.get("banks") or []
+        if len(ids) < 2 or len(ids) > 4:
+            raise HTTPException(400, "Kies 2 tot 4 banken om te vergelijken.")
+        banks = []
+        for bid in ids:
+            m = json.loads((bank_dir(bid) / "meta.json").read_text())
+            loops = [r for r in m["rows"] if r.get("kind") == "loop" and r.get("rpm")
+                     and not r["name"].lower().startswith("idle")]
+            playable = [r for r in loops if r.get("metrics", {}).get("playable")]
+            by_group = {}
+            for r in loops:
+                by_group.setdefault(r["group"].lower(), []).append(r["rpm"])
+            banks.append({"id": bid, "name": m["name"], "cyl": m["cyl"],
+                          "sample_count": len(m["rows"]),
+                          "acc_rpms": sorted(by_group.get("acc", [])),
+                          "dec_rpms": sorted(by_group.get("dec", [])),
+                          "rpm_min": min([r["rpm"] for r in loops], default=None),
+                          "rpm_max": max([r["rpm"] for r in loops], default=None),
+                          "unplayable": [r["name"] for r in m["rows"] if not r.get("metrics", {}).get("playable")],
+                          "avg_rms": round(float(np.mean([r["metrics"]["rms"] for r in playable])), 4) if playable else None,
+                          "avg_peak": round(float(np.mean([r["metrics"]["peak"] for r in playable])), 4) if playable else None,
+                          "samples": [{"name": r["name"], "group": r["group"], "rpm": r["rpm"],
+                                       "cycles": r.get("cycles"), "metrics": r.get("metrics")}
+                                      for r in loops]})
+        return {"banks": banks}
+
+    @app.post("/api/workbench/assets")
+    async def wb_asset(role: str = Form(...), vehicle: str = Form("default_vehicle"), file: UploadFile = File(...)):
+        if role not in ("engine_xml", "car_xml"):
+            raise HTTPException(400, "Rol moet engine_xml of car_xml zijn.")
+        suffix = Path(file.filename or "").suffix.lower()
+        if suffix != ".xml":
+            raise HTTPException(400, "Alleen XML-bestanden zijn toegestaan.")
+        data = await file.read(5_000_001)
+        await file.close()
+        if len(data) > 5_000_000:
+            raise HTTPException(413, "XML te groot.")
+        info = xml_info(data, role)
+        save_asset(vehicle, role, data, file.filename, info)
+        return {"role": role, "name": file.filename, "vehicle": clean(vehicle, "default_vehicle"),
+                "saved": True, "info": info}
+
+    @app.get("/api/workbench/assets")
+    def wb_assets(vehicle: str = "default_vehicle"):
+        return {role: read_asset(vehicle, role) for role in ("engine_xml", "car_xml")}
+
+    @app.post("/api/workbench/validate")
+    def wb_validate(body: dict):
+        bid = body.get("bank_id")
+        m = json.loads((bank_dir(bid) / "meta.json").read_text()) if bid else None
+        asset_root = vehicle_dir(body.get("vehicle"))
+        car_path = asset_root / "car_xml.xml"
+        channel = (body.get("channel") or "").strip()
+        issues, warnings = [], []
+        if not m:
+            issues.append("Geen referentiebank geselecteerd.")
+        if not (asset_root / "engine_xml.xml").is_file():
+            warnings.append("Geen EngineSynth XML-template opgeslagen.")
+        if not car_path.is_file():
+            warnings.append("Geen ModularCar XML-template opgeslagen.")
+        else:
+            try:
+                root = ET.parse(car_path).getroot()
+                refs = []
+                for node in root.findall(".//Channel"):
+                    refs.extend(v for k, v in node.attrib.items() if k in ("Stock", "Street", "Sport", "Race"))
+                if channel and channel not in refs:
+                    warnings.append(f"Nieuwe kanaalnaam '{channel}' staat nog niet in de ModularCar XML.")
+                if channel and not re.fullmatch(r"[A-Za-z0-9_]+", channel):
+                    issues.append("Kanaalnaam bevat ongeldige tekens.")
+            except ET.ParseError as e:
+                issues.append(f"ModularCar XML is ongeldig: {e}")
+        if m:
+            engine_path = asset_root / "engine_xml.xml"
+            if engine_path.is_file():
+                try:
+                    engine_root = ET.parse(engine_path).getroot()
+                    channel_node = engine_root.find("Channel")
+                    xml_max = int(float(channel_node.attrib.get("MaxRPM", "0"))) if channel_node is not None else 0
+                    xml_min = int(float(channel_node.attrib.get("MinRPM", "0"))) if channel_node is not None else 0
+                    if xml_max and m.get("rpm_max") and m["rpm_max"] < xml_max * 0.9:
+                        warnings.append(f"EngineSynth XML MaxRPM is {xml_max}, maar de bank heeft samples tot {m['rpm_max']} RPM.")
+                    if xml_min and m.get("rpm_min") and m["rpm_min"] > xml_min * 1.1:
+                        warnings.append(f"EngineSynth XML MinRPM is {xml_min}, maar de hoogste ondergrens van samples is {m['rpm_min']} RPM.")
+                except (ET.ParseError, ValueError, TypeError):
+                    warnings.append("RPM-limieten konden niet uit de EngineSynth XML worden gelezen.")
+            if m.get("xml_only"):
+                warnings.append("Basis bestaat alleen uit XML's (geen referentie-samples): de loops worden gelijkmatig verdeeld.")
+            else:
+                for role in ("Acc", "Dec"):
+                    if not any(r.get("group", "").lower() == role.lower() and r.get("kind") == "loop" for r in m["rows"]):
+                        issues.append(f"Referentiebank mist {role}-loops.")
+            if m.get("errors"):
+                warnings.append(f"{len(m['errors'])} samples konden niet worden gedecodeerd.")
+            if m.get("manifest_missing"):
+                issues.append("Manifest verwijst naar ontbrekende WAV-bestanden: " + ", ".join(m["manifest_missing"][:8]))
+            if m.get("rpm_min") and m["rpm_min"] > 1500:
+                warnings.append("Geen lage RPM-loopdekking; controleer stationair/laag toerental.")
+        return {"valid": not issues, "issues": issues, "warnings": warnings,
+                "reference": {"name": m["name"], "cyl": m["cyl"]} if m else None}
+
+    # ---------------------------------------------------------- naamgeving
+    NAME_FORMAT = re.compile(r"[A-Z]_[A-Z0-9]+_[A-Za-z0-9_]+")
+
+    def suggest_engine_name(vehicle, exhaust=""):
+        """Zelfde voorvoegsel als de originele motor (G_V10NM) + auto + _Mod_1, bv. G_V10NM_AUD_R8_Mod_1."""
+        m = re.match(r"^([GDE])_([A-Z0-9]+)_", exhaust or "")
+        prefix = f"{m.group(1)}_{m.group(2)}" if m else "G_V8NM"
+        tail = re.sub(r"[^A-Za-z0-9]+", "_", str(vehicle or "")).strip("_") or "Auto"
+        return f"{prefix}_{tail}_Mod_1"[:60]
+
+    def check_name(name, cyl=None, avoid=(), code="Exh"):
+        """Controleer een motornaam (zonder kanaalsuffix). -> (problems, warnings, parsed)."""
+        name, problems, warnings = str(name or "").strip(), [], []
+        parsed = {}
+        if not name:
+            return ["Vul een naam in."], warnings, parsed
+        if CHANNEL_SUFFIX.search(name):
+            problems.append("Laat het kanaal weg (_Exh/_Eng/_Int): dat wordt automatisch toegevoegd.")
+        if re.search(r"\s", name):
+            problems.append("Geen spaties: gebruik _ (bv. G_V10NM_AudiR8_Mod_1).")
+        elif not re.fullmatch(r"[A-Za-z0-9_]+", name):
+            problems.append("Alleen letters, cijfers en _ zijn toegestaan.")
+        elif not NAME_FORMAT.fullmatch(name):
+            problems.append("Formaat: <brandstof G/D/E>_<cilinders+aanzuiging+tijdperk, bv. V10NM>_<naam>, bv. G_V10NM_AudiR8_Mod_1.")
+        if len(name) > 60:
+            problems.append("Naam is te lang (max. 60 tekens).")
+        if not problems:
+            info = carindex.parse_engine_name(f"{name}_{code}") or {}
+            parsed = {k: info.get(k, "") for k in ("fuel", "layout", "aspiration", "era")}
+            if not parsed.get("layout"):
+                warnings.append("Het tweede deel (bv. V10NM) wordt niet als motorindeling herkend; de game laadt de motor "
+                                "wel, maar de naam volgt niet de gewoonte G_<indeling+aanzuiging+tijdperk>_…")
+            else:
+                n = audio.LAYOUT_CYL.get(str(parsed["layout"]).upper())
+                if n and cyl and int(cyl) != n:
+                    warnings.append(f"De naam zegt {parsed['layout']} ({n} cilinders), maar de bank/instelling heeft {cyl} cilinders.")
+        low = name.lower()
+        if any(low == str(a).lower() for a in avoid if a):
+            warnings.append("Deze naam is al in gebruik (originele motor of eerdere bank): de build zou die motor overschrijven. Kies een eigen naam.")
+        return problems, warnings, parsed
+
+    @app.get("/api/workbench/name-check")
+    def wb_name_check(name: str = "", vehicle: str = "", bank_id: str = "", cyl: int = 0, part: str = ""):
+        exhaust, avoid, rcyl, code = "", [], cyl or None, part if part in PART_CODES else ""
+        if re.fullmatch(r"[0-9a-f]{12}", bank_id or "") and (BANKS / bank_id / "meta.json").is_file():
+            m = json.loads((BANKS / bank_id / "meta.json").read_text())
+            rcyl = rcyl or m.get("cyl")
+            avoid.append(engine_base(m.get("name")))
+            code = code or bank_part(m)
+        code = code or "Exh"
+        if vehicle:
+            info = read_asset(vehicle, "car_xml").get("info") or {}
+            exhaust = info.get("exhaust") or ""
+            avoid += [engine_base(v) for v in (info.get("engines") or {}).values()]
+        exists = getattr(C, "engine_exists", None)
+        if exists and name and exists(name):
+            avoid.append(name)
+        problems, warnings, parsed = check_name(name, rcyl, avoid, code)
+        base = (name or "").strip()
+        return {"valid": not problems, "problems": problems, "warnings": warnings, "parsed": parsed,
+                "suggestion": suggest_engine_name(vehicle, exhaust),
+                "part": code, "files": [f"{base}_{code}.zip", f"{base}_{code}.xml"] if not problems else [],
+                "car_xml": (re.sub(r"[^A-Za-z0-9._-]+", "_", vehicle) + "-Engine.xml") if vehicle else None}
+
+    def post_workbench(cfgdir: Path):
+        audio.post_install(cfgdir)
+        out = cfgdir / "out"
+        archive = out / "EngineAudioMod_Install.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            mediapc = out / "mediapc"
+            if mediapc.is_dir():
+                for item in sorted(mediapc.rglob("*")):
+                    if item.is_file():
+                        z.write(item, item.relative_to(out).as_posix())
+            snippet = out / "zipmanifest_snippet.txt"
+            if snippet.is_file():
+                z.write(snippet, snippet.name)
+            car_files = [Path(f).name for f in (json.loads((cfgdir / "config.json").read_text()).get("car") or {}).values()
+                         if isinstance(f, str) and f.lower().endswith(".xml")] if (cfgdir / "config.json").is_file() else []
+            for filename in ("config.json", "template.xml", *car_files):
+                source = cfgdir / filename
+                if source.is_file():
+                    z.write(source, f"config/{filename}")
+            installer_file = cfgdir / "install.ps1"
+            if installer_file.is_file():
+                z.write(installer_file, "install.ps1")
+
+    # ---------------------------------------------------------- review van een build (stap 04)
+    PREVIEW_RE = re.compile(r"^(Acc|Dec)_\d+_(?:Acc|Dec)_(\d+)\.wav$", re.I)
+
+    def sample_stats(x, sr, rpm, cyl):
+        m = audio.arr_metrics(x, sr)
+        f = audio.feats(x, sr, rpm, cyl) if m.get("playable") else {}
+        return {**m, **f}
+
+    def band_dist(a, b):
+        """Spectrale afstand 0..1 tussen twee bandvectoren (1 - cosinus)."""
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        n = np.linalg.norm(a) * np.linalg.norm(b)
+        return round(float(1 - (a @ b) / n), 4) if n else None
+
+    def neighbor_table(rows):
+        """Per groep op RPM gesorteerd: niveau- en spectrumsprong naar de vorige/volgende buur."""
+        for grp in {r["group"] for r in rows}:
+            g = sorted([r for r in rows if r["group"] == grp and r.get("rpm")], key=lambda r: r["rpm"])
+            for i, r in enumerate(g):
+                for key, j in (("prev", i - 1), ("next", i + 1)):
+                    if 0 <= j < len(g) and r.get("bands") and g[j].get("bands"):
+                        r[f"{key}_ddb"] = round(r["db"] - g[j]["db"], 2)
+                        r[f"{key}_spec"] = band_dist(r["bands"], g[j]["bands"])
+        return rows
+
+    def ref_rows(bank_id, cyl):
+        meta = json.loads((bank_dir(bank_id) / "meta.json").read_text())
+        out = []
+        for r in meta["rows"]:
+            p = BANKS / bank_id / "audio" / (Path(r["name"]).stem + ".wav")
+            if not (r.get("rpm") and r.get("kind") == "loop" and p.is_file()):
+                continue
+            try:
+                x, sr = audio.read_pcm16(p)
+            except Exception:
+                continue
+            out.append({"name": r["name"], "group": r["group"].capitalize(), "rpm": r["rpm"], **sample_stats(x, sr, r["rpm"], cyl)})
+        return meta, neighbor_table(out)
+
+    @app.post("/api/workbench/review-build")
+    def wb_review_build(body: dict):
+        """Vergelijk de gebouwde mod (job) met de basisbank: loop-click, niveau/spectrum t.o.v. het originele
+        sample op dezelfde RPM en t.o.v. de buren, plus de bronopnames uit stap 02/03."""
+        jid = str(body.get("job_id") or "")
+        if not re.fullmatch(r"[0-9a-f]{12}", jid):
+            raise HTTPException(400, "Ongeldig job-id.")
+        pdirs = sorted((C.JOBS / jid / "cfg" / "out" / "preview").glob("*/"))
+        if not pdirs:
+            raise HTTPException(404, "Deze build heeft geen preview-samples (nog bezig of mislukt).")
+        ref_meta, refs = ref_rows(body.get("bank_id"), int(body.get("cyl") or 0) or 8)
+        cyl = int(body.get("cyl") or ref_meta.get("cyl") or 8)
+        built = []
+        for w in sorted(pdirs[0].glob("*.wav")):
+            m = PREVIEW_RE.match(w.name)
+            if not m:
+                continue
+            try:
+                x, sr = audio.read_pcm16(w)
+            except Exception:
+                continue
+            built.append({"name": w.name, "group": m.group(1).capitalize(), "rpm": int(m.group(2)),
+                          **sample_stats(x, sr, int(m.group(2)), cyl)})
+        neighbor_table(built)
+        for r in built:
+            same = [q for q in refs if q["group"] == r["group"]]
+            near = min(same, key=lambda q: abs(q["rpm"] - r["rpm"]), default=None)
+            flags = []
+            if near:
+                r["ref_name"], r["ref_rpm"] = near["name"], near["rpm"]
+                r["ref_loop_click"], r["ref_db"] = near.get("loop_click"), near.get("db")
+                r["d_db"] = round(r["db"] - near["db"], 2) if near.get("db") is not None else None
+                r["spec_vs_ref"] = band_dist(r["bands"], near["bands"]) if r.get("bands") and near.get("bands") else None
+                lim = max(1.0, (near.get("loop_click") or 0) * 1.5)
+                if (r.get("loop_click") or 0) > max(1.5, lim):
+                    flags.append("loop-click")
+                if r["d_db"] is not None and abs(r["d_db"]) > 6:
+                    flags.append("niveau wijkt af")
+                if r["spec_vs_ref"] is not None and r["spec_vs_ref"] > 0.25:
+                    flags.append("klankkleur wijkt af")
+            if r.get("clipped"):
+                flags.append("clipping")
+            for k in ("prev", "next"):
+                if abs(r.get(f"{k}_ddb") or 0) > 4:
+                    flags.append(f"niveausprong naar {k == 'prev' and 'vorige' or 'volgende'} buur")
+            r["flags"] = list(dict.fromkeys(flags))
+            for q in (r, ):
+                q.pop("bands", None)
+        for q in refs:
+            q.pop("bands", None)
+        # referentie-mediaan voor buren: wat is bij het origineel 'normaal'?
+        def med(rows, key):
+            v = [abs(r[key]) for r in rows if r.get(key) is not None]
+            return round(float(np.median(v)), 3) if v else None
+        summary = {"built": len(built), "flagged": sum(1 for r in built if r["flags"]),
+                   "loop_click_built": med(built, "loop_click"), "loop_click_ref": med(refs, "loop_click"),
+                   "neighbor_ddb_built": med(built, "next_ddb"), "neighbor_ddb_ref": med(refs, "next_ddb"),
+                   "neighbor_spec_built": med(built, "next_spec"), "neighbor_spec_ref": med(refs, "next_spec")}
+        sources = []
+        for s in body.get("sources") or []:
+            try:
+                p = C.safe_path(s["path"])
+                x, sr = audio.read_pcm16(p)
+                a, b = int(float(s.get("start", 0)) * sr), int(float(s.get("end", 0)) * sr) or x.size
+                seg = x[a:b] if b > a else x
+                st = audio.feats(seg, sr, None, cyl)
+                grp = str(s.get("role") or "").capitalize()
+                rr = [q for q in refs if q["group"] == grp]
+                sources.append({"role": grp, "dur": round(seg.size / sr, 2), "db": st["db"], "centroid": st["centroid"],
+                                "ref_db": round(float(np.mean([q["db"] for q in rr])), 2) if rr else None,
+                                "ref_centroid": round(float(np.mean([q["centroid"] for q in rr]))) if rr else None})
+            except Exception as e:
+                sources.append({"role": s.get("role"), "error": str(e)[:120]})
+        return {"job": jid, "dir": pdirs[0].name, "built": built, "reference": refs, "summary": summary, "sources": sources}
+
+    @app.post("/api/workbench/build")
+    async def wb_build(body: dict):
+        name = (body.get("name") or "").strip()
+        problems, _w, _p = check_name(name, code=str(body.get("part") or "Exh") if body.get("part") in PART_CODES else "Exh")
+        if problems:
+            raise HTTPException(400, "Motornaam: " + " ".join(problems))
+        reference_id = body.get("reference_id")
+        if not reference_id:
+            raise HTTPException(400, "Kies een referentiebank; de RPM-punten en loopcycli daarvan worden hergebruikt.")
+        reference_meta = json.loads((bank_dir(reference_id) / "meta.json").read_text())
+        part = str(body.get("part") or "").strip() or bank_part(reference_meta)
+        if part not in PART_CODES:
+            import channels
+            t = channels.CHANNEL_TYPES.get(part)
+            raise HTTPException(400, f"Onderdeel {part}{' (' + t['label'] + ')' if t else ''} kan nog niet gebouwd worden; "
+                                     f"kies {', '.join(PART_CODES)}.")
+        cyl = int(body.get("cyl") or reference_meta.get("cyl") or 8)
+        if not 1 <= cyl <= 16:
+            raise HTTPException(400, "Cilinders moet tussen 1 en 16 liggen.")
+        vehicle = clean(body.get("vehicle") or reference_meta.get("vehicle"), "default_vehicle")
+        asset_root = vehicle_dir(vehicle)
+        if reference_meta.get("manifest_missing"):
+            raise HTTPException(400, "Referentiebank heeft ontbrekende manifest-bestanden; herstel de bank voordat je bouwt.")
+        for role in ("Acc", "Dec") if not reference_meta.get("xml_only") else ():
+            points = [r for r in reference_meta["rows"]
+                      if r.get("group", "").lower() == role.lower()
+                      and r.get("kind") == "loop" and r.get("rpm")
+                      and not r["name"].lower().startswith("idle")]
+            if len(points) < 2:
+                raise HTTPException(400, f"Referentiebank heeft onvoldoende {role}-RPM-punten.")
+        sources = body.get("sources") or {}
+        for role in ("Acc", "Dec"):
+            s = sources.get(role) or {}
+            if not s.get("path"):
+                raise HTTPException(400, f"Bronopname voor {role} ontbreekt.")
+            s["path"] = C.safe_path(s["path"])
+            s["rpm_start"] = float(s.get("rpm_start") or (1500 if role == "Acc" else 7000))
+            s["rpm_end"] = float(s.get("rpm_end") or (7000 if role == "Acc" else 1300))
+            s["num_loops"] = int(s.get("num_loops") or 16)
+            if s["rpm_start"] <= 0 or s["rpm_end"] <= 0 or s["num_loops"] < 2:
+                raise HTTPException(400, f"Ongeldige {role}-parameters.")
+        jid = uuid.uuid4().hex[:12]
+        cfg = C.JOBS / jid / "cfg"
+        cfg.mkdir(parents=True)
+        (C.JOBS / jid / "out").mkdir(exist_ok=True)
+        channel = {}
+        for role in ("Acc", "Dec"):
+            s = sources[role]
+            target = cfg / f"{role.lower()}_sweep.wav"
+            shutil.copyfile(s["path"], target)
+            channel[role] = {"sweep": target.name, "rpm_start": s["rpm_start"],
+                             "rpm_end": s["rpm_end"], "num_loops": s["num_loops"]}
+            ref_points = [r for r in reference_meta["rows"]
+                          if r.get("group", "").lower() == role.lower()
+                          and r.get("kind") == "loop" and r.get("rpm")
+                          and not r["name"].lower().startswith("idle")]
+            if len(ref_points) >= 2:
+                channel[role]["loops"] = sorted({int(r["rpm"]) for r in ref_points},
+                                                reverse=(role == "Dec"))
+                channel[role]["cycles"] = {str(int(r["rpm"])): int(r["cycles"])
+                                           for r in ref_points if r.get("cycles")}
+        idle = sources.get("Idle")
+        if idle and idle.get("path"):
+            target = cfg / "idle.wav"
+            shutil.copyfile(C.safe_path(idle["path"]), target)
+            channel["Idle"] = {"file": target.name, "rpm": int(idle.get("rpm") or 850),
+                               "cycles": int(idle.get("cycles") or 32)}
+            if idle.get("gain") not in (None, ""):
+                try:
+                    igain = float(idle["gain"])
+                except (TypeError, ValueError):
+                    raise HTTPException(400, "Ongeldige idle-versterking")
+                if not 0.25 <= igain <= 8:
+                    raise HTTPException(400, "Idle-versterking moet tussen 0,25 en 8 liggen")
+                channel["Idle"]["gain"] = igain
+        # Behoud MinRPM uit de gekozen EngineSynth XML-template; Idle-RPM is samplemetadata,
+        # niet automatisch een reden om de bestaande XML-instelling te overschrijven.
+        channel["min_rpm"] = None
+        config = {"name": name, "cylinders": cyl, "peak_db": float(body.get("peak_db", -3)),
+                  "out": "out", "channels": {part: channel}}
+        engine_template = asset_root / "engine_xml.xml"
+        car_template = asset_root / "car_xml.xml"
+        if not engine_template.is_file() or not car_template.is_file():
+            raise HTTPException(400, "Upload eerst zowel de EngineSynthParameters XML als de ModularCar XML-template.")
+        if engine_template.is_file():
+            shutil.copyfile(engine_template, cfg / "template.xml")
+            config["template_xml"] = "template.xml"
+        if car_template.is_file():
+            # De game zoekt <AUTO>-Engine.xml: behoud de oorspronkelijke bestandsnaam (niet 'car.xml').
+            car_name = read_asset(vehicle, "car_xml").get("name") or ""
+            if not car_name.lower().endswith("-engine.xml"):
+                car_name = clean(vehicle, "auto") + "-Engine.xml"
+            car_name = clean(car_name, "auto-Engine.xml")
+            shutil.copyfile(car_template, cfg / car_name)
+            config["car"] = {"engine_xml": car_name,
+                             "levels": body.get("levels") or ["Stock", "Street", "Sport", "Race"]}
+        (cfg / "config.json").write_text(json.dumps(config, indent=2))
+        (cfg / "install.ps1").write_text("param(\n  [string]$SourceDir = (Join-Path $PSScriptRoot 'mediapc'),\n  [string]$GameDir = 'C:\\Games\\Forza Horizon 6',\n  [switch]$DryRun,\n  [string]$Restore\n)\n$ErrorActionPreference = 'Stop'\n$target = Join-Path $GameDir 'mediapc'\nfunction Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c }\nif ($Restore) {\n  if (-not (Test-Path $Restore)) { throw \"Back-upmap niet gevonden: $Restore\" }\n  $added = Join-Path $Restore 'added.txt'\n  if (Test-Path $added) { foreach ($rel in Get-Content $added) { $p = Join-Path $target $rel; if (Test-Path $p) { Say \"Verwijder nieuw bestand: $rel\" 'Yellow'; if (-not $DryRun) { Remove-Item $p -Force } } } }\n  $bk = Join-Path $Restore 'mediapc'\n  if (Test-Path $bk) { Get-ChildItem $bk -Recurse -File | ForEach-Object { $rel = $_.FullName.Substring($bk.Length).TrimStart('\\'); $dst = Join-Path $target $rel; Say \"Terugzetten: $rel\" 'Cyan'; if (-not $DryRun) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $_.FullName $dst -Force } } }\n  Say ($(if ($DryRun) { 'DRY-RUN: niets gewijzigd.' } else { 'Terugzetten klaar.' })) 'Green'\n  return\n}\nif (-not (Test-Path $SourceDir)) { throw \"SourceDir niet gevonden: $SourceDir\" }\nif (-not (Test-Path (Join-Path $GameDir 'forzahorizon6.exe'))) { throw \"Geen forzahorizon6.exe in $GameDir\" }\nif (-not (Test-Path (Join-Path $GameDir 'wevtapi.dll'))) { Say 'LET OP: wevtapi.dll niet gevonden; custom motornamen worden mogelijk niet geladen.' 'Yellow' }\nif (Get-Process -Name 'forzahorizon6' -ErrorAction SilentlyContinue) { throw 'Sluit eerst de game.' }\n$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'\n$backup = Join-Path (Split-Path $GameDir) \"FH6_audio_backup_$stamp\"\n$files = Get-ChildItem $SourceDir -Recurse -File\nif (-not $files) { throw \"Geen bestanden in $SourceDir\" }\nSay \"Bron: $SourceDir\"; Say \"Doel: $target\"; Say \"Back-up: $backup\"\nif ($DryRun) { Say '*** DRY-RUN: er wordt niets gekopieerd ***' 'Yellow' }\n$added = @()\nforeach ($f in $files) {\n  $rel = $f.FullName.Substring((Resolve-Path $SourceDir).Path.Length).TrimStart('\\')\n  $dst = Join-Path $target $rel\n  if (Test-Path $dst) { Say \"Overschrijf (met back-up): $rel\" 'Cyan'; if (-not $DryRun) { $b = Join-Path (Join-Path $backup 'mediapc') $rel; New-Item -ItemType Directory -Force (Split-Path $b) | Out-Null; Copy-Item $dst $b -Force } }\n  else { Say \"Nieuw: $rel\" 'Green'; $added += $rel }\n  if (-not $DryRun) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $f.FullName $dst -Force }\n}\nif (-not $DryRun) { New-Item -ItemType Directory -Force $backup | Out-Null; $added | Set-Content (Join-Path $backup 'added.txt'); Say \"Installatie klaar. Back-up: $backup\" 'Green' }\nelse { Say \"DRY-RUN klaar: $($files.Count) bestanden, $($added.Count) nieuw.\" 'Yellow' }\n", encoding="utf-8")
+        (C.JOBS / jid / "log.txt").write_text(f"Engine Audio Workbench build: {name}\n")
+        C.newjob(jid, ID, "workbench-build", [name])
+        import asyncio
+        asyncio.create_task(C.run_cli(jid, C.TOOL / SCRIPT,
+            ["build", "config.json", "--wav-preview"], cfg, append=True, post=post_workbench))
+        return {"id": jid, "name": name, "part": part, "cyl": cyl, "reference": reference_meta["name"],
+                "reference_rpm_points": {role: channel[role].get("loops", []) for role in ("Acc", "Dec")},
+                "template_xml": engine_template.is_file(), "car_xml": car_template.is_file()}
+

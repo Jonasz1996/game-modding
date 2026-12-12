@@ -4,3 +4,5 @@ python-multipart
 numpy
 scipy
 requests
+smbprotocol
+yt-dlp

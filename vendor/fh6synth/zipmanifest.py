@@ -31,6 +31,21 @@ def merge(manifest_text, entries):
     return '\r\n'.join(new)
 
 
+def apply_bytes(raw, entries):
+    """Zelfde als merge, maar op de ruwe bytes van het bestand: behoudt een BOM. -> (nieuwe bytes, toegevoegd, bijgewerkt)."""
+    bom = raw.startswith(b'\xef\xbb\xbf')
+    text = raw.decode('utf-8-sig')
+    old = {}
+    for l in text.replace('\r\n', '\n').split('\n'):
+        m = re.search(r'path="([^"]*)"', l)
+        if m:
+            old[m.group(1)] = l.strip()
+    added = sum(1 for p, _ in entries if p not in old)
+    changed = sum(1 for p, l in entries if p in old and old[p] != l.strip())
+    new = merge(text, entries).encode('utf-8')
+    return (b'\xef\xbb\xbf' + new if bom else new), added, changed
+
+
 def remove(manifest_text, paths):
     lines = manifest_text.replace('\r\n', '\n').split('\n')
     return '\r\n'.join(l for l in lines if not any(f'path="{p}"' in l for p in paths))

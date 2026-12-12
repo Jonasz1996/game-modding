@@ -280,51 +280,26 @@ def apply_fix(x, sr, op, amount, info):
 
 
 # ---------------------------------------------------------------- rpm-curve / regio's
-def compute_rpm_curve(x, sr, an, cylinders=8, hop_sec=0.15):
-    y = an._prep(x)
-    hop = int(hop_sec * sr)
-    try:
-        centers, periods = an.rpm_curve(y, rpm_start=1000, rpm_end=None, rpm_min=400,
-                                        rpm_max=8500, hop=hop, nbins=300, max_step=0.02,
-                                        cylinders=cylinders)
-    except ValueError:
-        return [], []
-    return (centers / sr).tolist(), (an.K / periods).tolist()
+# De toerentalcurve en de segment-analyse delen één tracker (vendor/fh6synth/rpmtrack.py), zodat stap 03 en
+# "Analyseer Idle/Acc/Dec" dezelfde getallen geven. De curve wordt per bestand + instellingen onthouden.
+_CURVES = {}
 
 
-def detect_regions(times, rpms):
-    if len(times) < 10:
-        return {"idle": None, "acc": None, "dec": None}
-    t = np.array(times); r = uniform_filter1d(np.array(rpms), size=5, mode="nearest")
-    idle_mask = r < 1200
-    idle = None
-    if idle_mask.sum() > 5:
-        idx = np.where(idle_mask)[0]
-        blocks = np.split(idx, np.where(np.diff(idx) > 1)[0] + 1)
-        lg = max(blocks, key=len)
-        if len(lg) >= 3:
-            idle = {"start": round(float(t[lg[0]]), 2), "end": round(float(t[lg[-1]]), 2),
-                    "rpm": round(float(np.mean(r[lg])))}
-    act = np.where(~idle_mask)[0]
-    if len(act) < 10:
-        return {"idle": idle, "acc": None, "dec": None}
-    at, ar = t[act], r[act]
-    dt = np.diff(at); dt[dt < 0.01] = 0.01
-    slope = uniform_filter1d(np.diff(ar) / dt, size=5, mode="nearest")
-
-    def region(mask):
-        if mask.sum() < 5:
-            return None
-        idx = np.where(mask)[0]
-        blocks = np.split(idx, np.where(np.diff(idx) > 3)[0] + 1)
-        lg = max(blocks, key=len)
-        if len(lg) < 5:
-            return None
-        oi = act[lg]
-        return {"start": round(float(t[oi[0]]), 2), "end": round(float(t[oi[-1]]), 2),
-                "rpm_start": round(float(r[oi[0]])), "rpm_end": round(float(r[oi[-1]]))}
-
-    return {"idle": idle, "acc": region(slope > 200), "dec": region(slope < -200)}
+def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=12000, octave="auto"):
+    p = Path(path)
+    st = p.stat()
+    key = (str(p), st.st_mtime_ns, st.st_size, int(cyl), engine, int(rpm_max), str(octave))
+    hit = _CURVES.get(key)
+    if hit:
+        return hit
+    x = core.load_audio(str(p))
+    c = rt.curve(x, int(cyl), engine, int(rpm_max), octave)
+    c["dur"] = round(len(x) / SR, 3)
+    c["regions"] = rt.detect_regions(c["times"], c["rpms"])
+    if len(_CURVES) >= 6:
+        _CURVES.pop(next(iter(_CURVES)))
+    _CURVES[key] = c
+    return c
 
 
 # ---------------------------------------------------------------- install-hook
@@ -343,6 +318,7 @@ def post_install(cfgdir: Path):
 # ---------------------------------------------------------------- register
 def register(app, C):
     core, an, msadpcm, carindex, zipmanifest, fsmod = _import_tool(C)
+    import rpmtrack as rt  # staat in C.TOOL (sys.path via _import_tool)
     BANKS = C.DATA / "banks"
     BANKS.mkdir(parents=True, exist_ok=True)
 
@@ -374,7 +350,7 @@ def register(app, C):
                 w = msadpcm.parse_wav(b)
                 out = o / n.replace("_ADPCM.wav", ".wav")
                 if w["fmt"]["tag"] == 2:
-                    write_pcm16(out, msadpcm.decode(b).astype(np.float64), w["fmt"]["rate"])
+                    write_pcm16(out, msadpcm.decode(b).astype(np.float64) / 32768.0, w["fmt"]["rate"])
                 else:
                     out.write_bytes(b)
             srcs.append(f"zip:{Path(zp).name}")
@@ -386,7 +362,7 @@ def register(app, C):
                 data = f.read_bytes(); w = msadpcm.parse_wav(data)
                 out = o / f.name.replace("_ADPCM.wav", ".wav")
                 if w["fmt"]["tag"] == 2:
-                    write_pcm16(out, msadpcm.decode(data).astype(np.float64), w["fmt"]["rate"])
+                    write_pcm16(out, msadpcm.decode(data).astype(np.float64) / 32768.0, w["fmt"]["rate"])
                 elif w["fmt"]["tag"] == 1 and w["fmt"]["channels"] == 1 and w["fmt"]["bits"] == 16:
                     shutil.copyfile(f, out)
                 else:
@@ -402,6 +378,8 @@ def register(app, C):
             {"meta": meta, "srcs": srcs, "name": name,
              "cyl": int(body.get("cyl") or cyl_from_name(name))}))
         return {"id": bid, "name": name, "wavs": len(list(o.glob("*.wav")))}
+
+    C.review_create = bank_create  # audio_workbench koppelt hiermee een review-bank aan elke geïmporteerde bank
 
     @app.get("/api/banks")
     def bank_list():
@@ -495,11 +473,18 @@ def register(app, C):
         return {"path": p, "dur": round(dur, 3), "sr": sr, "waveform": env}
 
     @app.get("/api/audio/rpm-curve")
-    def audio_rpm_curve(path: str, cyl: int = 8):
-        x, sr = read_pcm16(C.safe_path(path))
-        t, r = compute_rpm_curve(x, sr, an, cyl)
-        return {"times": [round(v, 2) for v in t], "rpms": [round(v) for v in r],
-                "regions": detect_regions(t, r)}
+    def audio_rpm_curve(path: str, cyl: int = 8, rpm_max: int = 12000, engine: str = "petrol", octave: str = "auto"):
+        if engine not in rt.ENGINE_TYPES:
+            raise HTTPException(400, "motortype moet petrol, diesel of highrev zijn")
+        if not 1 <= int(cyl) <= 16:
+            raise HTTPException(400, "cilinders moet tussen 1 en 16 liggen")
+        try:
+            c = get_curve(core, rt, C.safe_path(path), cyl, engine, rpm_max, octave)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"times": [round(float(v), 2) for v in c["times"]], "rpms": [round(float(v)) for v in c["rpms"]],
+                "regions": c["regions"], "octave": c["octave"], "octave_confidence": c["octave_confidence"],
+                "octave_note": c["octave_note"], "engine": engine}
 
     @app.post("/api/audio/analyze-region")
     def analyze_region(body: dict):
@@ -512,28 +497,30 @@ def register(app, C):
             if end is not None and (start is None or end <= start):
                 raise ValueError("eindtijd moet na de starttijd liggen")
             cyl = int(body.get("cyl", 8))
+            rpm_max = max(2000, min(int(body.get("rpm_max") or 12000), 16000))
+            engine = body.get("engine") or "petrol"
+            if engine not in rt.ENGINE_TYPES:
+                raise ValueError("motortype moet petrol, diesel of highrev zijn")
             if not 1 <= cyl <= 16:
                 raise ValueError("cilinders moet tussen 1 en 16 liggen")
             x = core.load_audio(path, start, end)
             if x.size < SR:
                 raise ValueError("selectie is te kort: selecteer minstens 1 seconde audio")
-            y = an._prep(x)
-            try:
-                _, periods = an.rpm_curve(y, rpm_start=1000, rpm_end=None, rpm_min=400,
-                                          rpm_max=8500, hop=480, nbins=200, max_step=0.01,
-                                          cylinders=cyl)
-                rp = an.K / periods
-                r0, r1 = int(np.percentile(rp, 2)), int(np.percentile(rp, 98))
-            except ValueError:
-                r0, r1 = 1000, 7000
-            offs, sc = an.segment(x, r0, r1, cylinders=cyl)
+            # toerental uit dezelfde curve als stap 03 (hele opname, dus met context), niet opnieuw op het stuk
+            c = get_curve(core, rt, path, cyl, engine, rpm_max, body.get("octave") or "auto")
+            a = start or 0.0
+            b = end if end is not None else c["dur"]
+            seg = rt.segment_rpm(c["times"], c["rpms"], a, b)
+            r0, r1 = seg["rpm_start"], seg["rpm_end"]
+            offs, sc = an.segment(x, r0, r1, cylinders=cyl)  # nu met bekende begin/eind-rpm als anker
             L = np.diff(offs)
             if not len(L):
-                raise ValueError("geen volledige mot cycli gevonden; controleer selectie en cilinder-aantal")
-            return {"rpm_start": round(an.len_to_rpm(L[0])), "rpm_end": round(an.len_to_rpm(L[-1])),
+                raise ValueError("geen volledige motorcycli gevonden; controleer selectie en cilinder-aantal")
+            return {"rpm_start": r0, "rpm_end": r1, "rpm_median": seg["rpm_median"],
+                    "granule_rpm_start": round(an.len_to_rpm(L[0])), "granule_rpm_end": round(an.len_to_rpm(L[-1])),
                     "granules": int(len(L)), "ncc": round(float(np.mean(sc)), 2),
-                    "weak": int(an.segment.weak), "dur": round(len(x) / SR, 2),
-                    "mode": an.segment.mode}
+                    "weak": int(an.segment.weak), "dur": round(len(x) / SR, 2), "mode": an.segment.mode,
+                    "octave": c["octave"], "octave_confidence": c["octave_confidence"]}
         except HTTPException:
             raise
         except Exception as e:
@@ -627,6 +614,66 @@ def register(app, C):
         if r.returncode:
             raise HTTPException(400, r.stderr[-800:])
         return {"path": str(out), "metrics": wav_metrics(out)}
+
+    # ---------------------------------------------------------- YouTube (zoeken + audio als WAV)
+    def _yt():
+        try:
+            import yt_dlp
+            return yt_dlp
+        except ImportError:
+            raise HTTPException(501, "yt-dlp is niet geïnstalleerd in de container. Voeg 'yt-dlp' toe aan requirements.txt "
+                                     "en bouw opnieuw (docker compose up -d --build).")
+
+    @app.get("/api/youtube/search")
+    def yt_search(q: str, n: int = 10):
+        ydl_mod = _yt()
+        q = q.strip()
+        if not q:
+            raise HTTPException(400, "Vul een zoekopdracht in.")
+        opts = {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True}
+        try:
+            with ydl_mod.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(f"ytsearch{max(1, min(n, 20))}:{q}", download=False)
+        except Exception as e:
+            raise HTTPException(502, f"YouTube zoeken mislukt: {type(e).__name__}: {str(e)[:200]}")
+        out = []
+        for e in (info or {}).get("entries") or []:
+            vid = e.get("id") or ""
+            if not re.fullmatch(r"[\w-]{11}", vid):
+                continue
+            out.append({"id": vid, "title": e.get("title"), "channel": e.get("channel") or e.get("uploader"),
+                        "dur": e.get("duration"), "url": f"https://www.youtube.com/watch?v={vid}"})
+        return {"query": q, "count": len(out), "results": out}
+
+    @app.post("/api/youtube/fetch")
+    def yt_fetch(body: dict):
+        """Download de audio van één video en zet hem om naar mono 48 kHz WAV (zoals Freesound-previews)."""
+        ydl_mod = _yt()
+        vid = str(body.get("id") or "")
+        if not re.fullmatch(r"[\w-]{11}", vid):
+            raise HTTPException(400, "Ongeldige video-id.")
+        max_min = 30
+        tmp = C.UPLOAD / "youtube"; tmp.mkdir(parents=True, exist_ok=True)
+        opts = {"quiet": True, "no_warnings": True, "format": "bestaudio/best", "noplaylist": True,
+                "outtmpl": str(tmp / f"yt{vid}.%(ext)s"), "match_filter": ydl_mod.utils.match_filter_func(f"duration <= {max_min * 60}")}
+        try:
+            with ydl_mod.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
+                src = ydl.prepare_filename(info) if info else None
+        except Exception as e:
+            raise HTTPException(502, f"YouTube downloaden mislukt: {type(e).__name__}: {str(e)[:200]}")
+        if not src or not Path(src).is_file():
+            raise HTTPException(400, f"Niet gedownload (video langer dan {max_min} min of niet beschikbaar).")
+        out = C.UPLOAD / f"yt{vid}.wav"
+        r = subprocess.run(["ffmpeg", "-y", "-i", src, "-vn", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", str(out)],
+                           capture_output=True, text=True)
+        try:
+            Path(src).unlink()
+        except OSError:
+            pass
+        if r.returncode:
+            raise HTTPException(400, r.stderr[-600:])
+        return {"path": str(out), "title": (info or {}).get("title"), "metrics": wav_metrics(out)}
 
     # ---------------------------------------------------------- automod
     @app.post("/api/automod/build")
@@ -806,3 +853,10 @@ def register(app, C):
             shutil.copy2(target, backup)
         target.write_text(content, encoding="utf-8")
         return {"saved": True, "backup": backup.name}
+
+    # game-koppeling (SMB/lokaal), autolijst en installeren in de game
+    try:
+        from plugins import fh6_cars
+        fh6_cars.register(app, C, carindex, fsmod)
+    except Exception as e:  # de audio-tool werkt ook zonder game-koppeling
+        print(f"[fh6_audio] fh6_cars niet geladen: {type(e).__name__}: {e}")
