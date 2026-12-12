@@ -890,6 +890,68 @@ def register(app, C):
         return {"job": jid, "dir": pdirs[0].name, "built": built, "reference": refs, "summary": summary, "sources": sources,
                 "advice": make_advice(built, refs, sources, _joblog(jid), cyl)}
 
+    @app.post("/api/workbench/rebuild")
+    async def wb_rebuild(body: dict):
+        """Bouw een eerdere build opnieuw met nieuwe instellingen, zonder de video's/knipsels opnieuw te doen.
+        De bronopnames (cfg/*.wav) en config.json blijven per job bewaard."""
+        jid = str(body.get("job_id") or "")
+        if not re.fullmatch(r"[0-9a-f]{12}", jid):
+            raise HTTPException(400, "Ongeldig job-id.")
+        src = C.JOBS / jid / "cfg"
+        if not (src / "config.json").is_file():
+            raise HTTPException(404, "Van deze build zijn de bronbestanden niet (meer) bewaard.")
+        config = json.loads((src / "config.json").read_text())
+        for ch in config.get("channels", {}).values():
+            for role in ("Acc", "Dec"):
+                f = (ch.get(role) or {}).get("sweep")
+                if f and not (src / f).is_file():
+                    raise HTTPException(404, f"Bronbestand {f} ontbreekt; deze build kan niet herbouwd worden.")
+        if body.get("peak_db") not in (None, ""):
+            try:
+                pk = float(body["peak_db"])
+            except (TypeError, ValueError):
+                raise HTTPException(400, "Ongeldig piekniveau.")
+            if not -12 <= pk <= -0.1:
+                raise HTTPException(400, "Piekniveau moet tussen -12 en -0,1 dBFS liggen.")
+            config["peak_db"] = pk
+        if body.get("cyl") not in (None, ""):
+            cy = int(body["cyl"])
+            if not 1 <= cy <= 16:
+                raise HTTPException(400, "Cilinders moet tussen 1 en 16 liggen.")
+            config["cylinders"] = cy
+        if body.get("idle_gain") not in (None, ""):
+            try:
+                g = float(body["idle_gain"])
+            except (TypeError, ValueError):
+                raise HTTPException(400, "Ongeldige idle-versterking")
+            if not 0.25 <= g <= 8:
+                raise HTTPException(400, "Idle-versterking moet tussen 0,25 en 8 liggen")
+            for ch in config.get("channels", {}).values():
+                if ch.get("Idle"):
+                    ch["Idle"]["gain"] = g
+        if body.get("idle_scale") not in (None, ""):  # relatief t.o.v. de bewaarde waarde (bv. 2 = dubbel zo luid)
+            try:
+                f_ = float(body["idle_scale"])
+            except (TypeError, ValueError):
+                raise HTTPException(400, "Ongeldige idle-factor")
+            for ch in config.get("channels", {}).values():
+                if ch.get("Idle"):
+                    ch["Idle"]["gain"] = round(min(8.0, max(0.25, float(ch["Idle"].get("gain", 2.0)) * f_)), 3)
+        new = uuid.uuid4().hex[:12]
+        dst = C.JOBS / new / "cfg"
+        dst.parent.mkdir(parents=True)
+        shutil.copytree(src, dst, ignore=shutil.ignore_patterns("out"))
+        (dst / "config.json").write_text(json.dumps(config, indent=2))
+        (C.JOBS / new / "out").mkdir(exist_ok=True)
+        name = config.get("name") or new
+        (C.JOBS / new / "log.txt").write_text(f"Herbouw van job {jid}: {name}\n")
+        C.newjob(new, ID, "workbench-build", [name])
+        import asyncio
+        asyncio.create_task(C.run_cli(new, C.TOOL / SCRIPT, ["build", "config.json", "--wav-preview"], dst,
+                                      append=True, post=post_workbench))
+        return {"id": new, "name": name, "from": jid, "cyl": config.get("cylinders"), "peak_db": config.get("peak_db"),
+                "parts": list(config.get("channels", {}))}
+
     @app.post("/api/workbench/build")
     async def wb_build(body: dict):
         name = (body.get("name") or "").strip()
