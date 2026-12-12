@@ -714,6 +714,106 @@ def register(app, C):
             out.append({"name": r["name"], "group": r["group"].capitalize(), "rpm": r["rpm"], **sample_stats(x, sr, r["rpm"], cyl)})
         return meta, neighbor_table(out)
 
+    def _joblog(jid):
+        try:
+            return (C.JOBS / jid / "log.txt").read_text(errors="replace")
+        except OSError:
+            return ""
+
+    def make_advice(built, refs, sources, log_text="", cyl=None):
+        """Vertaal de vergelijking build <-> origineel naar concrete voorstellen.
+        Elk voorstel: {severity: hoog|middel|laag, group, title, detail, fix}."""
+        out = []
+        def add(sev, grp, title, detail, fix=None):
+            out.append({"severity": sev, "group": grp, "title": title, "detail": detail, "fix": fix})
+        med = lambda v: float(np.median(v)) if v else None
+        for grp in sorted({r["group"] for r in built}):
+            rows = [r for r in built if r["group"] == grp]
+            d = [r["d_db"] for r in rows if r.get("d_db") is not None]
+            m = med(d)
+            if m is not None and abs(m) >= 3:
+                if grp == "Idle":
+                    f = {"param": "idle.gain", "factor": round(10 ** (-m / 20), 2)}
+                    how = f"zet 'Idle luider' op ongeveer x{f['factor']} van de huidige waarde"
+                else:
+                    f = {"param": "volume"}
+                    how = ("kies een luidere bronopname of verhoog de volumecurve in de xml"
+                           if m < 0 else "kies een rustiger bronstuk of verlaag de volumecurve in de xml")
+                add("hoog" if abs(m) >= 6 else "middel", grp,
+                    f"{grp} is gemiddeld {abs(m):.1f} dB {'stiller' if m < 0 else 'luider'} dan het origineel",
+                    f"Mediaan over {len(d)} punten. Voorstel: {how}.", f)
+            bad = [r for r in rows if r.get("d_db") is not None and m is not None and abs(r["d_db"] - m) > 6]
+            if bad:
+                add("middel", grp, f"{len(bad)} {grp}-punt(en) wijken sterk af van de rest van de groep",
+                    "RPM: " + ", ".join(str(r["rpm"]) for r in bad[:8]) +
+                    ". Voorstel: ander tijdstip in de bronopname voor deze toerentallen, of minder loops (num_loops).",
+                    {"param": "bron_ander_stuk", "rpms": [r["rpm"] for r in bad]})
+            clicks = [r for r in rows if "loop-click" in r.get("flags", [])]
+            if clicks:
+                add("hoog", grp, f"{len(clicks)} {grp}-loop(s) kraken bij het herhalen",
+                    "RPM: " + ", ".join(f"{r['rpm']} ({r['loop_click']} vs {r.get('ref_loop_click')})" for r in clicks[:6]) +
+                    ". Voorstel: ander stuk bron (stabieler toerental, minder ruis) of een langere loop (meer cycli).",
+                    {"param": "bron_ander_stuk", "rpms": [r["rpm"] for r in clicks]})
+            spec = [r for r in rows if "klankkleur wijkt af" in r.get("flags", [])]
+            if len(spec) >= max(2, len(rows) // 3):
+                add("laag", grp, f"Klankkleur van {grp} wijkt af van het origineel ({len(spec)}/{len(rows)} punten)",
+                    "Voorstel: spektakel-preset/EQ gebruiken of een bron met vergelijkbare helderheid kiezen.",
+                    {"param": "spectacle"})
+            jumps = [r for r in rows if any(str(f).startswith("niveausprong") for f in r.get("flags", []))]
+            if jumps:
+                add("middel", grp, f"Niveausprongen tussen buurpunten in {grp} ({len(jumps)}x)",
+                    "Hoorbaar als hapering bij optrekken. Voorstel: bronstukken op elkaar afstemmen of een vloeiendere sweep gebruiken.",
+                    {"param": "bron_ander_stuk", "rpms": [r["rpm"] for r in jumps]})
+            if any(r.get("clipped") for r in rows):
+                add("hoog", grp, f"{grp}: samples clippen", "Voorstel: piekniveau (peak_db) verlagen, bv. -4,5 dBFS.",
+                    {"param": "peak_db", "value": -4.5})
+        # 1) RPM-bereik: klopt het toerental/cilinderaantal nog met het origineel?
+        for grp in sorted({r["group"] for r in built}):
+            b = [r["rpm"] for r in built if r["group"] == grp and r.get("rpm")]
+            q = [r["rpm"] for r in refs if r["group"] == grp and r.get("rpm")]
+            if b and q and (max(b) < 0.6 * max(q) or max(b) > 1.6 * max(q)):
+                add("hoog", grp, f"{grp}-RPM-bereik ({min(b)}-{max(b)}) wijkt sterk af van het origineel ({min(q)}-{max(q)})",
+                    f"Dit wijst op een verkeerd cilinderaantal ({cyl}) of verkeerde begin/eind-RPM in stap 04. "
+                    "Controleer 'Cilinders' bij het bouwen en bouw opnieuw met het juiste aantal.",
+                    {"param": "cyl"})
+        # 2) 'blazende'/ruisachtige loops: klankkleur wijkt veel meer af van beide buren dan gebruikelijk
+        for grp in sorted({r["group"] for r in built}):
+            rows = [r for r in built if r["group"] == grp]
+            vals = [max(r.get("prev_spec") or 0, r.get("next_spec") or 0) for r in rows]
+            typ = float(np.median([v for v in vals if v])) if any(vals) else 0
+            odd = [r for r, v in zip(rows, vals) if v > max(0.12, 3 * typ)
+                   and (r.get("prev_spec") or 0) > 0.08 and (r.get("next_spec") or 0) > 0.08]
+            if odd:
+                add("hoog", grp, f"{grp}: loop(s) klinken anders dan hun buren (mogelijk ruis/blazend geluid)",
+                    "RPM: " + ", ".join(str(r["rpm"]) for r in odd[:8]) +
+                    ". Meestal wind/achtergrondruis of te weinig bronmateriaal op dat toerental. Voorstel: ander stuk bron "
+                    "(bv. tweede opname) voor dit RPM-gebied, of de bronopname vooraf opschonen (ruis wegfilteren).",
+                    {"param": "bron_ander_stuk", "rpms": [r["rpm"] for r in odd]})
+        # 3) pitch-correctie uit het buildlog: bron had geen granules dicht bij dit toerental
+        import re as _re
+        far = [(int(a), int(b), float(c)) for a, b, c in
+               _re.findall(r"loop (\d+) rpm: dichtstbijzijnde bron is (\d+) rpm \(pitch-correctie ([\d.]+)x\)", log_text or "")]
+        if far:
+            add("middel", "Acc/Dec", f"{len(far)} loop(s) zijn met pitch-correctie gemaakt omdat de bron dat toerental mist",
+                "RPM: " + ", ".join(f"{a} (bron {b})" for a, b, _c in far[:8]) +
+                ". Dit klinkt vaak vreemd. Voorstel: een opname die dat toerentalgebied langzamer doorloopt (of een extra opname voor dat stuk).",
+                {"param": "bron_ander_stuk", "rpms": [a for a, _b, _c in far]})
+        # 4) algemeen iets luider dan het origineel (voorkeur: +1..+3 dB)
+        ad = [r["d_db"] for r in built if r["group"] in ("Acc", "Dec") and r.get("d_db") is not None]
+        if ad and -3 < float(np.median(ad)) < 0.5:
+            add("laag", "Acc/Dec", f"Mod is {float(np.median(ad)):+.1f} dB t.o.v. het origineel; je wilde iets luider",
+                "Voorstel: piekniveau (peak_db) naar -1,5 dBFS of volume in de xml +1..2 dB.",
+                {"param": "peak_db", "value": -1.5})
+        for sr_ in sources:
+            if sr_.get("error") or sr_.get("db") is None or sr_.get("ref_db") is None:
+                continue
+            dd = sr_["db"] - sr_["ref_db"]
+            if abs(dd) >= 8:
+                add("laag", sr_["role"], f"Bronopname {sr_['role']} is {abs(dd):.0f} dB {'stiller' if dd < 0 else 'luider'} dan het origineel",
+                    "Dit verschil komt deels in de mod terecht (Acc/Dec delen een piekniveau).")
+        order = {"hoog": 0, "middel": 1, "laag": 2}
+        return sorted(out, key=lambda a: order[a["severity"]])
+
     @app.post("/api/workbench/review-build")
     def wb_review_build(body: dict):
         """Vergelijk de gebouwde mod (job) met de basisbank: loop-click, niveau/spectrum t.o.v. het originele
@@ -787,7 +887,8 @@ def register(app, C):
                                 "ref_centroid": round(float(np.mean([q["centroid"] for q in rr]))) if rr else None})
             except Exception as e:
                 sources.append({"role": s.get("role"), "error": str(e)[:120]})
-        return {"job": jid, "dir": pdirs[0].name, "built": built, "reference": refs, "summary": summary, "sources": sources}
+        return {"job": jid, "dir": pdirs[0].name, "built": built, "reference": refs, "summary": summary, "sources": sources,
+                "advice": make_advice(built, refs, sources, _joblog(jid), cyl)}
 
     @app.post("/api/workbench/build")
     async def wb_build(body: dict):
@@ -812,63 +913,80 @@ def register(app, C):
         asset_root = vehicle_dir(vehicle)
         if reference_meta.get("manifest_missing"):
             raise HTTPException(400, "Referentiebank heeft ontbrekende manifest-bestanden; herstel de bank voordat je bouwt.")
-        for role in ("Acc", "Dec") if not reference_meta.get("xml_only") else ():
-            points = [r for r in reference_meta["rows"]
-                      if r.get("group", "").lower() == role.lower()
-                      and r.get("kind") == "loop" and r.get("rpm")
-                      and not r["name"].lower().startswith("idle")]
-            if len(points) < 2:
-                raise HTTPException(400, f"Referentiebank heeft onvoldoende {role}-RPM-punten.")
-        sources = body.get("sources") or {}
-        for role in ("Acc", "Dec"):
-            s = sources.get(role) or {}
-            if not s.get("path"):
-                raise HTTPException(400, f"Bronopname voor {role} ontbreekt.")
-            s["path"] = C.safe_path(s["path"])
-            s["rpm_start"] = float(s.get("rpm_start") or (1500 if role == "Acc" else 7000))
-            s["rpm_end"] = float(s.get("rpm_end") or (7000 if role == "Acc" else 1300))
-            s["num_loops"] = int(s.get("num_loops") or 16)
-            if s["rpm_start"] <= 0 or s["rpm_end"] <= 0 or s["num_loops"] < 2:
-                raise HTTPException(400, f"Ongeldige {role}-parameters.")
-        jid = uuid.uuid4().hex[:12]
-        cfg = C.JOBS / jid / "cfg"
-        cfg.mkdir(parents=True)
-        (C.JOBS / jid / "out").mkdir(exist_ok=True)
-        channel = {}
-        for role in ("Acc", "Dec"):
-            s = sources[role]
-            target = cfg / f"{role.lower()}_sweep.wav"
-            shutil.copyfile(s["path"], target)
-            channel[role] = {"sweep": target.name, "rpm_start": s["rpm_start"],
-                             "rpm_end": s["rpm_end"], "num_loops": s["num_loops"]}
-            ref_points = [r for r in reference_meta["rows"]
-                          if r.get("group", "").lower() == role.lower()
-                          and r.get("kind") == "loop" and r.get("rpm")
-                          and not r["name"].lower().startswith("idle")]
-            if len(ref_points) >= 2:
-                channel[role]["loops"] = sorted({int(r["rpm"]) for r in ref_points},
-                                                reverse=(role == "Dec"))
-                channel[role]["cycles"] = {str(int(r["rpm"])): int(r["cycles"])
-                                           for r in ref_points if r.get("cycles")}
-        idle = sources.get("Idle")
-        if idle and idle.get("path"):
-            target = cfg / "idle.wav"
-            shutil.copyfile(C.safe_path(idle["path"]), target)
-            channel["Idle"] = {"file": target.name, "rpm": int(idle.get("rpm") or 850),
-                               "cycles": int(idle.get("cycles") or 32)}
-            if idle.get("gain") not in (None, ""):
+        # Onderdelen: het hoofdonderdeel plus optionele extra onderdelen ("parts"), elk met eigen
+        # bronopnames (bv. een andere video voor alleen de uitlaat) en eventueel eigen referentiebank.
+        specs = [{"part": part, "meta": reference_meta, "sources": body.get("sources") or {}}]
+        for ex in body.get("parts") or []:
+            xp = str(ex.get("part") or "").strip()
+            if xp not in PART_CODES:
+                raise HTTPException(400, f"Onderdeel {xp or '?'} kan niet gebouwd worden; kies {', '.join(PART_CODES)}.")
+            if any(sp["part"] == xp for sp in specs):
+                raise HTTPException(400, f"Onderdeel {xp} staat dubbel in de build.")
+            xm = json.loads((bank_dir(ex["reference_id"]) / "meta.json").read_text()) if ex.get("reference_id") else reference_meta
+            specs.append({"part": xp, "meta": xm, "sources": ex.get("sources") or {}})
+
+        def ref_pts(meta, role):
+            return [r for r in meta["rows"]
+                    if r.get("group", "").lower() == role.lower()
+                    and r.get("kind") == "loop" and r.get("rpm")
+                    and not r["name"].lower().startswith("idle")]
+
+        for sp in specs:
+            for role in ("Acc", "Dec") if not sp["meta"].get("xml_only") else ():
+                if len(ref_pts(sp["meta"], role)) < 2:
+                    raise HTTPException(400, f"Referentiebank voor {sp['part']} heeft onvoldoende {role}-RPM-punten.")
+            for role in ("Acc", "Dec"):
+                s_ = sp["sources"].get(role) or {}
+                if not s_.get("path"):
+                    raise HTTPException(400, f"Bronopname voor {sp['part']} {role} ontbreekt.")
+                s_["path"] = C.safe_path(s_["path"])
+                s_["rpm_start"] = float(s_.get("rpm_start") or (1500 if role == "Acc" else 7000))
+                s_["rpm_end"] = float(s_.get("rpm_end") or (7000 if role == "Acc" else 1300))
+                s_["num_loops"] = int(s_.get("num_loops") or 16)
+                if s_["rpm_start"] <= 0 or s_["rpm_end"] <= 0 or s_["num_loops"] < 2:
+                    raise HTTPException(400, f"Ongeldige {sp['part']} {role}-parameters.")
+            idle = sp["sources"].get("Idle")
+            if idle and idle.get("path") and idle.get("gain") not in (None, ""):
                 try:
                     igain = float(idle["gain"])
                 except (TypeError, ValueError):
                     raise HTTPException(400, "Ongeldige idle-versterking")
                 if not 0.25 <= igain <= 8:
                     raise HTTPException(400, "Idle-versterking moet tussen 0,25 en 8 liggen")
-                channel["Idle"]["gain"] = igain
+        jid = uuid.uuid4().hex[:12]
+        cfg = C.JOBS / jid / "cfg"
+        cfg.mkdir(parents=True)
+        (C.JOBS / jid / "out").mkdir(exist_ok=True)
+        channels_cfg = {}
+        for sp in specs:
+            tag, meta, sources = sp["part"].lower(), sp["meta"], sp["sources"]
+            channel = {}
+            for role in ("Acc", "Dec"):
+                s_ = sources[role]
+                target = cfg / f"{tag}_{role.lower()}_sweep.wav"
+                shutil.copyfile(s_["path"], target)
+                channel[role] = {"sweep": target.name, "rpm_start": s_["rpm_start"],
+                                 "rpm_end": s_["rpm_end"], "num_loops": s_["num_loops"]}
+                pts = ref_pts(meta, role)
+                if len(pts) >= 2:
+                    channel[role]["loops"] = sorted({int(r["rpm"]) for r in pts}, reverse=(role == "Dec"))
+                    channel[role]["cycles"] = {str(int(r["rpm"])): int(r["cycles"]) for r in pts if r.get("cycles")}
+            idle = sources.get("Idle")
+            if idle and idle.get("path"):
+                target = cfg / f"{tag}_idle.wav"
+                shutil.copyfile(C.safe_path(idle["path"]), target)
+                channel["Idle"] = {"file": target.name, "rpm": int(idle.get("rpm") or 850),
+                                   "cycles": int(idle.get("cycles") or 32)}
+                if idle.get("gain") not in (None, ""):
+                    channel["Idle"]["gain"] = float(idle["gain"])
+            channel["min_rpm"] = None
+            channels_cfg[sp["part"]] = channel
+        channel = channels_cfg[part]
         # Behoud MinRPM uit de gekozen EngineSynth XML-template; Idle-RPM is samplemetadata,
         # niet automatisch een reden om de bestaande XML-instelling te overschrijven.
         channel["min_rpm"] = None
         config = {"name": name, "cylinders": cyl, "peak_db": float(body.get("peak_db", -3)),
-                  "out": "out", "channels": {part: channel}}
+                  "out": "out", "channels": channels_cfg}
         engine_template = asset_root / "engine_xml.xml"
         car_template = asset_root / "car_xml.xml"
         if not engine_template.is_file() or not car_template.is_file():
@@ -892,7 +1010,7 @@ def register(app, C):
         import asyncio
         asyncio.create_task(C.run_cli(jid, C.TOOL / SCRIPT,
             ["build", "config.json", "--wav-preview"], cfg, append=True, post=post_workbench))
-        return {"id": jid, "name": name, "part": part, "cyl": cyl, "reference": reference_meta["name"],
+        return {"id": jid, "name": name, "part": part, "parts": [sp["part"] for sp in specs], "cyl": cyl, "reference": reference_meta["name"],
                 "reference_rpm_points": {role: channel[role].get("loops", []) for role in ("Acc", "Dec")},
                 "template_xml": engine_template.is_file(), "car_xml": car_template.is_file()}
 
