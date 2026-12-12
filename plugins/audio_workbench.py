@@ -913,63 +913,80 @@ def register(app, C):
         asset_root = vehicle_dir(vehicle)
         if reference_meta.get("manifest_missing"):
             raise HTTPException(400, "Referentiebank heeft ontbrekende manifest-bestanden; herstel de bank voordat je bouwt.")
-        for role in ("Acc", "Dec") if not reference_meta.get("xml_only") else ():
-            points = [r for r in reference_meta["rows"]
-                      if r.get("group", "").lower() == role.lower()
-                      and r.get("kind") == "loop" and r.get("rpm")
-                      and not r["name"].lower().startswith("idle")]
-            if len(points) < 2:
-                raise HTTPException(400, f"Referentiebank heeft onvoldoende {role}-RPM-punten.")
-        sources = body.get("sources") or {}
-        for role in ("Acc", "Dec"):
-            s = sources.get(role) or {}
-            if not s.get("path"):
-                raise HTTPException(400, f"Bronopname voor {role} ontbreekt.")
-            s["path"] = C.safe_path(s["path"])
-            s["rpm_start"] = float(s.get("rpm_start") or (1500 if role == "Acc" else 7000))
-            s["rpm_end"] = float(s.get("rpm_end") or (7000 if role == "Acc" else 1300))
-            s["num_loops"] = int(s.get("num_loops") or 16)
-            if s["rpm_start"] <= 0 or s["rpm_end"] <= 0 or s["num_loops"] < 2:
-                raise HTTPException(400, f"Ongeldige {role}-parameters.")
-        jid = uuid.uuid4().hex[:12]
-        cfg = C.JOBS / jid / "cfg"
-        cfg.mkdir(parents=True)
-        (C.JOBS / jid / "out").mkdir(exist_ok=True)
-        channel = {}
-        for role in ("Acc", "Dec"):
-            s = sources[role]
-            target = cfg / f"{role.lower()}_sweep.wav"
-            shutil.copyfile(s["path"], target)
-            channel[role] = {"sweep": target.name, "rpm_start": s["rpm_start"],
-                             "rpm_end": s["rpm_end"], "num_loops": s["num_loops"]}
-            ref_points = [r for r in reference_meta["rows"]
-                          if r.get("group", "").lower() == role.lower()
-                          and r.get("kind") == "loop" and r.get("rpm")
-                          and not r["name"].lower().startswith("idle")]
-            if len(ref_points) >= 2:
-                channel[role]["loops"] = sorted({int(r["rpm"]) for r in ref_points},
-                                                reverse=(role == "Dec"))
-                channel[role]["cycles"] = {str(int(r["rpm"])): int(r["cycles"])
-                                           for r in ref_points if r.get("cycles")}
-        idle = sources.get("Idle")
-        if idle and idle.get("path"):
-            target = cfg / "idle.wav"
-            shutil.copyfile(C.safe_path(idle["path"]), target)
-            channel["Idle"] = {"file": target.name, "rpm": int(idle.get("rpm") or 850),
-                               "cycles": int(idle.get("cycles") or 32)}
-            if idle.get("gain") not in (None, ""):
+        # Onderdelen: het hoofdonderdeel plus optionele extra onderdelen ("parts"), elk met eigen
+        # bronopnames (bv. een andere video voor alleen de uitlaat) en eventueel eigen referentiebank.
+        specs = [{"part": part, "meta": reference_meta, "sources": body.get("sources") or {}}]
+        for ex in body.get("parts") or []:
+            xp = str(ex.get("part") or "").strip()
+            if xp not in PART_CODES:
+                raise HTTPException(400, f"Onderdeel {xp or '?'} kan niet gebouwd worden; kies {', '.join(PART_CODES)}.")
+            if any(sp["part"] == xp for sp in specs):
+                raise HTTPException(400, f"Onderdeel {xp} staat dubbel in de build.")
+            xm = json.loads((bank_dir(ex["reference_id"]) / "meta.json").read_text()) if ex.get("reference_id") else reference_meta
+            specs.append({"part": xp, "meta": xm, "sources": ex.get("sources") or {}})
+
+        def ref_pts(meta, role):
+            return [r for r in meta["rows"]
+                    if r.get("group", "").lower() == role.lower()
+                    and r.get("kind") == "loop" and r.get("rpm")
+                    and not r["name"].lower().startswith("idle")]
+
+        for sp in specs:
+            for role in ("Acc", "Dec") if not sp["meta"].get("xml_only") else ():
+                if len(ref_pts(sp["meta"], role)) < 2:
+                    raise HTTPException(400, f"Referentiebank voor {sp['part']} heeft onvoldoende {role}-RPM-punten.")
+            for role in ("Acc", "Dec"):
+                s_ = sp["sources"].get(role) or {}
+                if not s_.get("path"):
+                    raise HTTPException(400, f"Bronopname voor {sp['part']} {role} ontbreekt.")
+                s_["path"] = C.safe_path(s_["path"])
+                s_["rpm_start"] = float(s_.get("rpm_start") or (1500 if role == "Acc" else 7000))
+                s_["rpm_end"] = float(s_.get("rpm_end") or (7000 if role == "Acc" else 1300))
+                s_["num_loops"] = int(s_.get("num_loops") or 16)
+                if s_["rpm_start"] <= 0 or s_["rpm_end"] <= 0 or s_["num_loops"] < 2:
+                    raise HTTPException(400, f"Ongeldige {sp['part']} {role}-parameters.")
+            idle = sp["sources"].get("Idle")
+            if idle and idle.get("path") and idle.get("gain") not in (None, ""):
                 try:
                     igain = float(idle["gain"])
                 except (TypeError, ValueError):
                     raise HTTPException(400, "Ongeldige idle-versterking")
                 if not 0.25 <= igain <= 8:
                     raise HTTPException(400, "Idle-versterking moet tussen 0,25 en 8 liggen")
-                channel["Idle"]["gain"] = igain
+        jid = uuid.uuid4().hex[:12]
+        cfg = C.JOBS / jid / "cfg"
+        cfg.mkdir(parents=True)
+        (C.JOBS / jid / "out").mkdir(exist_ok=True)
+        channels_cfg = {}
+        for sp in specs:
+            tag, meta, sources = sp["part"].lower(), sp["meta"], sp["sources"]
+            channel = {}
+            for role in ("Acc", "Dec"):
+                s_ = sources[role]
+                target = cfg / f"{tag}_{role.lower()}_sweep.wav"
+                shutil.copyfile(s_["path"], target)
+                channel[role] = {"sweep": target.name, "rpm_start": s_["rpm_start"],
+                                 "rpm_end": s_["rpm_end"], "num_loops": s_["num_loops"]}
+                pts = ref_pts(meta, role)
+                if len(pts) >= 2:
+                    channel[role]["loops"] = sorted({int(r["rpm"]) for r in pts}, reverse=(role == "Dec"))
+                    channel[role]["cycles"] = {str(int(r["rpm"])): int(r["cycles"]) for r in pts if r.get("cycles")}
+            idle = sources.get("Idle")
+            if idle and idle.get("path"):
+                target = cfg / f"{tag}_idle.wav"
+                shutil.copyfile(C.safe_path(idle["path"]), target)
+                channel["Idle"] = {"file": target.name, "rpm": int(idle.get("rpm") or 850),
+                                   "cycles": int(idle.get("cycles") or 32)}
+                if idle.get("gain") not in (None, ""):
+                    channel["Idle"]["gain"] = float(idle["gain"])
+            channel["min_rpm"] = None
+            channels_cfg[sp["part"]] = channel
+        channel = channels_cfg[part]
         # Behoud MinRPM uit de gekozen EngineSynth XML-template; Idle-RPM is samplemetadata,
         # niet automatisch een reden om de bestaande XML-instelling te overschrijven.
         channel["min_rpm"] = None
         config = {"name": name, "cylinders": cyl, "peak_db": float(body.get("peak_db", -3)),
-                  "out": "out", "channels": {part: channel}}
+                  "out": "out", "channels": channels_cfg}
         engine_template = asset_root / "engine_xml.xml"
         car_template = asset_root / "car_xml.xml"
         if not engine_template.is_file() or not car_template.is_file():
@@ -993,7 +1010,7 @@ def register(app, C):
         import asyncio
         asyncio.create_task(C.run_cli(jid, C.TOOL / SCRIPT,
             ["build", "config.json", "--wav-preview"], cfg, append=True, post=post_workbench))
-        return {"id": jid, "name": name, "part": part, "cyl": cyl, "reference": reference_meta["name"],
+        return {"id": jid, "name": name, "part": part, "parts": [sp["part"] for sp in specs], "cyl": cyl, "reference": reference_meta["name"],
                 "reference_rpm_points": {role: channel[role].get("loops", []) for role in ("Acc", "Dec")},
                 "template_xml": engine_template.is_file(), "car_xml": car_template.is_file()}
 

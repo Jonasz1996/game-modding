@@ -108,10 +108,24 @@ def resolve_octave(rpm, engine="petrol", rpm_max=12000):
     return k, "max", "geen stationair herkend; schaal gekozen op basis van het maximumtoerental, controleer het"
 
 
+def despike(rpms, win=11, tol=0.25):
+    """Haal losse pieken uit een RPM-curve (bv. een enkel meetpunt op 25000 rpm): elk punt dat meer dan
+    `tol` afwijkt van de lopende mediaan (venster `win`) wordt door die mediaan vervangen.
+    Echte, snelle toerentalstijgingen blijven behouden omdat de mediaan die volgt."""
+    from scipy.ndimage import median_filter
+    r = np.asarray(rpms, float)
+    if r.size < 3:
+        return r
+    m = median_filter(r, size=min(win, r.size | 1), mode="nearest")
+    bad = np.abs(r - m) > tol * np.maximum(m, 1.0)
+    return np.where(bad, m, r)
+
+
 def curve(x, cyl, engine="petrol", rpm_max=12000, octave="auto", **track_kw):
     """Volledige curve met octaaf-correctie. octave: 'auto' of een geheel getal (-2..2)."""
     rpm_max = max(2000, min(int(rpm_max), 16000))
     t, raw = track(x, cyl, rpm_lo=300.0, rpm_hi=rpm_max * 2.1, **track_kw)  # ruimte voor een octaaf erboven
+    raw = despike(raw)
     if octave in (None, "", "auto"):
         k, sure, note = resolve_octave(raw, engine, rpm_max)
     else:
