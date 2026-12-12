@@ -493,3 +493,35 @@ def clone_engine(src_zip, new_engine, ch, spectacle_preset=None, peak_db=-3.0, l
             files[k] = msadpcm.encode(to_int16(v, gain), fast=True)
     log(f'  kloon {os.path.basename(src_zip)} -> {new_engine}_{ch}.zip ({len(files)} bestanden, spektakel={spectacle_preset})')
     return make_zip(files)
+
+
+def clone_part(src_zip, new_base, spectacle_preset=None, peak_db=-3.0, log=print):
+    """Eigen kopie van een bestaand motoronderdeel (Exh/Eng/Int/Trn/Tbo/DSC/CSC): geeft (code, zipnaam, zip-bytes).
+
+    Het onderdeel wordt herkend aan de txt-prefix (channels.identify_zip); new_base = naam zonder kanaalsuffix.
+    """
+    import channels
+    info = channels.identify_zip(src_zip)
+    if not info['channel']:
+        raise ValueError(f"{os.path.basename(src_zip)}: onderdeel niet herkend ({'; '.join(info['warnings'])})")
+    code = info['channel']
+    data = clone_engine(src_zip, new_base, code, spectacle_preset, peak_db, log)
+    return code, f'{new_base}_{code}.zip', data
+
+
+def retarget_car_xml(text, old_part, new_part):
+    """Zet in een <AUTO>-Engine.xml alle Stock/Street/Sport/Race-verwijzingen naar old_part om naar new_part.
+
+    old_part/new_part zijn zipnamen zonder .zip (met kanaalsuffix, bv. G_V8NM_Foo_1_Exh). Geeft (tekst, aantal).
+    """
+    n = 0
+
+    def tag(m):
+        nonlocal n
+        t, k = m.group(0), 0
+        for lv in ('Stock', 'Street', 'Sport', 'Race'):
+            t, c = re.subn(fr'({lv}=")' + re.escape(old_part) + '"', fr'\g<1>{new_part}"', t)
+            k += c
+        n += k
+        return t
+    return re.sub(r'<Channel\b[^>]*/>', tag, text), n
