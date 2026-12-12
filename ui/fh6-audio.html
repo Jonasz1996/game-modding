@@ -96,6 +96,7 @@ details.fold>summary,details#carsBox>summary{cursor:pointer;color:var(--muted);p
 <div class="panel"><div class="row"><div class="field"><label>Eigen audio uploaden</label><input id="sourceFile" type="file" accept="audio/*,.wav"></div><button onclick="uploadSource()">Upload bronbestand</button></div><div id="sourceState" class="status">Geen bronopname geladen.</div><audio id="sourcePlayer" controls style="display:none;width:100%"></audio></div>
 </section>
 <section class="section" id="analysis"><h2>04 · Geluid herkennen, analyseren en knippen</h2><p class="intro">Python/FH6Synth analyseert de RPM-curve. Gebruik automatische regio-detectie als startpunt en sleep de gekleurde balken in de golfvorm of typ de seconden in (het stuk speelt dan direct af) om de grenzen te corrigeren. Daarna worden aparte Idle-, Acc- en Dec-WAV's aangemaakt.</p>
+<div class="panel" id="recList"></div>
 <div class="row"><div class="field"><label>Cilinders van de opname (RPM-detectie)</label><input id="analysisCyl" type="number" min="1" max="16" placeholder="8"></div><div class="field"><label>Motortype (bepaalt het idle-bereik)</label><select id="engineType"><option value="petrol">Benzine</option><option value="diesel">Diesel</option><option value="highrev">Hoogtoerig / race</option></select></div><div class="field"><label>RPM-schaal</label><select id="rpmOctave"><option value="auto">Automatisch</option><option value="-2">× ¼</option><option value="-1">× ½</option><option value="0">× 1</option><option value="1">× 2</option><option value="2">× 4</option></select></div><button onclick="calculateRpm()">Bereken RPM-curve</button><button class="primary" onclick="detectRegions()">Auto-detecteer Idle / Acc / Dec</button></div>
 <div class="wavebox" id="wavebox"><canvas id="wave"></canvas><div id="segLayer"></div><div class="playhead" id="playhead"></div></div>
 <div class="row" style="margin:4px 0"><button onclick="playFull()">▶ Volledige opname</button><button onclick="stopPlay()">■ Stop</button><label class="chk"><input id="loopPreview" type="checkbox" checked> loop segment-preview</label><span id="wavePos" class="muted"></span></div>
@@ -266,15 +267,29 @@ async function searchYoutube(){try{const q=$('ytQuery').value.trim();if(!q)throw
 $('ytResults').addEventListener('click',e=>{const b=e.target.closest('button[data-yt-id]');if(b)useYoutube(b.dataset.ytId,b.dataset.ytTitle)});
 async function useYoutube(id,title){try{say('sourceState','YouTube-audio downloaden en omzetten naar WAV…');const d=await post('/api/youtube/fetch',{id});await loadSource(d.path,(d.title||title)+' (YouTube)')}catch(e){say('sourceState',e.message,'bad')}}
 async function uploadSource(){try{const f=$('sourceFile').files[0];if(!f)throw Error('Selecteer een audiobestand.');say('sourceState','Uploaden…');const fd=new FormData();fd.append('file',f);const d=await api('/api/uploads',{method:'POST',body:fd});await loadSource(d.path,d.name)}catch(e){say('sourceState',e.message,'bad')}}
+let recordings=[];
+const REC_IDS=['idleStart','idleEnd','accStart','accEnd','decStart','decEnd'],REC_INC=['includeIdle','includeAcc','includeDec'];
+function saveRecState(){const r=recordings.find(x=>x.path===sourcePath);if(!r)return;r.bars={};REC_IDS.forEach(k=>r.bars[k]=$(k).value);REC_INC.forEach(k=>r.bars[k]=$(k).checked)}
+function renderRecordings(){const box=$('recList');if(!box)return;box.innerHTML=recordings.length?'<label>Opname om te bewerken</label><select id="recSel" onchange="switchRecording(this.value)">'+recordings.map(r=>'<option value="'+esc(r.path)+'"'+(r.path===sourcePath?' selected':'')+'>'+esc(r.label)+' · '+r.dur+' s</option>').join('')+'</select> <button type="button" onclick="removeRecording()">Opname verwijderen</button> <small class="muted">Kies per opname welke rollen (Idle/Acc/Dec) je eruit knipt; de knipsels van alle opnames komen samen in één build.</small>':''}
+async function switchRecording(path){try{saveRecState();const r=recordings.find(x=>x.path===path);if(r)await loadSource(r.path,r.label)}catch(e){say('sourceState',e.message,'bad')}}
+function removeRecording(){const i=recordings.findIndex(x=>x.path===sourcePath);if(i<0)return;recordings.splice(i,1);const n=recordings[0];if(n)loadSource(n.path,n.label);else{sourcePath=null;waveEnv=[];drawWave();renderRecordings()}}
 async function loadSource(path,label){
+ if(sourcePath&&sourcePath!==path)saveRecState();
  const d=await api('/api/audio/info?path='+encodeURIComponent(path));
  sourcePath=path;sourceDuration=d.dur;waveEnv=d.waveform||[];rpmResult=null;$('splitState').textContent='';$('rpmData').textContent='RPM-resultaten verschijnen hier.';$('rpmSummary').textContent='Nog geen analyse.';$('rpmSummary').className='muted';
- // nieuwe opname: verdeel de balken netjes over de duur (de detectie scherpt dit aan)
+ let rec=recordings.find(x=>x.path===path);
+ if(!rec){rec={path,label,dur:d.dur,sr:d.sr};recordings.push(rec)}
  const D=d.dur,f=x=>(D*x).toFixed(2);
- $('idleStart').value=f(0);$('idleEnd').value=f(.1);$('accStart').value=f(.12);$('accEnd').value=f(.5);$('decStart').value=f(.52);$('decEnd').value=f(.92);
- refreshSegUI();drawWave();
+ if(rec.bars){REC_IDS.forEach(k=>$(k).value=rec.bars[k]);REC_INC.forEach(k=>$(k).checked=rec.bars[k])}
+ else{
+  // nieuwe opname: verdeel de balken netjes over de duur (de detectie scherpt dit aan)
+  $('idleStart').value=f(0);$('idleEnd').value=f(.1);$('accStart').value=f(.12);$('accEnd').value=f(.5);$('decStart').value=f(.52);$('decEnd').value=f(.92);
+  const miss=['Idle','Acc','Dec'].filter(r=>!splitSources[r]);const want=miss.length?miss:['Idle','Acc','Dec'];
+  $('includeIdle').checked=want.includes('Idle');$('includeAcc').checked=want.includes('Acc');$('includeDec').checked=want.includes('Dec');
+ }
+ refreshSegUI();drawWave();renderRecordings();
  const p=$('sourcePlayer');p.src='/api/audio/stream?path='+encodeURIComponent(path);playing={offset:0};p.loop=false;p.style.display='block';
- say('sourceState','Bron geladen: '+label+' · '+d.dur+' sec · '+d.sr+' Hz','ok');
+ say('sourceState','Bron geladen: '+label+' · '+d.dur+' sec · '+d.sr+' Hz · '+recordings.length+' opname(s) in de lijst','ok');
 }
 
 /* ---------- stap 04: golfvorm met versleepbare balken ---------- */
