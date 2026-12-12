@@ -430,7 +430,7 @@ def patch_car_xml(text, channels, levels=('Stock', 'Street', 'Sport', 'Race'), r
             return tag
         text, n = re.subn(fr'<Channel Name="{chname}"[^>]*/>', rep, text)
         if n == 0:
-            raise ValueError(f'Channel {chname} niet gevonden in auto-xml')
+            print(f'  ! Channel {chname} staat niet in de auto-xml: overgeslagen (zip en xml zijn wel gemaakt)')
     if rpm_scalar is not None:
         def rs(m):
             tag = m.group(0)

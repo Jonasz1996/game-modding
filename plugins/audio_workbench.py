@@ -336,6 +336,8 @@ def register(app, C):
         meta = await import_bank(bank_zip, name.strip() or zip_stem, cyl_n, veh)
         for role, (data, fname, info) in assets.items():
             save_asset(veh, role, data, fname, info)
+        if "engine_xml" in assets:  # ook bij de bank bewaren: elk onderdeel (Exh/Eng/Int) heeft zijn eigen VolumeCurves
+            (BANKS / meta["id"] / "engine.xml").write_bytes(assets["engine_xml"][0])
         return {"bank": bank_summary(meta), "vehicle": veh, "replaced_assets": replaced,
                 "manifests": meta["manifests"], "errors": meta["errors"],
                 "assets": {r: read_asset(veh, r) for r in ("car_xml", "engine_xml")}}
@@ -667,7 +669,7 @@ def register(app, C):
                 z.write(snippet, snippet.name)
             car_files = [Path(f).name for f in (json.loads((cfgdir / "config.json").read_text()).get("car") or {}).values()
                          if isinstance(f, str) and f.lower().endswith(".xml")] if (cfgdir / "config.json").is_file() else []
-            for filename in ("config.json", "template.xml", *car_files):
+            for filename in ("config.json", "template.xml", *sorted(x.name for x in cfgdir.glob("template_*.xml")), *car_files):
                 source = cfgdir / filename
                 if source.is_file():
                     z.write(source, f"config/{filename}")
@@ -977,15 +979,30 @@ def register(app, C):
             raise HTTPException(400, "Referentiebank heeft ontbrekende manifest-bestanden; herstel de bank voordat je bouwt.")
         # Onderdelen: het hoofdonderdeel plus optionele extra onderdelen ("parts"), elk met eigen
         # bronopnames (bv. een andere video voor alleen de uitlaat) en eventueel eigen referentiebank.
-        specs = [{"part": part, "meta": reference_meta, "sources": body.get("sources") or {}}]
+        specs = [{"part": part, "meta": reference_meta, "own_bank": True, "auto": False, "sources": body.get("sources") or {}}]
         for ex in body.get("parts") or []:
             xp = str(ex.get("part") or "").strip()
             if xp not in PART_CODES:
                 raise HTTPException(400, f"Onderdeel {xp or '?'} kan niet gebouwd worden; kies {', '.join(PART_CODES)}.")
             if any(sp["part"] == xp for sp in specs):
                 raise HTTPException(400, f"Onderdeel {xp} staat dubbel in de build.")
-            xm = json.loads((bank_dir(ex["reference_id"]) / "meta.json").read_text()) if ex.get("reference_id") else reference_meta
-            specs.append({"part": xp, "meta": xm, "sources": ex.get("sources") or {}})
+            xm, auto = None, False
+            if ex.get("reference_id"):
+                xm = json.loads((bank_dir(ex["reference_id"]) / "meta.json").read_text())
+            else:  # zelfde auto, juiste onderdeel: nieuwste bank met die code
+                cands = []
+                for f_ in BANKS.glob("*/meta.json"):
+                    try:
+                        m_ = json.loads(f_.read_text())
+                    except (OSError, ValueError):
+                        continue
+                    if (m_.get("vehicle") == reference_meta.get("vehicle") or engine_base(m_.get("name")) == engine_base(reference_meta.get("name"))) \
+                            and bank_part(m_) == xp and m_.get("rows"):
+                        cands.append(m_)
+                if cands:
+                    xm, auto = max(cands, key=lambda m_: m_.get("created", 0)), True
+            specs.append({"part": xp, "meta": xm or reference_meta, "own_bank": xm is not None, "auto": auto,
+                          "sources": ex.get("sources") or {}})
 
         def ref_pts(meta, role):
             return [r for r in meta["rows"]
@@ -1019,7 +1036,7 @@ def register(app, C):
         cfg = C.JOBS / jid / "cfg"
         cfg.mkdir(parents=True)
         (C.JOBS / jid / "out").mkdir(exist_ok=True)
-        channels_cfg = {}
+        channels_cfg, build_notes = {}, []
         for sp in specs:
             tag, meta, sources = sp["part"].lower(), sp["meta"], sp["sources"]
             channel = {}
@@ -1042,6 +1059,17 @@ def register(app, C):
                 if idle.get("gain") not in (None, ""):
                     channel["Idle"]["gain"] = float(idle["gain"])
             channel["min_rpm"] = None
+            if sp["part"] != part:
+                bx = BANKS / str(meta.get("id") or "") / "engine.xml"
+                if sp["own_bank"] and bx.is_file():
+                    shutil.copyfile(bx, cfg / f"template_{tag}.xml")
+                    channel["template_xml"] = f"template_{tag}.xml"
+                    build_notes.append(f"{sp['part']}: eigen bank '{meta.get('name')}' en eigen EngineSynth-xml gebruikt"
+                                       + (" (automatisch gekozen)" if sp["auto"] else ""))
+                else:
+                    build_notes.append(f"WAARSCHUWING {sp['part']}: geen eigen {sp['part']}-bank met xml gevonden; "
+                                       f"RPM-punten en EngineSynth-xml van {part} gebruikt. Importeer de {sp['part']}-zip en -xml "
+                                       f"van deze auto in stap 02 voor een correcte {sp['part']}-mod.")
             channels_cfg[sp["part"]] = channel
         channel = channels_cfg[part]
         # Behoud MinRPM uit de gekozen EngineSynth XML-template; Idle-RPM is samplemetadata,
@@ -1053,6 +1081,9 @@ def register(app, C):
         car_template = asset_root / "car_xml.xml"
         if not engine_template.is_file() or not car_template.is_file():
             raise HTTPException(400, "Upload eerst zowel de EngineSynthParameters XML als de ModularCar XML-template.")
+        own_xml = BANKS / str(reference_meta.get("id") or "") / "engine.xml"
+        if own_xml.is_file():  # xml die bij deze bank hoort (de autobrede xml kan door een import van een ander onderdeel vervangen zijn)
+            engine_template = own_xml
         if engine_template.is_file():
             shutil.copyfile(engine_template, cfg / "template.xml")
             config["template_xml"] = "template.xml"
@@ -1067,12 +1098,13 @@ def register(app, C):
                              "levels": body.get("levels") or ["Stock", "Street", "Sport", "Race"]}
         (cfg / "config.json").write_text(json.dumps(config, indent=2))
         (cfg / "install.ps1").write_text("param(\n  [string]$SourceDir = (Join-Path $PSScriptRoot 'mediapc'),\n  [string]$GameDir = 'C:\\Games\\Forza Horizon 6',\n  [switch]$DryRun,\n  [string]$Restore\n)\n$ErrorActionPreference = 'Stop'\n$target = Join-Path $GameDir 'mediapc'\nfunction Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c }\nif ($Restore) {\n  if (-not (Test-Path $Restore)) { throw \"Back-upmap niet gevonden: $Restore\" }\n  $added = Join-Path $Restore 'added.txt'\n  if (Test-Path $added) { foreach ($rel in Get-Content $added) { $p = Join-Path $target $rel; if (Test-Path $p) { Say \"Verwijder nieuw bestand: $rel\" 'Yellow'; if (-not $DryRun) { Remove-Item $p -Force } } } }\n  $bk = Join-Path $Restore 'mediapc'\n  if (Test-Path $bk) { Get-ChildItem $bk -Recurse -File | ForEach-Object { $rel = $_.FullName.Substring($bk.Length).TrimStart('\\'); $dst = Join-Path $target $rel; Say \"Terugzetten: $rel\" 'Cyan'; if (-not $DryRun) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $_.FullName $dst -Force } } }\n  Say ($(if ($DryRun) { 'DRY-RUN: niets gewijzigd.' } else { 'Terugzetten klaar.' })) 'Green'\n  return\n}\nif (-not (Test-Path $SourceDir)) { throw \"SourceDir niet gevonden: $SourceDir\" }\nif (-not (Test-Path (Join-Path $GameDir 'forzahorizon6.exe'))) { throw \"Geen forzahorizon6.exe in $GameDir\" }\nif (-not (Test-Path (Join-Path $GameDir 'wevtapi.dll'))) { Say 'LET OP: wevtapi.dll niet gevonden; custom motornamen worden mogelijk niet geladen.' 'Yellow' }\nif (Get-Process -Name 'forzahorizon6' -ErrorAction SilentlyContinue) { throw 'Sluit eerst de game.' }\n$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'\n$backup = Join-Path (Split-Path $GameDir) \"FH6_audio_backup_$stamp\"\n$files = Get-ChildItem $SourceDir -Recurse -File\nif (-not $files) { throw \"Geen bestanden in $SourceDir\" }\nSay \"Bron: $SourceDir\"; Say \"Doel: $target\"; Say \"Back-up: $backup\"\nif ($DryRun) { Say '*** DRY-RUN: er wordt niets gekopieerd ***' 'Yellow' }\n$added = @()\nforeach ($f in $files) {\n  $rel = $f.FullName.Substring((Resolve-Path $SourceDir).Path.Length).TrimStart('\\')\n  $dst = Join-Path $target $rel\n  if (Test-Path $dst) { Say \"Overschrijf (met back-up): $rel\" 'Cyan'; if (-not $DryRun) { $b = Join-Path (Join-Path $backup 'mediapc') $rel; New-Item -ItemType Directory -Force (Split-Path $b) | Out-Null; Copy-Item $dst $b -Force } }\n  else { Say \"Nieuw: $rel\" 'Green'; $added += $rel }\n  if (-not $DryRun) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $f.FullName $dst -Force }\n}\nif (-not $DryRun) { New-Item -ItemType Directory -Force $backup | Out-Null; $added | Set-Content (Join-Path $backup 'added.txt'); Say \"Installatie klaar. Back-up: $backup\" 'Green' }\nelse { Say \"DRY-RUN klaar: $($files.Count) bestanden, $($added.Count) nieuw.\" 'Yellow' }\n", encoding="utf-8")
-        (C.JOBS / jid / "log.txt").write_text(f"Engine Audio Workbench build: {name}\n")
+        (C.JOBS / jid / "log.txt").write_text(f"Engine Audio Workbench build: {name} · onderdelen: {', '.join(sp['part'] for sp in specs)}\n"
+                                              + "".join(f"  {n_}\n" for n_ in build_notes))
         C.newjob(jid, ID, "workbench-build", [name])
         import asyncio
         asyncio.create_task(C.run_cli(jid, C.TOOL / SCRIPT,
             ["build", "config.json", "--wav-preview"], cfg, append=True, post=post_workbench))
-        return {"id": jid, "name": name, "part": part, "parts": [sp["part"] for sp in specs], "cyl": cyl, "reference": reference_meta["name"],
+        return {"id": jid, "name": name, "part": part, "parts": [sp["part"] for sp in specs], "notes": build_notes, "cyl": cyl, "reference": reference_meta["name"],
                 "reference_rpm_points": {role: channel[role].get("loops", []) for role in ("Acc", "Dec")},
                 "template_xml": engine_template.is_file(), "car_xml": car_template.is_file()}
 
