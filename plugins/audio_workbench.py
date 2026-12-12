@@ -51,6 +51,12 @@ def register(app, C):
         return d
 
     CHANNEL_SUFFIX = re.compile(r"_(Exh|Eng|Int|InL|InR)$", re.I)
+    PART_CODES = ("Exh", "Eng", "Int")  # onderdelen die fh6synth kan bouwen (channels.CHANNEL_TYPES[..]['build'])
+
+    def bank_part(meta):
+        """Onderdeelcode (Exh/Eng/Int/...) van een bank, uit de zipnaam; standaard Exh."""
+        import channels
+        return channels.code_from_zip_name(str(meta.get("name") or "")) or "Exh"
 
     def engine_base(name):
         """G_I5NM_Foo_Stock_1_Exh -> G_I5NM_Foo_Stock_1"""
@@ -394,7 +400,8 @@ def register(app, C):
         if not got.get("engine_zip"):
             enc = [t["tree"] for t in got["tried"] if t["encrypted"]]
             raise HTTPException(400, "Klonen kan niet: " + ("de zip in " + " en ".join(enc) + " is door de game versleuteld"
-                                if enc else "er is geen zip voor deze motor") + ".")
+                                if enc else "er is geen zip voor deze motor") + ". Zet eerst een gewone (niet-versleutelde) kopie in "
+                                "mediapc/Audio/EngineSynth (de game zelf gebruikt die dan in plaats van de media-versie); ontsleutelen kan ModLab niet.")
         old_part = got["engine"]
         avoid = [engine_base(old_part)]
         exists = getattr(C, "engine_exists", None)
@@ -591,7 +598,7 @@ def register(app, C):
         tail = re.sub(r"[^A-Za-z0-9]+", "_", str(vehicle or "")).strip("_") or "Auto"
         return f"{prefix}_{tail}_Mod_1"[:60]
 
-    def check_name(name, cyl=None, avoid=()):
+    def check_name(name, cyl=None, avoid=(), code="Exh"):
         """Controleer een motornaam (zonder kanaalsuffix). -> (problems, warnings, parsed)."""
         name, problems, warnings = str(name or "").strip(), [], []
         parsed = {}
@@ -608,7 +615,7 @@ def register(app, C):
         if len(name) > 60:
             problems.append("Naam is te lang (max. 60 tekens).")
         if not problems:
-            info = carindex.parse_engine_name(name + "_Exh") or {}
+            info = carindex.parse_engine_name(f"{name}_{code}") or {}
             parsed = {k: info.get(k, "") for k in ("fuel", "layout", "aspiration", "era")}
             if not parsed.get("layout"):
                 warnings.append("Het tweede deel (bv. V10NM) wordt niet als motorindeling herkend; de game laadt de motor "
@@ -623,12 +630,14 @@ def register(app, C):
         return problems, warnings, parsed
 
     @app.get("/api/workbench/name-check")
-    def wb_name_check(name: str = "", vehicle: str = "", bank_id: str = "", cyl: int = 0):
-        exhaust, avoid, rcyl = "", [], cyl or None
+    def wb_name_check(name: str = "", vehicle: str = "", bank_id: str = "", cyl: int = 0, part: str = ""):
+        exhaust, avoid, rcyl, code = "", [], cyl or None, part if part in PART_CODES else ""
         if re.fullmatch(r"[0-9a-f]{12}", bank_id or "") and (BANKS / bank_id / "meta.json").is_file():
             m = json.loads((BANKS / bank_id / "meta.json").read_text())
             rcyl = rcyl or m.get("cyl")
             avoid.append(engine_base(m.get("name")))
+            code = code or bank_part(m)
+        code = code or "Exh"
         if vehicle:
             info = read_asset(vehicle, "car_xml").get("info") or {}
             exhaust = info.get("exhaust") or ""
@@ -636,11 +645,11 @@ def register(app, C):
         exists = getattr(C, "engine_exists", None)
         if exists and name and exists(name):
             avoid.append(name)
-        problems, warnings, parsed = check_name(name, rcyl, avoid)
+        problems, warnings, parsed = check_name(name, rcyl, avoid, code)
         base = (name or "").strip()
         return {"valid": not problems, "problems": problems, "warnings": warnings, "parsed": parsed,
                 "suggestion": suggest_engine_name(vehicle, exhaust),
-                "files": [f"{base}_Exh.zip", f"{base}_Exh.xml"] if not problems else [],
+                "part": code, "files": [f"{base}_{code}.zip", f"{base}_{code}.xml"] if not problems else [],
                 "car_xml": (re.sub(r"[^A-Za-z0-9._-]+", "_", vehicle) + "-Engine.xml") if vehicle else None}
 
     def post_workbench(cfgdir: Path):
@@ -783,13 +792,19 @@ def register(app, C):
     @app.post("/api/workbench/build")
     async def wb_build(body: dict):
         name = (body.get("name") or "").strip()
-        problems, _w, _p = check_name(name)
+        problems, _w, _p = check_name(name, code=str(body.get("part") or "Exh") if body.get("part") in PART_CODES else "Exh")
         if problems:
             raise HTTPException(400, "Motornaam: " + " ".join(problems))
         reference_id = body.get("reference_id")
         if not reference_id:
             raise HTTPException(400, "Kies een referentiebank; de RPM-punten en loopcycli daarvan worden hergebruikt.")
         reference_meta = json.loads((bank_dir(reference_id) / "meta.json").read_text())
+        part = str(body.get("part") or "").strip() or bank_part(reference_meta)
+        if part not in PART_CODES:
+            import channels
+            t = channels.CHANNEL_TYPES.get(part)
+            raise HTTPException(400, f"Onderdeel {part}{' (' + t['label'] + ')' if t else ''} kan nog niet gebouwd worden; "
+                                     f"kies {', '.join(PART_CODES)}.")
         cyl = int(body.get("cyl") or reference_meta.get("cyl") or 8)
         if not 1 <= cyl <= 16:
             raise HTTPException(400, "Cilinders moet tussen 1 en 16 liggen.")
@@ -853,7 +868,7 @@ def register(app, C):
         # niet automatisch een reden om de bestaande XML-instelling te overschrijven.
         channel["min_rpm"] = None
         config = {"name": name, "cylinders": cyl, "peak_db": float(body.get("peak_db", -3)),
-                  "out": "out", "channels": {"Exh": channel}}
+                  "out": "out", "channels": {part: channel}}
         engine_template = asset_root / "engine_xml.xml"
         car_template = asset_root / "car_xml.xml"
         if not engine_template.is_file() or not car_template.is_file():
@@ -877,7 +892,7 @@ def register(app, C):
         import asyncio
         asyncio.create_task(C.run_cli(jid, C.TOOL / SCRIPT,
             ["build", "config.json", "--wav-preview"], cfg, append=True, post=post_workbench))
-        return {"id": jid, "name": name, "cyl": cyl, "reference": reference_meta["name"],
+        return {"id": jid, "name": name, "part": part, "cyl": cyl, "reference": reference_meta["name"],
                 "reference_rpm_points": {role: channel[role].get("loops", []) for role in ("Acc", "Dec")},
                 "template_xml": engine_template.is_file(), "car_xml": car_template.is_file()}
 
