@@ -378,6 +378,59 @@ def register(app, C):
                 "suggested_name": got.get("suggested_name"), "engine": got["engine"], "zip_tree": got.get("zip_tree"),
                 "xml_tree": got.get("xml_tree"), "xml_only": bool(meta.get("xml_only")), "note": note}
 
+    @app.post("/api/workbench/clone")
+    async def wb_clone(body: dict):
+        """Eigen kopie van het originele motoronderdeel van een auto (bij stap 01, naast 'Importeer als basis').
+
+        body: code, engine (optioneel), tree (optioneel), name (nieuwe naam zonder kanaalsuffix).
+        Resultaat is een afgeronde 'job' met zip + xml onder de nieuwe naam en de auto-xml die ernaar verwijst,
+        zodat je hem in stap 06 net als een build kunt installeren (inclusief zipmanifest.user.xml)."""
+        export = getattr(C, "cars_export_for_base", None)
+        if export is None:
+            raise HTTPException(500, "Game-koppeling niet geladen.")
+        name = str(body.get("name") or "").strip()
+        got = await asyncio.to_thread(export, str(body.get("code") or ""), body.get("engine") or None,
+                                      body.get("tree") or None)
+        if not got.get("engine_zip"):
+            enc = [t["tree"] for t in got["tried"] if t["encrypted"]]
+            raise HTTPException(400, "Klonen kan niet: " + ("de zip in " + " en ".join(enc) + " is door de game versleuteld"
+                                if enc else "er is geen zip voor deze motor") + ".")
+        old_part = got["engine"]
+        avoid = [engine_base(old_part)]
+        exists = getattr(C, "engine_exists", None)
+        if exists and name and exists(name):
+            avoid.append(name)
+        problems, warnings, _ = check_name(name, got.get("cyl"), avoid)
+        if problems:
+            raise HTTPException(400, "Naam: " + " ".join(problems))
+        try:
+            code, zname, zdata = await asyncio.to_thread(core.clone_part, got["engine_zip"], name)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        new_part = zname[:-4]
+        jid = uuid.uuid4().hex[:12]
+        cfg = C.JOBS / jid / "cfg"
+        es, mc = cfg / "out" / "mediapc" / "Audio" / "EngineSynth", cfg / "out" / "mediapc" / "Audio" / "ModularCars"
+        es.mkdir(parents=True); mc.mkdir(parents=True)
+        (es / zname).write_bytes(zdata)
+        (es / (new_part + ".xml")).write_bytes(Path(got["engine_xml"]).read_bytes())
+        car_text = Path(got["car_xml"]).read_text(encoding="utf-8-sig")
+        car_new, n_ref = core.retarget_car_xml(car_text, old_part, new_part)
+        car_name = clean(Path(got["car_xml"]).name, "auto-Engine.xml")
+        (mc / car_name).write_text(car_new, encoding="utf-8", newline="\r\n")
+        audio.post_install(cfg)
+        log = [f"Kloon van {old_part} ({'zip uit ' + str(got.get('zip_tree'))}) -> {new_part}",
+               f"Onderdeel herkend als {code}; {zname} en {new_part}.xml geschreven.",
+               f"{car_name}: {n_ref} verwijzing(en) naar {old_part} omgezet naar {new_part}."]
+        if not n_ref:
+            log.append("! De auto-xml verwees niet naar dit onderdeel; alleen de zip + xml zijn gekloond.")
+        log += [f"! {w}" for w in warnings]
+        (C.JOBS / jid / "log.txt").write_text("\n".join(log) + "\n")
+        C.newjob(jid, ID, "workbench-clone", [name])
+        C.setstatus(jid, "done", 0)
+        return {"id": jid, "name": new_part, "from": old_part, "channel": code, "car_xml": car_name,
+                "references_changed": n_ref, "warnings": warnings, "files": [zname, new_part + ".xml", car_name]}
+
     @app.get("/api/workbench/banks")
     def wb_banks():
         out = []

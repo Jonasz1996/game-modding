@@ -187,3 +187,13 @@ Deel alleen audio die van **jezelf** is of die een vrije licentie heeft (**CC0**
 - Bij veel bijgeluid kan de detectie het spoor kwijtraken. Controleer met `analyze` en geef `rpm_start`/`rpm_end` op.
 - Een volledige build duurt ongeveer een minuut per kanaal, door de encoder in pure Python.
 - Nog niet in de game getest; zie de open punten in `../FORMAT.md`.
+
+## Eigen kopie van een origineel onderdeel (klonen)
+In de GUI (stap 01, bij een auto): naam invullen + **Kloon naar eigen kopie**. De leesbare zip (mediapc) wordt onder de nieuwe naam
+gekopieerd (`core.clone_part`: herkent Exh/Eng/Int/Trn/Tbo/DSC/CSC, hernoemt alle bestanden en verwijzingen erin), de auto-xml wordt
+omgezet (`core.retarget_car_xml`: alleen Stock/Street/Sport/Race-verwijzingen naar het oude onderdeel) en het resultaat staat als
+installeerbare kopie in stap 06. De originele bestanden worden niet aangeraakt.
+
+Bij **Installeer in game** wordt `zipmanifest.user.xml` (game-root) bijgewerkt met de nieuwe/gewijzigde zips (`zipmanifest.apply_bytes`):
+alleen toevoegen/vervangen van de eigen regels, BOM en CRLF blijven behouden, het bestand zit in de back-up en wordt door
+**Terugzetten** hersteld. Uitzetten kan met het vinkje "zipmanifest.user.xml bijwerken" (API: `manifest: false`).

@@ -695,6 +695,7 @@ def register(app, C, carindex, fsmod):
     # ---------------------------------------------------------- installeren in de game (schrijven)
     BACKUPS = C.DATA / "backups"
     ALLOWED = ("mediapc/Audio/EngineSynth", "mediapc/Audio/ModularCars")
+    MANIFEST = "zipmanifest.user.xml"  # in de game-root: de ZipLoader laadt alleen zips die hierin staan
 
     def job_files(jid):
         if not re.fullmatch(r"[0-9a-f]{12}", jid or ""):
@@ -749,9 +750,32 @@ def register(app, C, carindex, fsmod):
                              "old_size": fs.size(target) if exists else None, "local": f})
         except Exception as e:
             raise fs_error(e)
+        # zipmanifest.user.xml: nieuwe/gewijzigde zips moeten erin staan (path, directory-offset, grootte)
+        mf, mf_note = None, None
+        zips = [p for p in plan if p["rel"].startswith("mediapc/Audio/EngineSynth/") and p["rel"].lower().endswith(".zip")]
+        if zips and body.get("manifest", True):
+            try:
+                import zipmanifest
+                ents = [zipmanifest.entry(str(p["local"]), "mediapc/audio/enginesynth/" + p["local"].name) for p in zips]
+                real = fs.find(MANIFEST)
+                if real:
+                    raw = fs.read_bytes(real)
+                    new, added, changed = zipmanifest.apply_bytes(raw, ents)
+                    mf = {"target": real, "raw": raw, "new": new, "added": added, "changed": changed}
+                else:
+                    mf_note = MANIFEST + " niet gevonden in de game-map: niet bijgewerkt (de zips worden dan mogelijk niet geladen)"
+            except HTTPException:
+                raise
+            except Exception as e:
+                raise fs_error(e)
         view = [{k: v for k, v in p.items() if k != "local"} for p in plan]
+        if mf:
+            todo = mf["added"] + mf["changed"]
+            view.append({"rel": MANIFEST, "target": mf["target"], "exists": True, "size": len(mf["new"]),
+                         "old_size": len(mf["raw"]),
+                         "note": (f"{mf['added']} zip(s) toevoegen, {mf['changed']} bijwerken" if todo else "al correct, ongewijzigd")})
         if dry:
-            return {"dry_run": True, "source": fs.desc, "files": view}
+            return {"dry_run": True, "source": fs.desc, "files": view, "manifest_note": mf_note}
         stamp = time.strftime("%Y%m%d_%H%M%S")
         bdir = BACKUPS / stamp
         (bdir / "files").mkdir(parents=True, exist_ok=True)
@@ -770,11 +794,20 @@ def register(app, C, carindex, fsmod):
                     raise HTTPException(502, f"controle mislukt: {p['target']} heeft na het schrijven een andere grootte")
                 (manifest["written"] if p["exists"] else manifest["added"]).append(p["target"])
                 (bdir / "manifest.json").write_text(json.dumps(manifest, indent=1))
+            if mf and (mf["added"] or mf["changed"]):
+                dst = bdir / "files" / mf["target"]
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(mf["raw"])
+                manifest["backed_up"].append(mf["target"])
+                fs.write_bytes(mf["target"], mf["new"])
+                if fs.size(mf["target"]) != len(mf["new"]):
+                    raise HTTPException(502, f"controle mislukt: {mf['target']} heeft na het schrijven een andere grootte")
+                manifest["written"].append(mf["target"])
         except Exception as e:
             (bdir / "manifest.json").write_text(json.dumps({**manifest, "error": str(e)[:300]}, indent=1))
             raise fs_error(e)
         (bdir / "manifest.json").write_text(json.dumps(manifest, indent=1))
-        return {"dry_run": False, "backup": stamp, "files": view, "source": fs.desc,
+        return {"dry_run": False, "backup": stamp, "files": view, "source": fs.desc, "manifest_note": mf_note,
                 "written": len(manifest["written"]) + len(manifest["added"])}
 
     def read_manifest(bid):
@@ -806,7 +839,7 @@ def register(app, C, carindex, fsmod):
         done = []
         try:
             for rel in man.get("backed_up", []):
-                if rel.rsplit("/", 1)[0] not in ALLOWED_REAL(man):
+                if rel.rsplit("/", 1)[0] not in ALLOWED_REAL(man) and rel.lower() != MANIFEST:
                     continue
                 fs.write_bytes(rel, (bdir / "files" / rel).read_bytes())
                 done.append("terug: " + rel)
