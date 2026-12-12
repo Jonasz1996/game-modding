@@ -197,3 +197,8 @@ installeerbare kopie in stap 06. De originele bestanden worden niet aangeraakt.
 Bij **Installeer in game** wordt `zipmanifest.user.xml` (game-root) bijgewerkt met de nieuwe/gewijzigde zips (`zipmanifest.apply_bytes`):
 alleen toevoegen/vervangen van de eigen regels, BOM en CRLF blijven behouden, het bestand zit in de back-up en wordt door
 **Terugzetten** hersteld. Uitzetten kan met het vinkje "zipmanifest.user.xml bijwerken" (API: `manifest: false`).
+
+## Bouwen per onderdeel (Exh / Eng / Int)
+De GUI (stap 06) kiest het onderdeel dat je bouwt (standaard afgeleid van de zipnaam van de basisbank): `Exh` uitlaat, `Eng` motor, `Int` inlaat.
+Naam, bestanden (`<naam>_<code>.zip/.xml`) en de verwijzing in de auto-xml (Exhaust/Engine/Intake) volgen daaruit; Trn/Tbo/DSC/CSC worden herkend
+maar geweigerd met een duidelijke melding. Via de config kunnen meerdere onderdelen in één build: `"channels": {"Eng": {...}, "Int": {...}}`.
