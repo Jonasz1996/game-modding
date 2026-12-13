@@ -512,6 +512,12 @@ def register(app, C):
             b = end if end is not None else c["dur"]
             seg = rt.segment_rpm(c["times"], c["rpms"], a, b)
             r0, r1 = seg["rpm_start"], seg["rpm_end"]
+            ct, cr = np.asarray(c["times"], float), np.asarray(c["rpms"], float)
+            mm = (ct >= a) & (ct <= b)
+            spread = None
+            if mm.sum() >= 5:
+                lo_, hi_ = np.percentile(cr[mm], [10, 90])
+                spread = round(float((hi_ - lo_) / max(float(np.median(cr[mm])), 1.0)), 3)
             offs, sc = an.segment(x, r0, r1, cylinders=cyl)  # nu met bekende begin/eind-rpm als anker
             L = np.diff(offs)
             if not len(L):
@@ -520,7 +526,8 @@ def register(app, C):
                     "granule_rpm_start": round(an.len_to_rpm(L[0])), "granule_rpm_end": round(an.len_to_rpm(L[-1])),
                     "granules": int(len(L)), "ncc": round(float(np.mean(sc)), 2),
                     "weak": int(an.segment.weak), "dur": round(len(x) / SR, 2), "mode": an.segment.mode,
-                    "octave": c["octave"], "octave_confidence": c["octave_confidence"]}
+                    "octave": c["octave"], "octave_confidence": c["octave_confidence"],
+                    "rpm_spread": spread}
         except HTTPException:
             raise
         except Exception as e:

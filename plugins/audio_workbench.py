@@ -794,6 +794,25 @@ def register(app, C):
                 f"In de build ligt idle {ib:+.0f} dB t.o.v. Acc_01-03, in het origineel {ir:+.0f} dB. "
                 + ("Idle overheerst dan het hele toerentalbereik (klinkt als 'alles is idle'). " if ib > ir else "Idle klinkt daardoor te zacht. ")
                 + f"Voorstel: herbouw met 'Idle t.o.v. laagste Acc' = {ir:+.0f} dB.", {"param": "idle_rel_db", "value": ir})
+        # 0a2) overgang idle -> eerste Acc-loop en niveau van die eerste loop
+        accs = sorted([r for r in built if r["group"] == "Acc" and r.get("rpm")], key=lambda r: r["rpm"])
+        irpm = extra.get("idle_rpm")
+        if irpm and accs:
+            gap = accs[0]["rpm"] - irpm
+            if gap > 450:
+                add("middel", "Idle", f"Grote sprong van idle ({irpm} rpm) naar de eerste Acc-loop ({accs[0]['rpm']} rpm)",
+                    f"{gap} rpm zonder tussenliggend geluid: bij optrekken uit stilstand hoor je een plotselinge klankwissel. "
+                    "Voorstel: begin de Acc-selectie in stap 04 lager (dicht bij het idle-toerental) of stel het idle-toerental "
+                    "in op wat de RPM-curve van je idle-stuk laat zien.", {"param": "acc_start_lager"})
+        if len(accs) >= 4:
+            dbs = [r["db"] for r in accs if r.get("db") is not None]
+            if len(dbs) >= 4:
+                nxt = float(np.median(dbs[1:4]))
+                if nxt - dbs[0] >= 8:
+                    add("middel", "Acc", f"Eerste Acc-loop ({accs[0]['rpm']} rpm) is {nxt - dbs[0]:.0f} dB zachter dan de volgende",
+                        "Hoorbare niveausprong net na idle. Meestal begint de Acc-selectie te vroeg (voor de gasgeef-aanzet) "
+                        "of is de eerste loop uit een rustig stuk geknipt. Voorstel: start de Acc-selectie iets later of kies "
+                        "een luider stuk voor het laagste toerental.", {"param": "bron_ander_stuk", "rpms": [accs[0]["rpm"]]})
         # 0b) klankkleur moet mee stijgen met het toerental (zoals in het origineel)
         for grp in ("Acc", "Dec"):
             def slope(rows):
@@ -891,6 +910,9 @@ def register(app, C):
                 if idb is not None:
                     idle_extra["idle_rel_built"] = round(idb - float(np.mean([r["db"] for r in lows])), 1)
                     idle_extra["idle_rel_ref"] = ref_idle_rel_db(ref_meta)
+                mi = re.search(r"_(\d{3,5})(?:_ADPCM)?\.wav$", iw[0].name)
+                if mi:
+                    idle_extra["idle_rpm"] = int(mi.group(1))
         except Exception:
             idle_extra = {}
         for r in built:
