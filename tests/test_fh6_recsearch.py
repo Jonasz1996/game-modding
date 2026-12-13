@@ -5,7 +5,8 @@
 - zoeknaam uit de autocode, startlijst per auto, voorkeurskanalen bewaren
 - voor-score op titel/kanaal/duur met badges (onboard, muziek, praten, aftermarket, Doppler, game)
 - 'eerder gebruikt' uit de ruwe opnames van een build voor dezelfde auto
-- score na download op een synthetische opname (idle, sweep omhoog, sweep omlaag): regio's, clipping, praten"""
+- score na download op een synthetische opname (idle, sweep omhoog, sweep omlaag): regio's, clipping, praten
+- R5-9 rustig optrekken: zoekknop, voor-score met focus 'low', 'Acc laag' (1000-3500 rpm), turbo uit de autolijst"""
 import json
 import os
 import sys
@@ -102,6 +103,9 @@ check("model uit code: BMW_M3_21 -> BMW M3 2021", RS.model_from_code("BMW_M3_21"
 check("model uit code: FER_458Speciale_14 -> Ferrari 458 Speciale 2014",
       RS.model_from_code("FER_458Speciale_14") == "Ferrari 458 Speciale 2014", RS.model_from_code("FER_458Speciale_14"))
 check("model uit code: onbekend merk blijft leesbaar", RS.model_from_code("XYZ_Foo") == "XYZ Foo", RS.model_from_code("XYZ_Foo"))
+check("model uit code: C63AMGCoupe en GT3RS in losse woorden", RS.model_from_code("MER_C63AMGCoupe_16") == "Mercedes C63 AMG Coupe 2016"
+      and RS.model_from_code("POR_911GT3RS_19") == "Porsche 911 GT3 RS 2019", (RS.model_from_code("MER_C63AMGCoupe_16"),
+                                                                             RS.model_from_code("POR_911GT3RS_19")))
 known = RS.load_known()
 car, vids = RS.known_for(known, "BMW_M3_21")
 check("startlijst: M3 G80 met 3 video's (AutoTopNL, Speedhaus, dyno)", car and car["model"] == "BMW M3 G80" and len(vids) == 3,
@@ -110,6 +114,10 @@ car, vids = RS.known_for(known, "MER_AMGGTR_17")
 check("startlijst: AMG GT R met Automann-TV en Fi-varianten", car and {"Sve8Lz4iqHw", "SwH-X61k9AU", "WbvereK82iw"} <= {v["id"] for v in vids})
 check("startlijst: 458 via codepatroon", RS.known_for(known, "FER_458Speciale_14")[0] is not None)
 check("startlijst: andere auto heeft niets", RS.known_for(known, "AUD_R8_20") == (None, []))
+car, vids = RS.known_for(known, "MER_C63AMGCoupe_16")
+c63acc = next((v for v in vids if v["id"] == "KLFesRJsyX4"), {}).get("roles", {}).get("Acc", {})
+check("startlijst: C63 (testronde 5) met AutoTopNL-Acc, bruikbaar pas vanaf 3697 rpm", car and car["model"] == "Mercedes-AMG C63 S Coupe"
+      and {"KLFesRJsyX4", "ZMiihDXx8u0", "fw-1Jr4O8DE"} == {v["id"] for v in vids} and c63acc.get("usable_rpm") == [3697, 6598], vids)
 check("startlijst: alleen metadata (geen audiobestanden)", all(set(v) <= {"id", "car", "channel", "dur", "title", "build", "roles",
                                                                          "aftermarket", "note", "note_en", "title_known"}
                                                                 for v in known["videos"]))
@@ -162,10 +170,40 @@ check("API voor-score: 2 resultaten, goede eerst hoger", r.status_code == 200 an
       > r.json()["results"][1]["score"], r.text[:300])
 check("API voor-score: zonder results -> 400", client.post("/api/recsearch/prescore", json={}).status_code == 400)
 
+# R5-9: rustig optrekken (focus 'low')
+C63 = "Mercedes-AMG C63 S Coupe"
+L = lambda title, dur=240, vid="x", focus="low": RS.prescore({"id": vid, "title": title, "channel": "", "dur": dur}, "Acc", C63,  # noqa: E731
+                                                            RS.DEFAULT_PREFS, kid, False, focus)
+lo_rpm = L("Mercedes-AMG C63 S Coupe low rpm acceleration sound")
+pov = L("Mercedes-AMG C63 S Coupe POV drive | pure sound", 620)
+launch = L("Mercedes-AMG C63 S launch control 0-300 km/h", 200)
+check("rustig optrekken: 'low rpm' en 'POV drive' ruim boven launch/0-300", min(lo_rpm["score"], pov["score"]) >= launch["score"] + 25,
+      (lo_rpm["score"], pov["score"], launch["score"]))
+check("rustig optrekken: badges 'laag toerental' en 'vooral hoog toerental?'", "low" in {b["key"] for b in lo_rpm["badges"]}
+      and "high" in {b["key"] for b in launch["badges"]} and lo_rpm.get("focus") == "low", (lo_rpm["badges"], launch["badges"]))
+check("rustig optrekken: zonder focus blijft launch een goede Acc-titel", L("Mercedes-AMG C63 S launch control 0-300 km/h", 200,
+      focus="")["score"] > launch["score"] + 20)
+check("rustig optrekken: rit van 6-15 min telt niet tegen", pov["score"] >= L("Mercedes-AMG C63 S Coupe POV drive | pure sound", 240)["score"] - 5)
+gtr = L("2019 AMG GT R (585hp) - 0-300 km/h RACE START", 294, "Sve8Lz4iqHw")
+gtr0 = L("2019 AMG GT R (585hp) - 0-300 km/h RACE START", 294, "Sve8Lz4iqHw", "")
+check("rustig optrekken: bekend Acc-stuk dat pas vanaf 3700 rpm bruikbaar is telt niet als laag", gtr0["roles"]["Acc"] - gtr["roles"]["Acc"] >= 30,
+      (gtr0["roles"]["Acc"], gtr["roles"]["Acc"]))
+check("rustig optrekken: andere rollen ongewijzigd", lo_rpm["roles"]["Idle"] == L("Mercedes-AMG C63 S Coupe low rpm acceleration sound",
+                                                                                     focus="")["roles"]["Idle"])
+r = client.post("/api/recsearch/prescore", json={"role": "Acc", "model": C63, "focus": "low", "results": [
+    {"id": "launch00001", "title": "Mercedes-AMG C63 S launch control 0-300 km/h", "channel": "x", "dur": 200},
+    {"id": "povdrive001", "title": "Mercedes-AMG C63 S Coupe POV drive | pure sound", "channel": "y", "dur": 620}]})
+check("API voor-score met focus 'low'", r.status_code == 200 and r.json()["focus"] == "low"
+      and r.json()["results"][1]["score"] > r.json()["results"][0]["score"], r.text[:300])
+
 # ---------------------------------------------------------------- voorkeurskanalen
 cfg = client.get("/api/recsearch/config").json()
-check("config: zoektermen per rol (Acc 4, Idle 2, Dec 3, fly-by met Doppler)",
-      [len(cfg["terms"][k]) for k in ("Acc", "Idle", "Dec")] == [4, 2, 3] and cfg["terms"]["Dec"][2].get("doppler"))
+check("config: zoektermen per rol (Acc 5, Idle 2, Dec 3, fly-by met Doppler)",
+      [len(cfg["terms"][k]) for k in ("Acc", "Idle", "Dec")] == [5, 2, 3] and cfg["terms"]["Dec"][2].get("doppler"))
+lowt = cfg["terms"]["Acc"][4]
+check("config: R5-9 knop 'rustig optrekken 1000–3500 rpm' (focus laag, ook POV drive, turbo, NL/EN)",
+      lowt.get("focus") == "low" and lowt.get("label") == "rustig optrekken 1000–3500 rpm" and lowt.get("label_en")
+      and lowt.get("also") == ["{model} POV drive"] and lowt.get("turbo") and "{model}" in lowt["q"] and cfg.get("low_band") == [1000, 3500], lowt)
 check("config: standaard voorkeurskanalen", cfg["prefs"]["channels"]["Acc"] == ["AutoTopNL", "Automann-TV"]
       and cfg["prefs"]["channels"]["Dec"] == ["Automann-TV", "Speedhaus"])
 r = client.post("/api/recsearch/prefs", json={"channels": {"Acc": "AutoTopNL, Mijn Kanaal", "Idle": ["Speedhaus"], "Dec": []}})
@@ -205,6 +243,34 @@ check("aanbevolen: bekende video krijgt de build ook", next(v for v in rec["vide
 check("aanbevolen: onbruikbare dyno-video onderaan", ids[-1] == "e_4_S4gzaZ0", ids)
 check("aanbevolen: onbekende auto -> model uit code, geen video's",
       client.get("/api/recsearch/recommended", params={"vehicle": "AUD_R8_20"}).json()["model"] == "Audi R8 2020")
+check("aanbevolen: zonder autolijst geen motorinfo", rec.get("engine") is None)
+(DATA / "cars").mkdir(parents=True, exist_ok=True)
+(DATA / "cars" / "index.json").write_text(json.dumps({"cars": [
+    {"code": "MER_C63AMGCoupe_16", "aspiration": "biturbo", "layout": "V8", "fuel": "G"},
+    {"code": "BMW_M3_21", "aspiration": "biturbo", "layout": "I6", "fuel": "G"},
+    {"code": "FER_458Speciale_14", "aspiration": "atmosferisch", "layout": "V8", "fuel": "G"}]}))
+jid2 = "0123456789cd"
+jd2 = JOBS / jid2
+(jd2 / "cfg").mkdir(parents=True, exist_ok=True)
+(jd2 / "raw").mkdir(parents=True, exist_ok=True)
+(jd2 / "cfg" / "config.json").write_text(json.dumps({"vehicle": "MER_C63AMGCoupe_16", "channels": {}}))
+(jd2 / "raw" / "index.json").write_text(json.dumps([
+    {"file": "a.wav", "label": "x", "kind": "youtube", "url": "https://www.youtube.com/watch?v=KLFesRJsyX4", "title": "C63",
+     "channel": "AutoTopNL", "roles": ["Exh Acc", "Exh Dec"]},
+    {"file": "b.wav", "label": "y", "kind": "youtube", "url": "https://www.youtube.com/watch?v=yyyyyyyyyyy", "title": "C63 rustig",
+     "channel": "Iemand", "roles": ["Exh AccLow", "Eng AccLow"]}]))
+modlab.C.newjob(jid2, "audio_workbench", "workbench-build", ["G_V8TT_MER_C63_Mod_1"])
+with __import__("contextlib").closing(modlab.C.db()) as db, db:
+    db.execute("UPDATE jobs SET status='done' WHERE id=?", (jid2,))
+rc63 = client.get("/api/recsearch/recommended", params={"vehicle": "MER_C63AMGCoupe_16"}).json()
+check("aanbevolen: turbo uit de autolijst (C63 biturbo)", (rc63.get("engine") or {}).get("turbo") is True
+      and rc63["engine"]["aspiration"] == "biturbo" and rc63["model"] == C63, rc63.get("engine"))
+check("aanbevolen: atmosferische 458 is geen turbo", client.get("/api/recsearch/recommended", params={
+    "vehicle": "FER_458Speciale_14"}).json()["engine"]["turbo"] is False)
+low_used = next((v for v in rc63["videos"] if v["id"] == "yyyyyyyyyyy"), {})
+check("aanbevolen: extra stuk voor laag toerental uit een build telt als Acc 'gebruikt'",
+      low_used.get("roles", {}).get("Acc", {}).get("verdict") == "gebruikt" and "laag toerental" in low_used["roles"]["Acc"].get("note", "")
+      and low_used.get("used_in") == ["G_V8TT_MER_C63_Mod_1"], low_used)
 
 # ---------------------------------------------------------------- praat-detectie (ritme 3-8 Hz)
 n = SR * 20
@@ -267,6 +333,40 @@ talky = [a for a in idle2.get("alts", []) if a.get("start", 99) < 8]
 check("score: het stuk met praten staat lager, met reden", talky and talky[0]["score"] < idle2.get("score", 0)
       and any("praten" in w[0] for w in talky[0]["why"]), talky)
 check("score: fout pad -> 400", client.post("/api/recsearch/score", json={"path": "/etc/passwd"}).status_code == 400)
+check("score: 'Acc laag' aanwezig met band 1000-3500", R.get("AccLow", {}).get("band") == [1000, 3500] and d.get("low_band") == [1000, 3500])
+rb = client.post("/api/recsearch/score", json={"path": str(src), "cyl": 8, "engine": "petrol", "method": "blip"})
+check("score: methode hoort bij de cache-sleutel (blip is een eigen berekening)", rb.status_code == 200 and rb.json().get("method") == "blip"
+      and d.get("method") == "new", (rb.status_code, rb.json().get("method"), d.get("method")))
+
+# R5-9: volgas-opname van een turbomotor (pas vanaf ~3700 rpm) en een rustige optrekker 1000->3600 rpm
+f_ = lambda v, sec: np.full(int(sec * SR), float(v))  # noqa: E731
+g_ = lambda a, b, sec: np.geomspace(a, b, int(sec * SR))  # noqa: E731
+turbo = np.concatenate([f_(750, 6), g_(750, 3700, 0.3), g_(3700, 6600, 3), f_(6600, .3), g_(6600, 1500, 3), g_(1500, 750, .5), f_(750, 5)])
+gentle = np.concatenate([f_(750, 5), g_(750, 1000, .5), g_(1000, 3600, 8), f_(3600, 1), g_(3600, 1200, 4), g_(1200, 750, .5), f_(750, 5)])
+outs = {}
+for nm, cv, seed in (("rs_turbo.wav", turbo, 1), ("rs_gentle.wav", gentle, 2)):
+    xx = engine_like(cv, 8, seed=seed, var=0.08)
+    write_wav(UPLOAD / nm, 0.5 * xx / np.max(np.abs(xx)))
+    rr = client.post("/api/recsearch/score", json={"path": str(UPLOAD / nm), "cyl": 8, "engine": "petrol"})
+    outs[nm] = rr.json()["roles"] if rr.status_code == 200 else {}
+    print("     ", nm, {k: (v.get("score"), (v.get("usable") or {}).get("lo"), (v.get("usable") or {}).get("hi"), v.get("cover"))
+                        for k, v in outs[nm].items()})
+ta, tl_ = outs["rs_turbo.wav"].get("Acc", {}), outs["rs_turbo.wav"].get("AccLow", {})
+ga, gl = outs["rs_gentle.wav"].get("Acc", {}), outs["rs_gentle.wav"].get("AccLow", {})
+check("R5-9: volgas-turbo: Acc goed maar pas vanaf ~3700 rpm bruikbaar, geen 'Acc laag'", ta.get("score", 0) >= 70
+      and (ta.get("usable") or {}).get("lo", 0) >= 3400 and tl_.get("score", 99) < 20, (ta, tl_))
+check("R5-9: rustige optrekker dekt 1000-3500 rpm ('Acc laag' >= 80)", gl.get("score", 0) >= 80 and gl.get("cover", 0) >= 0.8
+      and (gl.get("usable") or {}).get("lo", 9999) <= 1300 and gl.get("n_band", 0) >= 60, gl)
+check("R5-9: 'Acc laag' noemt hetzelfde stuk als Acc als dat de rustige optrekker is", gl.get("same_as_acc") is True
+      and gl.get("start") == ga.get("start"))
+cv, nb_ = RS.band_cover(np.geomspace(1000, 3500, 200))
+cv2, _ = RS.band_cover(np.geomspace(2000, 3500, 80))
+check("band_cover: heel band 100 %, 2000-3500 rpm ~45 %, boven het band niets", cv == 1.0 and nb_ == 200 and 0.4 <= cv2 <= 0.5
+      and RS.band_cover([3600, 5000]) == (0.0, 0), (cv, cv2))
+s_hi, _ = RS.low_score(1.0, 120, True)
+s_lo, why_lo = RS.low_score(0.3, 10, True)
+check("low_score: heel band met veel cycli goed, klein stukje zwak, niets = 0", s_hi >= 95 and s_lo < 45 and RS.low_score(0, 0, True)[0] == 0,
+      (s_hi, s_lo, why_lo))
 check("score: oude methode geweigerd", client.post("/api/recsearch/score", json={"path": str(src), "method": "old"}).status_code == 400)
 
 # losse scoreregels
