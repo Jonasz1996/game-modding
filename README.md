@@ -72,9 +72,15 @@ MODLAB_DATA=./data .venv/bin/uvicorn app:app --port 8000
 .venv/bin/python tests/smoke_test.py                                   # snelle zelftest
 ```
 
-## nginx + HTTPS
+## nginx + HTTPS (zonder login, alleen thuisnetwerk)
 
-Gebruik Nginx Proxy Manager of plain nginx met `auth_basic` + TLS. De container luistert op `127.0.0.1:8000`.
+ModLab heeft zelf geen login. De container luistert op `127.0.0.1:8000`; nginx (of Nginx Proxy Manager) zet hem in je
+netwerk. Standaard zonder wachtwoord, maar alleen bereikbaar vanaf je thuisnetwerk: ModLab kan bestanden schrijven,
+jobs draaien en via SMB bij de game-pc, dus zet hem nooit zonder login of IP-beperking open op internet.
+In Nginx Proxy Manager: Access List met alleen "Allow 192.168.0.0/16" (geen gebruikers) in plaats van een wachtwoord.
+
+Je data (banks, jobs, opnames, instellingen) staat in `./data` naast `docker-compose.yaml` en blijft bij
+`git pull` + `docker compose up -d --build` gewoon staan.
 
 Voorbeeld nginx-blok (in `sites-available/modlab`):
 
@@ -85,8 +91,14 @@ server {
     ssl_certificate /etc/nginx/ssl/modlab.crt;
     ssl_certificate_key /etc/nginx/ssl/modlab.key;
     client_max_body_size 500m;
-    auth_basic "ModLab";
-    auth_basic_user_file /etc/nginx/.htpasswd;
+    # geen login, wel alleen het thuisnetwerk (pas aan aan je eigen netwerk)
+    allow 192.168.0.0/16;
+    allow 10.0.0.0/8;
+    allow 127.0.0.1;
+    deny all;
+    # wil je hem toch van buitenaf gebruiken: zet dan deze login aan
+    # auth_basic "ModLab";
+    # auth_basic_user_file /etc/nginx/.htpasswd;
     location / {
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
