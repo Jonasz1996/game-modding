@@ -101,6 +101,10 @@ PAGE = """<Page>
   </Page.Resources>
   <Grid>
     <TextBlock Text="SEASON SELECTOR"/>
+    <ListBox x:Name="PART_List"
+             ItemsSource="{Binding MenuItems}"
+             HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,320,0,0"
+             SelectedItem="{Binding SelectedItem, Mode=OneWayToSource}"/>
     <Grid HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,262,0,0" Width="1322" Height="44">
       <TextBlock Text="CHOOSE A SEASON"/>
     </Grid>
@@ -169,6 +173,22 @@ def test_build():
         lent = "LENTE" if lang == "nl" else "SPRING"
         assert f'Key="{lent}" Value="Visible"' in g
         assert B.detect({B.PAUSE: p, B.MENU: m, B.PAGE: g})["addon_installed"]
+        # weer, tijd, verkeer: eerst offline-controle, dan de reeks; eigen weer-state staat erin
+        assert 'state="ml_weather_control" enable="true" preset="StormBCloudyB"' in p
+        assert 'state="global.set_time_of_day" hours="5" minutes="30"' in p and 'hours="23" minutes="0"' in p
+        assert 'state="global.ai_spawning_disable_traffic" blocker_id="ModLabAddon"' in p
+        assert 'state="global.ai_spawning_unblock_traffic" blocker_id="ModLabAddon"' in p
+        assert 'state="network.jump_to_weather_universe" universe="OnlineFreeroam"' in p
+        assert 'state="ui_screens.show_license_plate_customisation"' in p
+        assert '<private_state id="ml_weather_control">' in p and "SetWeatherControl" in p
+        for t in ("ml_w_weatherstorm", "ml_w_time0530", "ml_w_trafficoff", "ml_w_plates"):
+            net = nodes[t + "_net"]
+            assert net.get("state") == "network.is_in_network_session"
+            ex = {e.get("id"): e.get("target") for e in net.findall("exit")}
+            assert ex["in_network_session"] == "unpause_and_exit_to_hud", "online: niets doen"
+        main_sel = next(s for s in root if s.get("id") == "ml_page_main_selector")
+        assert [t.get("id") for t in main_sel.find("behavior").findall("transition")] == list("abcdefghij")
+        assert '<Viewbox HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,320,0,0"' in g
         # opnieuw bouwen op het resultaat wordt geweigerd (altijd vanuit de basis)
         assert "basis" in err(B.build_pause, p, B.validate(cfg))
 
@@ -207,6 +227,11 @@ def test_build():
     assert "elders" in bad(lambda c: c["pages"][1]["items"][0].update(label="DRONE"))
     assert "onbekende actie" in bad(lambda c: c["tiles"][0].update(action="online_freeroam"))
     assert "main" in bad(lambda c: c["pages"].reverse())
+    assert "onbekende actie" in bad(lambda c: c["pages"][2]["items"][0].update(action="time:25:00"))
+    c = B.default_config()
+    c["pages"][2]["items"][0]["action"] = "time:06:45"
+    assert 'hours="6" minutes="45"' in B.build_pause(PAUSE, B.validate(c))
+    assert B.detect({B.PAUSE: PAUSE.replace("stats", "stats") + "<!-- _dvs_x -->"})["foreign_menu"]
     assert "<" in bad(lambda c: c["tiles"][0].update(desc="a<b"))
     assert "{" in bad(lambda c: c["tiles"][0].update(desc="{Binding X}"))
     assert "Season Changer" in err(B.build_pause, PAUSE.replace("labyrinth", "x"), B.validate(B.default_config()))
@@ -233,7 +258,7 @@ def test_app():
     assert st["error"] is None and st["detect"]["season_changer"] and not st["installed"] and not st["basis"], st
     cfg = c.get("/api/addon/config").json()
     assert cfg["config"]["tab_title"] == "ADDON" and "addon_page" in cfg["actions"]["tile"]
-    assert c.get("/api/addon/defaults", params={"lang": "en"}).json()["pages"][1]["items"][0]["label"] == "SPRING"
+    assert c.get("/api/addon/defaults", params={"lang": "en"}).json()["pages"][3]["items"][0]["label"] == "SPRING"
 
     pv = c.post("/api/addon/preview", json={"config": cfg["config"]}).json()
     assert "+      <exit id=\"labyrinth\" target=\"ml_page_main\" />" in pv["diffs"][B.PAUSE]
@@ -279,6 +304,43 @@ def test_app():
     assert r.status_code == 200, r.text
     assert b"MIJN TAB" in (game / B.MENU).read_bytes()
     assert c.post("/api/addon/restore", json={"id": "../x"}).status_code == 400
+
+    # menu-mod uit een zip: controleren, installeren (ongewijzigd), addon weigert, verwijderen
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    foreign = {"mediapc/Stateflow/pause.xml": b"<stategroup id=\"pause\"><!-- _dvs_menu --></stategroup>",
+               "UI/Scenes/Anthem/A_PauseMenu.xaml": b"<Page/>",
+               "mediapc/UI/Textures/Anthem/X_Tile.swatchbin": b"burG\x00\x01"}
+    with zipfile.ZipFile(buf, "w") as z:
+        for n, b in foreign.items():
+            z.writestr(n, b)
+        z.writestr("README.txt", "copy to mediapc")
+    zdata = buf.getvalue()
+    before = {f: (game / f).read_bytes() for f in B.FILES}
+    r = c.post("/api/addon/modzip/inspect", files={"file": ("menu.zip", zdata)}).json()
+    assert not r["problems"] and r["skipped"] == ["README.txt"] and len(r["files"]) == 3, r
+    assert r["detect"]["foreign_menu"] and B.PAUSE in r["touches_addon_files"]
+    assert {x["rel"]: x["exists"] for x in r["files"]}["mediapc/UI/Textures/Anthem/X_Tile.swatchbin"] is False
+    bad = io.BytesIO()
+    with zipfile.ZipFile(bad, "w") as z:
+        z.writestr("mediapc/evil.dll", b"MZ")
+        z.writestr("../x.xml", b"<x/>")
+    r = c.post("/api/addon/modzip/install", files={"file": ("bad.zip", bad.getvalue())})
+    assert r.status_code == 400 and "dll" in r.json()["detail"], r.text
+    r = c.post("/api/addon/modzip/install", files={"file": ("menu.zip", zdata)})
+    assert r.status_code == 200, r.text
+    assert (game / B.PAUSE).read_bytes() == foreign["mediapc/Stateflow/pause.xml"], "ongewijzigd"
+    assert (game / "mediapc/UI/Textures/Anthem/X_Tile.swatchbin").exists()
+    assert c.get("/api/addon/status").json()["detect"]["foreign_menu"]
+    r = c.post("/api/addon/install", json={"rebase": True})
+    assert r.status_code == 409 and "menu-mod" in r.json()["detail"], r.text
+    assert c.post("/api/addon/modzip/install", files={"file": ("menu.zip", zdata)}).status_code == 409
+    r = c.post("/api/addon/modzip/uninstall")
+    assert r.status_code == 200, r.text
+    assert {f: (game / f).read_bytes() for f in B.FILES} == before
+    assert not (game / "mediapc/UI/Textures/Anthem/X_Tile.swatchbin").exists(), "nieuw bestand weer weg"
+    assert c.get("/api/addon/modzip").json()["installed"] is None
 
     # ontbrekend bestand
     (game / B.PAGE).unlink()

@@ -56,7 +56,11 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   kaarten (seizoen wisselen, live seizoen, snelkoppelingen, subpagina's). Optie: weer en tijd uit fotomodus blijven
   offline staan. Installeert via de game-bron (SMB of lokaal) vanuit een bewaarde basis, met back-up in
   `ModLab-backups/addon/`, weigert als de game draait; Verwijderen zet de basis terug. Gebruikt alleen states die al in
-  `pause.xml` staan, niets online. Test: `python tests/test_fh6_addon.py`.
+  `pause.xml` of in de game zelf zitten, niets online. Kaarten voor weer (helder, bewolkt, regen, storm), tijd van de
+  dag, verkeer uit/aan, nummerplaat en live weer/tijd terug: alleen buiten een netwerksessie (online doet de kaart
+  niets). Tot 9 kaarten per pagina. **Menu-mod uit een zip**: een zelf gedownloade menu-mod (bv. Endgame Mod Menu)
+  ongewijzigd in `mediapc` zetten en weer verwijderen, met back-up; alleen XML/XAML/swatchbin, dll/exe geweigerd.
+  Test: `python tests/test_fh6_addon.py`.
 - **FH6 Paint jobs** (`plugins/fh6_livery.py`, `plugins/fh6_livery_format.py`, `plugins/fh6_livery_planner.py`,
   `ui/fh6-livery.html`): leest via de game-bron de onversleutelde zips in `media/Livery` (Grub-bundles).
   **Bibliotheek**: alle vinyl-vormen (`Vinyls.zip`, 2D-meshes → SVG, per set, eigen kleur) en decals (`Decals.zip`,

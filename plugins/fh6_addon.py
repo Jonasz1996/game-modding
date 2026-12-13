@@ -22,7 +22,7 @@ import json
 import re
 import time
 
-from fastapi import HTTPException
+from fastapi import File, HTTPException, UploadFile
 
 from plugins import fh6_addon_build as B
 from plugins import fh6_gamefiles as G
@@ -75,6 +75,59 @@ def parse_error(raw: bytes):
         return None
     except ET.ParseError as e:
         return str(e)
+
+
+# =====================================================================================================
+# Menu-mod uit een zip (bv. een zelf gedownloade mod van Nexus): ongewijzigd naar mediapc, met back-up
+# =====================================================================================================
+MOD_EXT = (".xml", ".xaml", ".swatchbin")
+MOD_MAX_FILES = 300
+MOD_MAX_BYTES = 150_000_000
+
+
+def restorable(rel):
+    parts = rel.split("/")
+    return (len(parts) >= 2 and parts[0].lower() == "mediapc" and ".." not in parts
+            and rel.lower().endswith(MOD_EXT))
+
+
+def inspect_modzip(data: bytes):
+    """Controleer een mod-zip. Geeft {files: [(doelpad, zip-naam, grootte)], skipped, problems} terug.
+    Alleen XML/XAML/swatchbin onder mediapc/ (of Stateflow/, UI/, ... die dan onder mediapc/ komen);
+    README's worden overgeslagen, al het andere (dll, exe, scripts) wordt geweigerd."""
+    import io
+    import zipfile
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise HTTPException(400, "geen geldige zip")
+    files, skipped, problems, total = [], [], [], 0
+    for i in z.infolist():
+        name = i.filename.replace("\\", "/")
+        if name.endswith("/"):
+            continue
+        parts = [x for x in name.split("/") if x]
+        if not parts or ".." in parts or name.startswith("/") or ":" in parts[0]:
+            problems.append(f"ongeldig pad: {name}")
+            continue
+        if len(parts) == 1 and parts[0].lower().endswith((".txt", ".md", ".pdf", ".png", ".jpg")):
+            skipped.append(name)
+            continue
+        if not name.lower().endswith(MOD_EXT):
+            problems.append(f"niet toegestaan bestandstype: {name}")
+            continue
+        if i.flag_bits & 0x1 or i.compress_type not in (0, 8):
+            problems.append(f"versleuteld of onbekende compressie: {name}")
+            continue
+        if parts[0].lower() != "mediapc":
+            parts = ["mediapc"] + parts
+        files.append(("/".join(parts), i.filename, i.file_size))
+        total += i.file_size
+    if not files:
+        problems.append("geen bestanden voor mediapc gevonden")
+    if len(files) > MOD_MAX_FILES or total > MOD_MAX_BYTES:
+        problems.append(f"te groot ({len(files)} bestanden, {total} bytes)")
+    return {"files": files, "skipped": skipped, "problems": problems, "total": total, "zip": z}
 
 
 def register(app, C):
@@ -167,7 +220,7 @@ def register(app, C):
             bid = f"{stamp}_{n}"
         man = {"id": bid, "label": label, "auto": auto, "created": time.time(), "game_path": gpath(),
                "files": [], "absent": [], "restores": []}
-        for f in B.FILES:
+        for f in cur:
             real, data = cur[f]
             if data is None:
                 man["absent"].append({"rel": f})
@@ -194,6 +247,13 @@ def register(app, C):
                 "installed": bool(st and st.get("installed")) and all(x["is_installed"] for x in files.values()),
                 "changed_elsewhere": changed}
 
+    def read_paths(g, rels):
+        out = {}
+        for rel in rels:
+            real = g.find(rel)
+            out[rel] = (real, g.read_bytes(real)) if real else (None, None)
+        return out
+
     # ---------------------------------------------------------------- API
     @app.get("/api/addon/status")
     def status():
@@ -211,7 +271,7 @@ def register(app, C):
 
     @app.get("/api/addon/config")
     def get_config():
-        return {"config": load_cfg(), "actions": {"tile": list(B.TILE_ACTIONS), "page": list(B.PAGE_ACTIONS)},
+        return {"config": load_cfg(), "actions": {"tile": list(B.TILE_ACTIONS), "page": list(B.PAGE_ACTIONS) + B.TIME_CHOICES},
                 "icons": list(B.ICONS), "limits": {"items": B.MAX_ITEMS, "pages": B.MAX_PAGES,
                                                      "tiles": B.MAX_TILES}}
 
@@ -236,6 +296,11 @@ def register(app, C):
         if missing:
             raise HTTPException(404, "niet gevonden in de game-map: " + ", ".join(missing) +
                                 ". De addon bouwt verder op de Season Changer-mod; installeer die eerst in mediapc.")
+        texts = {f: cur[f][1].decode("utf-8-sig", "replace") for f in B.FILES}
+        if B.detect(texts)["foreign_menu"]:
+            raise HTTPException(409, "in mediapc staat een andere menu-mod (bv. Endgame Mod Menu) die dezelfde bestanden "
+                                "gebruikt. De addon bouwt daar niet op verder: verwijder die mod eerst (onderaan bij "
+                                "'Menu-mod uit een zip') en installeer dan opnieuw.")
         tfs, root, st = basis_state()
         warn = []
         if st:
@@ -364,13 +429,13 @@ def register(app, C):
             man = json.loads(tfs.read_bytes(G.join(root, bid, "manifest.json")).decode("utf-8"))
         except Exception:
             raise HTTPException(404, "back-up niet gevonden")
-        allowed = {f.lower() for f in B.FILES}
-        for x in man.get("files", []):
-            if x["rel"].lower() not in allowed:
+        for x in man.get("files", []) + man.get("absent", []):
+            if not restorable(x["rel"]):
                 raise HTTPException(400, f"back-up bevat een pad dat niet hersteld mag worden: {x['rel']}")
         g = game()
         G.refuse_if_running(g)
-        pre = make_backup(g, read_current(g), f"automatisch vóór herstel van {bid}", auto=True)
+        paths = [x["rel"] for x in man.get("files", []) + man.get("absent", [])]
+        pre = make_backup(g, read_paths(g, paths), f"automatisch vóór herstel van {bid}", auto=True)
         done = []
         for x in man.get("files", []):
             dst = g.find(x["rel"]) or x["rel"]
@@ -379,6 +444,86 @@ def register(app, C):
                 raise HTTPException(502, f"{x['rel']}: sha256 van de back-up klopt niet; gestopt "
                                          f"(staat van daarvoor: back-up {pre['id']})")
             done.append(x["rel"])
+        for x in man.get("absent", []):
+            real = g.find(x["rel"])
+            if real:
+                g.remove(real)
+                done.append("verwijderd: " + real)
         man.setdefault("restores", []).append({"at": time.time(), "auto_backup": pre["id"]})
         write(tfs, G.join(root, bid, "manifest.json"), json.dumps(man, indent=1).encode("utf-8"))
         return {"restored": True, "auto_backup": pre["id"], "files": done}
+
+    # ---------------------------------------------------------------- menu-mod uit een zip
+    MODSTATE = "modzip.json"
+
+    def mod_state():
+        tfs, root = target()
+        try:
+            return json.loads(tfs.read_bytes(G.join(root, MODSTATE)).decode("utf-8"))
+        except Exception:
+            return None
+
+    def mod_view(info, g=None):
+        out = {"files": [], "skipped": info["skipped"], "problems": info["problems"], "total": info["total"]}
+        for rel, _, size in info["files"]:
+            out["files"].append({"rel": rel, "size": size, "exists": bool(g and g.find(rel))})
+        texts = {}
+        for rel, zn, _ in info["files"]:
+            if rel.lower() in {f.lower() for f in B.FILES}:
+                texts[next(f for f in B.FILES if f.lower() == rel.lower())] = \
+                    info["zip"].read(zn).decode("utf-8-sig", "replace")
+        out["detect"] = B.detect(texts)
+        out["touches_addon_files"] = sorted(texts)
+        return out
+
+    @app.get("/api/addon/modzip")
+    def modzip_status():
+        return {"installed": mod_state()}
+
+    @app.post("/api/addon/modzip/inspect")
+    async def modzip_inspect(file: UploadFile = File(...)):
+        data = await file.read()
+        info = inspect_modzip(data)
+        try:
+            g = game()
+        except HTTPException:
+            g = None
+        return {"name": file.filename, **mod_view(info, g)}
+
+    @app.post("/api/addon/modzip/install")
+    async def modzip_install(file: UploadFile = File(...)):
+        data = await file.read()
+        info = inspect_modzip(data)
+        if info["problems"]:
+            raise HTTPException(400, "zip geweigerd: " + "; ".join(info["problems"][:10]))
+        if mod_state():
+            raise HTTPException(409, "er is al een menu-mod via ModLab geïnstalleerd; verwijder die eerst")
+        g = game()
+        G.refuse_if_running(g)
+        rels = [rel for rel, _, _ in info["files"]]
+        name = re.sub(r"[^\w .()\-]", "_", file.filename or "mod.zip")[:120]
+        man = make_backup(g, read_paths(g, rels), f"menu-mod: vóór installeren van {name}", auto=True)
+        written = []
+        for rel, zn, _ in info["files"]:
+            b = info["zip"].read(zn)
+            dst = g.find(rel) or rel
+            write(g, dst, b)
+            if sha(g.read_bytes(dst)) != sha(b):
+                raise HTTPException(502, f"controle mislukt: {dst} (terugzetten: back-up {man['id']})")
+            written.append(dst)
+        st = {"name": name, "installed_at": time.time(), "backup": man["id"], "files": written,
+              "sha256_zip": sha(data)}
+        tfs, root = target()
+        write(tfs, G.join(root, MODSTATE), json.dumps(st, indent=1).encode("utf-8"))
+        return {"installed": True, **st}
+
+    @app.post("/api/addon/modzip/uninstall")
+    def modzip_uninstall(body: dict = None):
+        st = mod_state()
+        if not st:
+            raise HTTPException(404, "geen menu-mod via ModLab geïnstalleerd")
+        r = restore({"id": st["backup"]})
+        tfs, root = target()
+        tfs.remove(tfs.find(G.join(root, MODSTATE)))
+        return {"uninstalled": True, "name": st["name"], **r}
+
