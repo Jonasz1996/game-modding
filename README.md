@@ -46,6 +46,9 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   versie in `mediapc/`), versleutelde bestanden worden alleen als 'niet leesbaar' getoond. Vóór elke schrijfactie een
   back-up met sha256 in `ModLab-backups/instellingen/<stempel>/`, herstel per back-up. Weigert als de game draait.
   Test: `python tests/test_fh6_settings.py`.
+- **Zoeken op autolijsten** (`ui/carsearch.js`, `/api/cars/makes`): Geluid per auto, Handling, Textures en de
+  autolijst bij FH6 Audio hebben een zoekveld met 🔍 en ✕ (Enter zoekt, Esc wist). Elk woord moet voorkomen in de
+  code, de merknaam (AUD = Audi) of de motornamen: `audi r8`, `nissan`, `v10`. Test: `python tests/test_carsearch.py`.
 - **FH6 Addon** (`plugins/fh6_addon.py`, `plugins/fh6_addon_build.py`, `ui/fh6-addon.html`): eigen tab in het
   pauzemenu en eigen pauzepagina's, bovenop de Season Changer-mod in `mediapc/` (`Stateflow/pause.xml`,
   `UI/Scenes/Anthem/A_PauseMenu.xaml`, `A_Placeholder.xaml`). Tab: tot 10 tegels met bestaande pauzecommando's
