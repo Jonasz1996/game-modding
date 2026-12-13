@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · Effecten (PopcornFX)</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1250px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}h3{font-size:14px;margin:12px 0 6px;color:var(--ac)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 9px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+button.mini{padding:1px 7px;font-size:12px}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:3px 6px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-weight:600}
+td input[type=number]{width:110px;padding:2px 6px}tr.chg td{background:#2a2216}tr.blk td{border-top:2px solid var(--line)}
+.layout{display:grid;grid-template-columns:360px 1fr;gap:12px}@media(max-width:900px){.layout{grid-template-columns:1fr}}
+#list{max-height:640px;overflow:auto}#list div{padding:3px 6px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:6px;font-size:13px}
+#list div span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#list div:hover{background:var(--panel2)}#list div.on{background:#2a1e1a;outline:1px solid var(--ac)}
+.tag{font-size:11px;border:1px solid var(--line);border-radius:9px;padding:0 6px;white-space:nowrap}.tag.ok{border-color:var(--ok);color:var(--ok)}
+.badge{font-size:11px;border:1px solid var(--warn);color:var(--warn);border-radius:9px;padding:0 6px;margin-left:6px}
+.note{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0;font-size:13px}
+.chips span{display:inline-block;border:1px solid var(--line);border-radius:9px;padding:0 7px;margin:2px;font-size:12px}
+#consts{max-height:520px;overflow:auto}
+</style></head><body><main>
+<div class="top"><div><h1>🔥 <span data-i18n="title"></span><span class="badge" data-i18n="experiment"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
+<div class="row"><span id="langsw"></span><a href="/fh6-mycopies.html" data-i18n="mycopies"></a><a href="/fh6.html" data-i18n="back"></a></div></div>
+<div id="stat" class="section muted">…</div>
+<details class="section"><summary><b data-i18n="howT"></b></summary><div data-i18n-html="howB" style="margin-top:8px"></div></details>
+<div class="layout">
+ <div class="section">
+  <div class="row"><select id="grp"></select><input id="q" data-i18n-ph="search" style="width:150px"></div>
+  <label class="row" style="margin-top:6px"><input type="checkbox" id="hint" checked> <small data-i18n="onlyHint"></small></label>
+  <div id="list" style="margin-top:8px"></div>
+ </div>
+ <div class="section" id="edit"><span class="muted" data-i18n="pick"></span></div>
+</div>
+<script>
+I18N.add({
+ title:{nl:'Effecten (PopcornFX)',en:'Effects (PopcornFX)'},experiment:{nl:'experiment',en:'experiment'},
+ subtitle:{nl:'Getallen in uitlaatvlammen, backfire, vonken, bandenrook en regen aanpassen, of een effect vervangen door een ander effect uit de game',en:'Change numbers in exhaust flames, backfire, sparks, tyre smoke and rain, or replace an effect with another effect from the game'},
+ back:{nl:'← FH6',en:'← FH6'},mycopies:{nl:'Mijn eigen kopieën',en:'My own copies'},
+ howT:{nl:'Hoe werkt het en wat is onzeker?',en:'How does it work and what is uncertain?'},
+ howB:{nl:`<p>De effecten staan in <code>media/PopcornFX.zip</code> als gebakken PopcornFX-bestanden (.pkfx). Die zijn niet versleuteld, maar de velden hebben geen namen. Wat ModLab wel betrouwbaar vindt, zijn de <b>getallen in de gecompileerde effectprogramma's</b>: elk getal staat daar 4 of 8 keer na elkaar. Dat zijn de waarden die de game gebruikt (grootte, levensduur, aantal, snelheid, kleur). ModLab past zo'n getal overal in die reeks aan en verandert verder niets; de lengte van het bestand blijft gelijk. Kleurvarianten in de game zelf verschillen op precies die manier.</p><p><b>Welk getal wat doet, staat nergens</b>: dat is uitproberen. Tip: verander één getal per keer en kijk in de game. Getallen als 0,01745 (graden naar radialen), 180 of 1 zijn vaak rekenconstanten: die laat je beter staan.</p><p><b>Effect vervangen</b>: zet een ander effect uit de game op deze plek (bv. de vlam van een ander effect als backfire). De game geeft zijn eigen waarden (PG_...) door; een effect dat andere waarden verwacht, kan er anders of niet uitzien.</p><p>ModLab zet het resultaat als los bestand in <code>mediapc/PopcornFX/&lt;pad&gt;</code>, met back-up. <b>Nog niet in-game getest</b>: losse bestanden in mediapc werken voor textures; voor effecten is dat nog te bevestigen. Regen bevat gecompileerde shaders: daar is het onzekerder.</p>`,
+  en:`<p>The effects live in <code>media/PopcornFX.zip</code> as baked PopcornFX files (.pkfx). They are not encrypted, but the fields have no names. What ModLab can find reliably are the <b>numbers in the compiled effect programs</b>: every number is stored 4 or 8 times in a row. Those are the values the game uses (size, lifetime, count, speed, colour). ModLab changes such a number everywhere in that run and nothing else; the file length stays the same. Colour variants in the game itself differ in exactly that way.</p><p><b>Which number does what is not documented</b>: it is trial and error. Tip: change one number at a time and look in the game. Numbers like 0.01745 (degrees to radians), 180 or 1 are often maths constants: better leave them.</p><p><b>Replace effect</b>: put another effect from the game in this place (e.g. the flame of another effect as backfire). The game passes its own values (PG_...); an effect expecting other values may look different or not show.</p><p>ModLab writes the result as a loose file to <code>mediapc/PopcornFX/&lt;path&gt;</code>, with a backup. <b>Not tested in-game yet</b>: loose files in mediapc work for textures; for effects that still has to be confirmed. Rain contains compiled shaders: less certain there.</p>`},
+ search:{nl:'zoeken',en:'search'},all:{nl:'alle groepen',en:'all groups'},onlyHint:{nl:'alleen uitlaat, backfire, vonken, rook, banden, regen',en:'only exhaust, backfire, sparks, smoke, tyres, rain'},
+ pick:{nl:'Kies links een effect.',en:'Pick an effect on the left.'},source:{nl:'Bron',en:'Source'},effects:{nl:'effecten',en:'effects'},
+ running:{nl:'De game draait: installeren kan pas na afsluiten.',en:'The game is running: installing only works after closing it.'},
+ inst:{nl:'ModLab',en:'ModLab'},layers:{nl:'lagen',en:'layers'},blocks:{nl:'programmablokken',en:'program blocks'},
+ textures:{nl:'Textures',en:'Textures'},attrs:{nl:'Waarden die de game doorgeeft',en:'Values the game passes in'},fields:{nl:'Veldnamen',en:'Field names'},
+ swap:{nl:'Effect vervangen door',en:'Replace effect with'},noSwap:{nl:'— niet vervangen —',en:'— do not replace —'},
+ swapNote:{nl:'Bij vervangen gaan de getallen hieronder over het gekozen effect.',en:'When replacing, the numbers below belong to the chosen effect.'},
+ consts:{nl:'Getallen',en:'Numbers'},filter:{nl:'filter op waarde',en:'filter by value'},onlyChg:{nl:'alleen gewijzigd',en:'only changed'},
+ blk:{nl:'blok',en:'block'},orig:{nl:'origineel',en:'original'},newv:{nl:'nieuw',en:'new'},lanes:{nl:'lanes',en:'lanes'},
+ sameAll:{nl:'Alle reeksen met waarde {a} in dit effect → {b}',en:'All runs with value {a} in this effect → {b}'},
+ reset:{nl:'Alles terug',en:'Reset all'},changed:{nl:'{n} gewijzigd',en:'{n} changed'},
+ save:{nl:'Recept bewaren',en:'Save recipe'},download:{nl:'.pkfx downloaden',en:'Download .pkfx'},install:{nl:'In de game zetten',en:'Put in the game'},
+ revert:{nl:'Terug naar vóór ModLab',en:'Back to before ModLab'},working:{nl:'bezig…',en:'working…'},saved:{nl:'bewaard',en:'saved'},
+ done:{nl:'Klaar: {p}, back-up {b}',en:'Done: {p}, backup {b}'},reverted:{nl:'Teruggezet (back-up {b})',en:'Reverted (backup {b})'},
+ cInstall:{nl:'{n} als los bestand in mediapc zetten (met back-up)?',en:'Put {n} as a loose file in mediapc (with backup)?'},cRevert:{nl:'{n} terugzetten naar vóór ModLab?',en:'Revert {n} to before ModLab?'},
+ loose:{nl:'Los bestand',en:'Loose file'},looseOther:{nl:'er staat al een los bestand (andere mod?): dat komt in de back-up',en:'a loose file already exists (another mod?): it goes into the backup'},
+ noConsts:{nl:'Geen getallen gevonden (lege stub?).',en:'No numbers found (empty stub?).'},
+});
+const T=(k,v)=>I18N.t(k,v);const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function errText(d){if(d&&typeof d==='object'&&(d.nl||d.en))return I18N.pick(d.nl,d.en);if(Array.isArray(d))return d.map(x=>x.msg||JSON.stringify(x)).join('; ');return I18N.err(String(d))}
+async function raw(u,o){const r=await fetch(u,o);if(!r.ok){const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}throw new Error(errText((j&&j.detail)||t||String(r.status)))}return r}
+async function api(u,o){return (await raw(u,o)).json()}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+$('langsw').innerHTML=I18N.switcher();
+let L=null,E=null,S=null,EDITS={},SWAP=null;
+const fmt=v=>(+v).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE',{maximumFractionDigits:6});
+async function load(){
+ try{L=await api('/api/fxvalues/list')}catch(e){$('stat').innerHTML=`<span class="bad">${esc(e.message)}</span>`;return}
+ $('stat').innerHTML=`${esc(T('source'))}: <b>${esc(L.source)}</b> · ${L.effects.length} ${esc(T('effects'))}`+(L.game_running?` · <span class="warn">${esc(T('running'))}</span>`:'');
+ const g=$('grp').value;$('grp').innerHTML=`<option value="*">${esc(T('all'))}</option>`+Object.entries(L.groups).map(([k,v])=>`<option value="${k}">${esc(I18N.pick(v.nl,v.en))}</option>`).join('');$('grp').value=g||'*';
+ renderList();
+}
+function renderList(){
+ const g=$('grp').value,q=$('q').value.toLowerCase(),h=$('hint').checked;
+ $('list').innerHTML=L.effects.filter(e=>(g==='*'||e.group===g)&&(!h||e.hint)&&(!q||e.path.toLowerCase().includes(q))).slice(0,800).map(e=>
+  `<div data-p="${esc(e.path)}" class="${E&&E.path===e.path?'on':''}"><span>${esc(e.path.replace(/^particles\//i,''))}</span>${e.installed?`<span class="tag ok">${esc(T('inst'))}</span>`:''}</div>`).join('');
+}
+$('grp').onchange=renderList;$('q').oninput=renderList;$('hint').onchange=renderList;
+$('list').onclick=e=>{const d=e.target.closest('[data-p]');if(d)openEffect(d.dataset.p)};
+async function openEffect(path,keepSwap){
+ $('edit').innerHTML=esc(T('working'));
+ try{E=await api('/api/fxvalues/effect?path='+encodeURIComponent(path))}catch(e){$('edit').innerHTML=`<span class="bad">${esc(e.message)}</span>`;return}
+ const rec=E.recipe||{edits:[],swap:null};SWAP=keepSwap!==undefined?keepSwap:rec.swap;EDITS={};
+ if(!keepSwap&&keepSwap!==null)for(const x of rec.edits||[])EDITS[x.id]=x;
+ S=E;if(SWAP){try{S=await api('/api/fxvalues/effect?path='+encodeURIComponent(SWAP))}catch(e){SWAP=null}}
+ renderList();renderEffect();
+}
+function chips(a){return a&&a.length?`<div class="chips">${a.map(x=>`<span>${esc(x)}</span>`).join('')}</div>`:'<span class="muted">—</span>'}
+function renderEffect(){
+ const i=S.info;
+ const swapOpts=`<option value="">${esc(T('noSwap'))}</option>`+L.effects.filter(e=>e.path!==E.path).map(e=>`<option${e.path===SWAP?' selected':''}>${esc(e.path)}</option>`).join('');
+ $('edit').innerHTML=`<h2>${esc(E.path)}</h2>
+  <div class="muted">PopcornFX ${esc(i.version)} · ${i.objects} obj · ${i.layers} ${esc(T('layers'))} · ${i.blocks} ${esc(T('blocks'))} · ${Math.round(E.size/1024)} kB</div>
+  <div class="muted">${esc(T('loose'))}: <code>${esc(E.loose)}</code>${E.loose_exists&&!E.loose_is_modlab?` <span class="warn">${esc(T('looseOther'))}</span>`:''}</div>
+  <h3>${esc(T('attrs'))}</h3>${chips(E.info.attributes)}
+  <h3>${esc(T('textures'))}</h3>${chips(E.info.textures)}
+  <h3>${esc(T('fields'))}</h3>${chips(E.info.fields)}
+  <h3>${esc(T('swap'))}</h3><select id="swap" style="max-width:100%">${swapOpts}</select>${SWAP?`<div class="note">${esc(T('swapNote'))}</div>`:''}
+  <h3>${esc(T('consts'))}</h3>
+  <div class="row"><input id="vf" placeholder="${esc(T('filter'))}" style="width:130px"><label class="row"><input type="checkbox" id="oc"> <small>${esc(T('onlyChg'))}</small></label><button class="mini" id="rst">${esc(T('reset'))}</button><span id="nchg" class="warn"></span></div>
+  <div id="consts" style="margin-top:6px"></div>
+  <div class="row" style="margin-top:12px"><button id="bsave">${esc(T('save'))}</button><button id="bdl">${esc(T('download'))}</button><button id="binst" class="pri">${esc(T('install'))}</button>${E.installed?`<button id="brev">${esc(T('revert'))}</button>`:''}<span id="msg"></span></div>`;
+ renderConsts();
+}
+function renderConsts(){
+ const cs=S.info.constants;if(!cs.length){$('consts').innerHTML=`<span class="muted">${esc(T('noConsts'))}</span>`;return}
+ const vf=($('vf').value||'').replace(',','.'),oc=$('oc').checked;let last=0;
+ const rows=cs.filter(c=>(!vf||String(c.value).startsWith(vf)||fmt(c.value).startsWith($('vf').value))&&(!oc||EDITS[c.id])).map(c=>{const e=EDITS[c.id];const b=c.block!==last;last=c.block;
+  return `<tr class="${e?'chg':''}${b?' blk':''}"><td>${b?esc(T('blk'))+' '+c.block:''}</td><td>${fmt(c.value)}</td><td><input type="number" step="any" data-id="${c.id}" data-from="${c.value}" value="${e?e.value:c.value}"></td>
+   <td><button class="mini" data-mul="0.5" data-id="${c.id}">÷2</button> <button class="mini" data-mul="2" data-id="${c.id}">×2</button> <button class="mini" data-all="${c.id}" title="">=</button></td><td><small>${c.lanes}× @${c.off}</small></td></tr>`}).join('');
+ $('consts').innerHTML=`<table><thead><tr><th>${esc(T('blk'))}</th><th>${esc(T('orig'))}</th><th>${esc(T('newv'))}</th><th></th><th>${esc(T('lanes'))}</th></tr></thead><tbody>${rows}</tbody></table>`;
+ const n=Object.keys(EDITS).length;$('nchg').textContent=n?T('changed',{n}):'';
+}
+function setEdit(id,from,val){if(!isFinite(val)||Math.abs(val-from)<1e-9*Math.max(1,Math.abs(from)))delete EDITS[id];else EDITS[id]={id,from,value:val}}
+const recipe=()=>({swap:SWAP||null,edits:Object.values(EDITS)});
+$('edit').addEventListener('input',e=>{if(e.target.id==='vf')renderConsts()});
+$('edit').addEventListener('change',async e=>{const t=e.target;
+ if(t.id==='oc'){renderConsts();return}
+ if(t.id==='swap'){const keep=t.value||null;await openEffect(E.path,keep);return}
+ if(t.dataset.id){setEdit(t.dataset.id,+t.dataset.from,parseFloat(String(t.value).replace(',','.')));renderConsts()}
+});
+$('edit').addEventListener('click',async e=>{const t=e.target;
+ if(t.dataset.mul){const c=S.info.constants.find(x=>x.id===t.dataset.id);const cur=EDITS[c.id]?EDITS[c.id].value:c.value;setEdit(c.id,c.value,+(cur*(+t.dataset.mul)).toPrecision(7));renderConsts();return}
+ if(t.dataset.all){const c=S.info.constants.find(x=>x.id===t.dataset.all);const nv=EDITS[c.id]?EDITS[c.id].value:c.value;if(!confirm(T('sameAll',{a:fmt(c.value),b:fmt(nv)})))return;for(const x of S.info.constants)if(x.value===c.value)setEdit(x.id,x.value,nv);renderConsts();return}
+ if(t.id==='rst'){EDITS={};renderConsts();return}
+ const body={path:E.path,recipe:recipe()};
+ if(t.id==='bsave'){try{await post('/api/fxvalues/recipe',body);$('msg').innerHTML=`<span class="ok">${esc(T('saved'))}</span>`}catch(er){$('msg').innerHTML=`<span class="bad">${esc(er.message)}</span>`}return}
+ if(t.id==='bdl'){try{const r=await raw('/api/fxvalues/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=E.path.split('/').pop();a.click()}catch(er){$('msg').innerHTML=`<span class="bad">${esc(er.message)}</span>`}return}
+ if(t.id==='binst'){if(!confirm(T('cInstall',{n:E.path})))return;$('msg').textContent=T('working');try{const r=await post('/api/fxvalues/install',body);await load();await openEffect(E.path);$('msg').innerHTML=`<span class="ok">${esc(T('done',{p:r.path,b:r.backup}))}</span>`}catch(er){$('msg').innerHTML=`<span class="bad">${esc(er.message)}</span>`}return}
+ if(t.id==='brev'){if(!confirm(T('cRevert',{n:E.path})))return;try{const r=await post('/api/fxvalues/revert',{path:E.path});await load();await openEffect(E.path);$('msg').innerHTML=`<span class="ok">${esc(T('reverted',{b:r.backup}))}</span>`}catch(er){$('msg').innerHTML=`<span class="bad">${esc(er.message)}</span>`}}
+});
+load();
+</script></main></body></html>
