@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · Automatische audiomod</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1200px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}button:disabled{opacity:.5;cursor:default}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
+.steps{list-style:none;padding:0;margin:8px 0}.steps li{margin:3px 0}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;font-size:13px;vertical-align:top}
+#q{min-width:320px}#res button{margin:2px}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:300px;overflow:auto;font-size:12px}
+</style></head><body><main>
+<div class="top"><div><h1>🤖 <span data-i18n="title"></span></h1><div class="muted" data-i18n="sub"></div></div>
+<div class="row"><a href="/fh6-audio.html">🎵 FH6 Audio</a><a href="/fh6.html">← Forza Horizon 6</a><span id="langsw"></span></div></div>
+
+<div class="section">
+ <h2 data-i18n="carT"></h2>
+ <div class="tip" data-i18n="tip"></div>
+ <div class="row"><input id="q"><button id="find" data-i18n="find"></button></div>
+ <div id="res"></div>
+ <div class="row"><b data-i18n="chosen"></b> <code id="code">—</code></div>
+ <div class="row"><label for="wish" data-i18n="wish"></label><input id="wish" style="min-width:320px">
+  <label><input type="checkbox" id="useai" checked> <span data-i18n="useai"></span></label>
+  <label><span data-i18n="maxv"></span> <select id="maxv"><option>1</option><option>2</option><option selected>3</option></select></label></div>
+ <div class="row"><button class="pri" id="go" disabled data-i18n="go"></button><button id="stop" hidden data-i18n="stop"></button><span id="st" class="muted"></span></div>
+</div>
+
+<div class="section" id="jobBox" hidden>
+ <h2 data-i18n="progT"></h2>
+ <ul class="steps" id="steps"></ul>
+ <div id="result"></div>
+ <details><summary data-i18n="logT"></summary><pre id="log"></pre></details>
+</div>
+
+<div class="section">
+ <h2 data-i18n="histT"></h2>
+ <div id="hist" class="muted"></div>
+</div>
+</main>
+<script>
+I18N.add({
+ title:{nl:'Automatische audiomod',en:'Automatic audio mod'},
+ sub:{nl:'Kies een auto: ModLab zoekt opnames, scoort en knipt ze, bouwt de mod en zet een proefrun klaar',en:'Pick a car: ModLab finds recordings, scores and cuts them, builds the mod and prepares a dry run'},
+ carT:{nl:'Auto',en:'Car'},
+ tip:{nl:'De lokale AI helpt bij het herkennen van de echte auto en motor, het beoordelen van YouTube-titels (stock of getuned) en de uitleg. Het geluidswerk zelf (score, knippen, bouwen) is de bestaande analyse. Is de AI niet beschikbaar, dan gaat het verder met regels. Er wordt niets in de game geschreven: installeren doe je zelf in FH6 Audio → Installeren (met back-up, game dicht). Duurt 5 tot 15 minuten.',en:'The local AI helps recognise the real car and engine, judge YouTube titles (stock or tuned) and write the summary. The sound work itself (score, cut, build) is the existing analysis. If the AI is unavailable it continues with rules. Nothing is written to the game: you install yourself in FH6 Audio → Install (with backup, game closed). Takes 5 to 15 minutes.'},
+ qPh:{nl:'zoek een auto, bv. supra, m3, golf',en:'search a car, e.g. supra, m3, golf'},find:{nl:'Zoeken',en:'Search'},chosen:{nl:'Gekozen:',en:'Chosen:'},
+ wish:{nl:'Wens (optioneel)',en:'Wish (optional)'},wishPh:{nl:'bv. origineel, rauw, veel uitlaat',en:'e.g. original, raw, lots of exhaust'},
+ useai:{nl:'lokale AI gebruiken',en:'use local AI'},maxv:{nl:'video\'s',en:'videos'},
+ go:{nl:'Maak automatisch',en:'Build automatically'},stop:{nl:'Stoppen',en:'Stop'},
+ progT:{nl:'Voortgang',en:'Progress'},logT:{nl:'Verslag',en:'Log'},histT:{nl:'Eerdere automatische builds',en:'Earlier automatic builds'},
+ none:{nl:'nog geen',en:'none yet'},noCar:{nl:'geen auto gevonden',en:'no car found'},
+ s_auto:{nl:'Auto en motor herkennen',en:'Recognise car and engine'},s_zoeken:{nl:'YouTube zoeken en titels beoordelen',en:'Search YouTube and judge titles'},
+ s_ophalen:{nl:'Downloaden en opnamescore',en:'Download and recording score'},s_knippen:{nl:'Idle/Acc/Dec knippen',en:'Cut Idle/Acc/Dec'},
+ s_basis:{nl:'Basisbank uit de game',en:'Base bank from the game'},s_bouwen:{nl:'Bouwen naar eigen kopie',en:'Build to own copy'},
+ s_controle:{nl:'Buildlog + proefrun installatie',en:'Build log + install dry run'},s_uitleg:{nl:'Samenvatting',en:'Summary'},
+ running:{nl:'bezig…',en:'running…'},done:{nl:'Klaar',en:'Done'},error:{nl:'Gestopt: {e}',en:'Stopped: {e}'},cancelled:{nl:'Gestopt',en:'Stopped'},
+ resT:{nl:'Klaar voor installatie',en:'Ready to install'},build:{nl:'Build',en:'Build'},
+ files:{nl:'Proefrun: {n} bestand(en) zouden geschreven worden; niets is geschreven.',en:'Dry run: {n} file(s) would be written; nothing was written.'},
+ inst:{nl:'Installeren: FH6 Audio → Installeren → kies build {b} → Controleer → Installeer (met back-up, game dicht).',en:'Install: FH6 Audio → Install → pick build {b} → Check → Install (with backup, game closed).'},
+ ai:{nl:'AI gebruikt voor: {w}',en:'AI used for: {w}'},noai:{nl:'zonder AI (regels)',en:'without AI (rules)'},
+ vids:{nl:'Video\'s (beste eerst)',en:'Videos (best first)'},cuts:{nl:'Knipsels',en:'Cuts'},q:{nl:'Kwaliteit',en:'Quality'},
+});
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const t=(k,v)=>I18N.t(k,v);const tr=s=>(I18N.lang==='en'&&I18N.err)?I18N.err(s):s;
+async function api(url,body){const o=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+ const r=await fetch(url,o);const j=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(tr(j.detail||r.statusText));return j}
+const fmt=ts=>ts?new Date(ts*1000).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE'):'—';
+let CODE=null,JOB=null,TIMER=null;
+async function find(){const q=$('q').value.trim();if(!q)return;try{const d=await api('/api/cars?q='+encodeURIComponent(q)+'&limit=12');
+ $('res').innerHTML=d.items.length?d.items.map(c=>`<button data-code="${esc(c.code)}">${esc(c.code)} <small class="muted">${esc(c.layout||'')} ${esc(c.exhaust||'')}</small></button>`).join(''):`<span class="muted">${esc(t('noCar'))}</span>`;
+ document.querySelectorAll('#res [data-code]').forEach(b=>b.onclick=()=>{CODE=b.dataset.code;$('code').textContent=CODE;$('go').disabled=false})}catch(e){$('res').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+function render(j){$('jobBox').hidden=false;const L=I18N.lang==='en';
+ $('steps').innerHTML=j.steps.map(s=>{const done=j.done_steps.includes(s),cur=j.step===s&&j.state==='running';
+  return `<li>${done?'✓':cur?'✱':j.state==='error'&&j.step===s?'✗':'○'} ${esc(t('s_'+s))}${cur?' <span class="muted">'+esc(t('running'))+'</span>':''}</li>`}).join('');
+ $('log').textContent=j.log.map(x=>new Date(x.t*1000).toLocaleTimeString()+'  ['+x.step+'] '+(L?x.en:x.nl)).join('\n');
+ let h='';
+ if(j.state==='error')h+=`<p class="bad">${esc(t('error',{e:tr(j.error)}))}</p>`;
+ if(j.state==='cancelled')h+=`<p class="warn">${esc(t('cancelled'))}</p>`;
+ if(j.state==='done'){h+=`<h3 class="ok">✓ ${esc(t('resT'))}</h3>`;
+  if(j.summary)h+=`<p>${esc(L?j.summary.en:j.summary.nl)}</p>`;
+  const n=(j.install_plan&&j.install_plan.files||[]).length;h+=`<p>${esc(t('files',{n}))}</p><p><b>${esc(t('inst',{b:j.build_job}))}</b></p>`}
+ h+=`<p class="muted">${esc(j.ai_used&&j.ai_used.length?t('ai',{w:j.ai_used.join(', ')}):t('noai'))}${j.car?' · '+esc(j.car.model)+' · '+esc(j.car.cyl)+' cyl':''}</p>`;
+ if(j.cuts)h+=`<h3>${esc(t('cuts'))}</h3><table>`+Object.entries(j.cuts).map(([r,c])=>`<tr><td>${esc(r)}</td><td>${esc(c.title||'')}</td><td>${esc((+c.start).toFixed(1))}–${esc((+c.end).toFixed(1))} s</td><td>${Array.isArray(c.rpm)?esc(c.rpm.join('→')):esc(c.rpm)} rpm</td><td>${c.usable!=null?esc(c.usable)+' cyc':''}${c.extra?' +'+esc(c.extra):''}</td></tr>`).join('')+'</table>';
+ if(j.quality&&j.quality.granules)h+=`<h3>${esc(t('q'))}</h3><div>`+Object.entries(j.quality.granules).map(([k,g])=>`${esc(k)}: ${g.n}/${g.of} (${g.lo}–${g.hi} rpm)`).join(' · ')+'</div>';
+ if(j.videos)h+=`<details><summary>${esc(t('vids'))}</summary><table>`+j.videos.map(v=>`<tr><td><a href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank">${esc(v.title)}</a></td><td>${esc(v.channel||'')}</td><td>${(+v.total).toFixed(1)}</td><td class="muted">${esc(v.why||'')}</td></tr>`).join('')+'</table></details>';
+ $('result').innerHTML=h;$('stop').hidden=j.state!=='running';$('go').disabled=j.state==='running'||!CODE;
+ $('st').textContent=j.state==='running'?t('running'):''}
+async function poll(){clearInterval(TIMER);const tick=async()=>{try{const j=await api('/api/autoaudio/jobs/'+JOB);render(j);if(j.state!=='running'){clearInterval(TIMER);hist()}}catch(e){}};await tick();TIMER=setInterval(tick,3000)}
+async function hist(){try{const l=await api('/api/autoaudio/jobs');$('hist').innerHTML=l.length?l.map(x=>`<div><a href="#" data-j="${esc(x.id)}">${esc(fmt(x.created))} · ${esc(x.code)}</a> · ${esc(x.state)}${x.build_job?' · build '+esc(x.build_job):''}${x.error?' · <span class="bad">'+esc(tr(x.error))+'</span>':''}</div>`).join(''):esc(t('none'));
+ document.querySelectorAll('#hist [data-j]').forEach(a=>a.onclick=e=>{e.preventDefault();JOB=a.dataset.j;poll()});
+ const run=l.find(x=>x.state==='running');if(run&&!JOB){JOB=run.id;poll()}}catch(e){}}
+$('find').onclick=find;$('q').onkeydown=e=>{if(e.key==='Enter')find()};
+$('go').onclick=async()=>{try{const r=await api('/api/autoaudio/start',{code:CODE,wish:$('wish').value,use_ai:$('useai').checked,max_videos:+$('maxv').value});JOB=r.id;poll()}catch(e){$('st').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('stop').onclick=()=>JOB&&api('/api/autoaudio/jobs/'+JOB+'/cancel',{}).catch(()=>{});
+const ph=()=>{$('q').placeholder=t('qPh');$('wish').placeholder=t('wishPh')};
+$('langsw').innerHTML=I18N.switcher();I18N.apply();ph();I18N.onchange(()=>{ph();if(JOB)poll();hist()});
+const u=new URLSearchParams(location.search).get('code');if(u){CODE=u;$('code').textContent=u;$('go').disabled=false}
+hist();
+</script>
+</body></html>
