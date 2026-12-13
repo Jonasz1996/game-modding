@@ -21,6 +21,12 @@ Opties (zoals vanavond met de hand bij de Supra en de Porsche):
                   een wens als "rauw"/"spektakel"); AI kiest dan het Dec-stuk met het meeste karakter.
   - ai_clean    — bestaande AI-bewerking van ModLab (/api/ai/audio/clean: stemmen en ruis eruit via de AI-worker)
                   op alle knipsels vóór het bouwen; niet bereikbaar -> zonder bewerking verder.
+  - high_fill   — haalt het hoogste Acc-stuk het hoge toerengebied niet, dan zoekt ModLab "<auto> dyno pull" en
+                  "<auto> autobahn" en voegt lange trekken (hoge versnelling, trage toerentalstijging) toe als extra
+                  Acc-stukken: dichtere, schonere granules tot aan de begrenzer (les van de Mustang GT '24).
+  - from_build  — "Herbouwen met huidige versie": geen nieuwe zoekopdracht; de ruwe opnames die bij een bewaarde
+                  build horen gaan opnieuw door de pijplijn van nu (knippen, cold start, dec, plofjes, AI-bewerking,
+                  hoog bereik aanvullen). Maakt een nieuwe build en installeert niets.
 Installeren doet de gebruiker zelf in FH6 Audio → Installeren (met back-up, game dicht).
 """
 from __future__ import annotations
@@ -47,6 +53,9 @@ COLD_MIN_DUR = 8        # cold start-video's zijn vaak kort
 COLD_HIGH = 1100        # idle boven dit toerental = hoog koud stationair
 COLD_IDLE_RPM = 850     # ... dat als stationair van ~850 rpm wordt ingesteld (oorspronkelijke toonhoogte in de game)
 DEC_BOOST_DB = 6.0
+HIGH_GAP = 400          # een aanvulstuk eindigt minstens zoveel rpm hoger dan het hoogste Acc-stuk
+HIGH_MIN_SPAN = 2000    # ... en is een lange trek (rpm-bereik)
+HIGH_MAX = 2            # maximaal zoveel aanvulstukken
 IDLE_GAIN = 4.0
 SPECTACLE_WORDS = ("rauw", "raw", "spektakel", "spectacle", "knetter", "plof", "pops", "crackle", "luid", "loud",
                    "agressief", "aggressive")
@@ -169,6 +178,20 @@ def pick_segments(scores, cyl):
     return out
 
 
+def high_fill_pick(cands, top, n=HIGH_MAX):
+    """Aanvulstukken voor het hoge toerengebied: lange trekken (>= HIGH_MIN_SPAN rpm) die minstens HIGH_GAP rpm
+    hoger eindigen dan het hoogste Acc-stuk tot nu toe, met genoeg bruikbare cycli. Hoogste eerst."""
+    ok = [c for c in cands if c.get("rpm_start") and c.get("rpm_end") and (c.get("usable") or 0) >= MIN_USABLE
+          and c["rpm_end"] >= top + HIGH_GAP and c["rpm_end"] - c["rpm_start"] >= HIGH_MIN_SPAN]
+    out = []
+    for c in sorted(ok, key=lambda c: (-round(c["rpm_end"], -2), -(c.get("usable") or 0))):
+        if not any(overlaps(c, o) for o in out):
+            out.append(c)
+        if len(out) >= n:
+            break
+    return out
+
+
 def overlaps(a, b):
     return a["path"] == b["path"] and a["start"] < b["end"] and b["start"] < a["end"]
 
@@ -278,10 +301,14 @@ def template_summary(f):
     nl = (f"Gebouwd voor {f['car']} uit '{f['acc_title']}'. "
           + (f"Acc: {acc['n']}/{acc['of']} granules bruikbaar ({acc['lo']}-{acc['hi']} rpm). " if acc else "")
           + (f"Dec: {dec['n']}/{dec['of']} ({dec['lo']}-{dec['hi']} rpm). " if dec else "")
+          + (f"Hoog bereik aangevuld met {len(hf['added'])} lange trek(ken) (eerst tot {hf['top_before']} rpm). "
+             if (hf := f.get("high_fill") or {}).get("added") else "")
           + "Installeren: FH6 Audio → Installeren (met back-up, game dicht).")
     en = (f"Built for {f['car']} from '{f['acc_title']}'. "
           + (f"Acc: {acc['n']}/{acc['of']} granules usable ({acc['lo']}-{acc['hi']} rpm). " if acc else "")
           + (f"Dec: {dec['n']}/{dec['of']} ({dec['lo']}-{dec['hi']} rpm). " if dec else "")
+          + (f"High range filled with {len(hf['added'])} long pull(s) (was up to {hf['top_before']} rpm). "
+             if hf.get("added") else "")
           + "Install: FH6 Audio → Install (with backup, game closed).")
     return {"nl": nl, "en": en}
 
@@ -422,55 +449,79 @@ def register(app, C):
             step("auto", f"{model} · {cyl} cilinders · zoekt: " + " | ".join(queries),
                  f"{model} · {cyl} cylinders · searching: " + " | ".join(queries), done=True)
 
-            # 2. zoeken -----------------------------------------------------
             yt = fn("/api/youtube/search", "GET")
-            seen, results = set(), []
-            for q in queries:
-                try:
-                    res = yt(q=q, n=10).get("results") or []
-                except HTTPException as e:
-                    step("zoeken", f"zoeken '{q}' mislukt: {e.detail}", f"search '{q}' failed: {e.detail}")
-                    continue
-                for r in res:
-                    if r["id"] not in seen:
-                        seen.add(r["id"])
-                        results.append(r)
-            results = [r for r in results if not r.get("dur") or MIN_DUR <= r["dur"] <= MAX_DUR]
-            if not results:
-                raise HTTPException(404, "geen bruikbare video's gevonden (1-10 min)")
-            for r in results:
-                r["rule"] = title_score(r, mw, j["wish"], year)
-            results.sort(key=lambda r: -r["rule"])
-            ranked = try_ai("titels", ai_rank, model, results[:15], j["wish"]) or {}
-            for r in results:
-                a = ranked.get(r["id"])
-                r["ai"], r["why"] = (a if a else (None, ""))
-                r["total"] = r["rule"] if r["ai"] is None else 0.4 * r["rule"] + 0.6 * r["ai"]
-            results.sort(key=lambda r: -r["total"])
-            pick = [r for r in results if r["total"] >= 3][:j["max_videos"]] or results[:1]
-            j["videos"] = [{k: r.get(k) for k in ("id", "title", "channel", "dur", "rule", "ai", "why", "total")}
-                           for r in results[:10]]
-            step("zoeken", f"{len(results)} video's, gekozen: " + " | ".join((r.get('title') or '')[:50] for r in pick),
-                 f"{len(results)} videos, picked: " + " | ".join((r.get('title') or '')[:50] for r in pick), done=True)
-
-            # 3. ophalen + score -------------------------------------------
             fetch, score = fn("/api/youtube/fetch"), fn("/api/recsearch/score")
-            scores = []
-            for r in pick:
-                step("ophalen", f"downloaden: {(r.get('title') or '')[:60]}", f"downloading: {(r.get('title') or '')[:60]}")
-                try:
-                    got = fetch({"id": r["id"]})
-                    res = score({"path": got["path"], "cyl": cyl, "engine": engine_type})
-                except HTTPException as e:
-                    step("ophalen", f"overgeslagen: {e.detail}", f"skipped: {e.detail}")
-                    continue
-                scores.append({"path": got["path"], "res": res, "title": got.get("title") or r.get("title"), "total": r["total"],
-                               "url": got.get("url"), "channel": got.get("channel")})
-                step("ophalen", f"score {res.get('summary')}", f"score {res.get('summary')}")
-            if not scores:
-                raise HTTPException(502, "geen enkele video kon worden opgehaald en gescoord")
-            j["scores"] = [{"title": s["title"], "url": s["url"], "summary": s["res"].get("summary")} for s in scores]
-            step("ophalen", f"{len(scores)} opname(s) gescoord", f"{len(scores)} recording(s) scored", done=True)
+            if j.get("from_build"):
+                # "Herbouwen met huidige versie": de bewaarde ruwe opnames, geen nieuwe zoekopdracht
+                scores = []
+                for r in j["from_raw"]:
+                    if r.get("query") == "cold start" and j["opts"]["cold_start"]:
+                        continue   # de cold start wordt hieronder opnieuw gezocht en gekozen
+                    step("ophalen", f"bewaarde opname: {(r.get('title') or r.get('label') or '')[:60]}",
+                         f"saved recording: {(r.get('title') or r.get('label') or '')[:60]}")
+                    try:
+                        res = score({"path": r["path"], "cyl": cyl, "engine": engine_type})
+                    except HTTPException as e:
+                        step("ophalen", f"overgeslagen: {e.detail}", f"skipped: {e.detail}")
+                        continue
+                    scores.append({"path": r["path"], "res": res, "title": r.get("title") or r.get("label"),
+                                   "total": 10, "url": r.get("url"), "channel": r.get("channel")})
+                if not scores:
+                    raise HTTPException(422, f"build {j['from_build']}: geen bruikbare bewaarde opnames")
+                j["videos"] = [{"title": s_["title"], "channel": s_["channel"]} for s_ in scores]
+                j["scores"] = [{"title": s_["title"], "url": s_["url"], "summary": s_["res"].get("summary")}
+                               for s_ in scores]
+                step("zoeken", f"geen zoekopdracht: {len(scores)} bewaarde opname(s) van build {j['from_build']}",
+                     f"no search: {len(scores)} saved recording(s) of build {j['from_build']}", done=True)
+                step("ophalen", f"{len(scores)} opname(s) gescoord", f"{len(scores)} recording(s) scored", done=True)
+            else:
+                # 2. zoeken -----------------------------------------------------
+                seen, results = set(), []
+                for q in queries:
+                    try:
+                        res = yt(q=q, n=10).get("results") or []
+                    except HTTPException as e:
+                        step("zoeken", f"zoeken '{q}' mislukt: {e.detail}", f"search '{q}' failed: {e.detail}")
+                        continue
+                    for r in res:
+                        if r["id"] not in seen:
+                            seen.add(r["id"])
+                            results.append(r)
+                results = [r for r in results if not r.get("dur") or MIN_DUR <= r["dur"] <= MAX_DUR]
+                if not results:
+                    raise HTTPException(404, "geen bruikbare video's gevonden (1-10 min)")
+                for r in results:
+                    r["rule"] = title_score(r, mw, j["wish"], year)
+                results.sort(key=lambda r: -r["rule"])
+                ranked = try_ai("titels", ai_rank, model, results[:15], j["wish"]) or {}
+                for r in results:
+                    a = ranked.get(r["id"])
+                    r["ai"], r["why"] = (a if a else (None, ""))
+                    r["total"] = r["rule"] if r["ai"] is None else 0.4 * r["rule"] + 0.6 * r["ai"]
+                results.sort(key=lambda r: -r["total"])
+                pick = [r for r in results if r["total"] >= 3][:j["max_videos"]] or results[:1]
+                j["videos"] = [{k: r.get(k) for k in ("id", "title", "channel", "dur", "rule", "ai", "why", "total")}
+                               for r in results[:10]]
+                step("zoeken", f"{len(results)} video's, gekozen: " + " | ".join((r.get('title') or '')[:50] for r in pick),
+                     f"{len(results)} videos, picked: " + " | ".join((r.get('title') or '')[:50] for r in pick), done=True)
+
+                # 3. ophalen + score -------------------------------------------
+                scores = []
+                for r in pick:
+                    step("ophalen", f"downloaden: {(r.get('title') or '')[:60]}", f"downloading: {(r.get('title') or '')[:60]}")
+                    try:
+                        got = fetch({"id": r["id"]})
+                        res = score({"path": got["path"], "cyl": cyl, "engine": engine_type})
+                    except HTTPException as e:
+                        step("ophalen", f"overgeslagen: {e.detail}", f"skipped: {e.detail}")
+                        continue
+                    scores.append({"path": got["path"], "res": res, "title": got.get("title") or r.get("title"), "total": r["total"],
+                                   "url": got.get("url"), "channel": got.get("channel")})
+                    step("ophalen", f"score {res.get('summary')}", f"score {res.get('summary')}")
+                if not scores:
+                    raise HTTPException(502, "geen enkele video kon worden opgehaald en gescoord")
+                j["scores"] = [{"title": s["title"], "url": s["url"], "summary": s["res"].get("summary")} for s in scores]
+                step("ophalen", f"{len(scores)} opname(s) gescoord", f"{len(scores)} recording(s) scored", done=True)
 
             # 4. knippen ----------------------------------------------------
             region = fn("/api/audio/analyze-region")
@@ -510,6 +561,52 @@ def register(app, C):
                                 extras.insert(0, a)
                             break
                 chosen[role] = {"main": main, "extra": extras[:MAX_EXTRA]}   # rustige optrekker (AccLow) eerst
+            if j["opts"]["high_fill"]:
+                acc_all = [chosen["Acc"]["main"]] + chosen["Acc"]["extra"]
+                top = max(float(c["rpm_end"] or 0) for c in acc_all)
+                hi_cands = []
+                for hq in (f"{model} dyno pull", f"{model} autobahn"):
+                    try:
+                        res = [r for r in (yt(q=hq, n=8).get("results") or [])
+                               if not r.get("dur") or MIN_DUR <= r["dur"] <= MAX_DUR]
+                    except HTTPException as e:
+                        step("knippen", f"hoog bereik zoeken mislukt: {e.detail}", f"high range search failed: {e.detail}")
+                        continue
+                    for r in res:
+                        r["rule"] = title_score(r, mw, j["wish"], year)
+                    known = {s_["path"] for s_ in scores}
+                    for r in [r for r in sorted(res, key=lambda r: -r["rule"]) if r["rule"] >= 3][:2]:
+                        try:
+                            got = fetch({"id": r["id"]})
+                            if got["path"] in known:
+                                continue
+                            sc_ = score({"path": got["path"], "cyl": cyl, "engine": engine_type})
+                        except HTTPException:
+                            continue
+                        known.add(got["path"])
+                        for c in pick_segments([{"path": got["path"], "res": sc_, "title": got.get("title") or r.get("title"),
+                                                 "total": r["rule"]}], cyl)["Acc"][:3]:
+                            try:
+                                hi_cands.append({**analyse(c), "url": got.get("url"), "channel": got.get("channel")})
+                            except HTTPException:
+                                continue
+                    if high_fill_pick(hi_cands, top):
+                        break
+                fill = high_fill_pick(hi_cands, top)
+                chosen["Acc"]["extra"] += fill
+                j["high_fill"] = {"top_before": round(top), "added": [
+                    {"title": c.get("title"), "rpm": [round(c["rpm_start"]), round(c["rpm_end"])], "usable": c["usable"],
+                     "url": c.get("url")} for c in fill]}
+                for c in fill:
+                    if c.get("url"):
+                        j.setdefault("fill_raw", []).append({"path": c["path"], "title": c.get("title"), "url": c.get("url"),
+                                                            "channel": c.get("channel")})
+                step("knippen", (f"hoog bereik: Acc tot {round(top)} rpm, aangevuld met {len(fill)} lange trek(ken) tot "
+                                 f"{max([round(c['rpm_end']) for c in fill] or [round(top)])} rpm") if fill
+                     else f"hoog bereik: Acc tot {round(top)} rpm, geen betere lange trek gevonden",
+                     (f"high range: Acc up to {round(top)} rpm, filled with {len(fill)} long pull(s) up to "
+                      f"{max([round(c['rpm_end']) for c in fill] or [round(top)])} rpm") if fill
+                     else f"high range: Acc up to {round(top)} rpm, no better long pull found")
             if j["opts"]["spectacle"] and len(chosen["Dec"]["extra"]) >= 1:
                 pool = [chosen["Dec"]["main"]] + [e for e in chosen["Dec"]["extra"] if (e.get("usable") or 0) >= MIN_USABLE]
                 pk = try_ai("gas los", ai_pick, "dec", model, pool) if len(pool) > 1 else None
@@ -635,6 +732,9 @@ def register(app, C):
             # 6. bouwen -----------------------------------------------------
             raw = [{"path": s["path"], "label": (s["title"] or "")[:60], "kind": "youtube", "url": s["url"],
                     "title": s["title"], "channel": s["channel"], "query": queries[0]} for s in scores]
+            for f_ in j.get("fill_raw") or []:
+                raw.append({"path": f_["path"], "label": (f_["title"] or "")[:60], "kind": "youtube", "url": f_["url"],
+                            "title": f_["title"], "channel": f_.get("channel"), "query": "hoog bereik"})
             if idle and idle.get("cold"):
                 raw.append({"path": idle["path"], "label": (idle["title"] or "")[:60], "kind": "youtube",
                             "title": idle["title"], "query": "cold start"})
@@ -683,7 +783,8 @@ def register(app, C):
             facts = {"car": model, "acc_title": j["cuts"]["Acc"]["title"], "dec_title": j["cuts"]["Dec"]["title"],
                      "idle_title": (j["cuts"].get("Idle") or {}).get("title"), "cuts": j["cuts"],
                      "granules": pl["granules"], "loops_corrected": pl["odd"], "base": j["base"],
-                     "choices": j["choices"], "options": j["opts"], "ai_clean": j.get("cleaned")}
+                     "choices": j["choices"], "options": j["opts"], "ai_clean": j.get("cleaned"),
+                     "high_fill": j.get("high_fill"), "from_build": j.get("from_build")}
             j["summary"] = try_ai("uitleg", ai_summary, facts) or template_summary(facts)
             step("uitleg", "klaar: installeren kan in FH6 Audio → Installeren", "done: install in FH6 Audio → Install",
                  done=True)
@@ -701,6 +802,22 @@ def register(app, C):
     async def start(body: dict, request: Request):
         state["loop"] = asyncio.get_running_loop()
         code = str(body.get("code") or "").strip()
+        fb, from_raw = str(body.get("from_build") or "").strip(), None
+        if fb:
+            if not re.fullmatch(r"[0-9a-f]{12}", fb):
+                raise HTTPException(400, "ongeldige build-id")
+            d = C.JOBS / fb
+            try:
+                cfgj = json.loads((d / "cfg" / "config.json").read_text())
+                idx = json.loads((d / "raw" / "index.json").read_text())
+            except (OSError, ValueError):
+                raise HTTPException(404, f"build {fb}: geen bewaarde ruwe opnames (alleen builds met ruwe opnames)")
+            from_raw = [{**{k: e.get(k) for k in ("label", "title", "url", "channel", "query", "kind")},
+                         "path": str(d / "raw" / e["file"])} for e in idx if (d / "raw" / str(e.get("file"))).is_file()]
+            if not from_raw:
+                raise HTTPException(404, f"build {fb}: geen bewaarde ruwe opnames")
+            car_xml = (cfgj.get("car") or {}).get("engine_xml") or ""
+            code = code or str(cfgj.get("vehicle") or re.sub(r"-Engine\.xml$", "", car_xml, flags=re.I) or "").strip()
         if not re.fullmatch(r"[A-Za-z0-9]+_[A-Za-z0-9_]+", code):
             raise HTTPException(400, "kies een auto (autocode)")
         await asyncio.to_thread(fn("/api/cars/{code}", "GET"), code)   # 404 als de auto niet bestaat
@@ -714,7 +831,7 @@ def register(app, C):
         opts = {"cold_start": bool(body.get("cold_start", True)), "idle_gain": ig,
                 "dec_boost": bool(body.get("dec_boost", True)),
                 "spectacle": bool(body["spectacle"]) if body.get("spectacle") is not None else wants_spectacle(wish),
-                "ai_clean": bool(body.get("ai_clean", True))}
+                "ai_clean": bool(body.get("ai_clean", True)), "high_fill": bool(body.get("high_fill", True))}
         with lock:
             if any(x.get("state") == "running" for x in jobs.values()):
                 raise HTTPException(409, "er loopt al een automatische audiomod")
@@ -722,7 +839,7 @@ def register(app, C):
             j = {"id": jid, "code": code, "wish": str(body.get("wish") or "")[:200], "state": "running",
                  "use_ai": bool(body.get("use_ai", True)),
                  "max_videos": max(1, min(int(body.get("max_videos") or MAX_VIDEOS), 5)),
-                 "opts": opts, "choices": {}, "cold_videos": [],
+                 "opts": opts, "choices": {}, "cold_videos": [], "from_build": fb or None, "from_raw": from_raw,
                  "created": time.time(), "step": None, "done_steps": [], "log": [], "ai_used": [], "steps": STEPS}
             jobs[jid] = j
         save(j)
@@ -738,7 +855,8 @@ def register(app, C):
             except (OSError, ValueError):
                 continue
             d = jobs.get(d["id"], d)
-            out.append({k: d.get(k) for k in ("id", "code", "state", "step", "created", "finished", "build_job", "error")})
+            out.append({k: d.get(k) for k in ("id", "code", "state", "step", "created", "finished", "build_job", "error",
+                                              "from_build")})
         return out
 
     @app.get("/api/autoaudio/jobs/{jid}")

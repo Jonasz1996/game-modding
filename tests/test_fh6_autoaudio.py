@@ -40,9 +40,13 @@ VIDEOS = [
     {"id": "ddddddddddd", "title": "Nissan Skyline R34 cold start revving", "channel": "z", "dur": 120},
     {"id": "eeeeeeeeeee", "title": "Nissan Skyline 2 hour drive", "channel": "z", "dur": 7200},
 ]
+HIGH = [{"id": "fffffffffff", "title": "Nissan Skyline GT-R R34 stock dyno pull", "channel": "d", "dur": 200}]
 
 
 def score_res(path):
+    if "ffff" in path:   # dyno: lange trek tot de begrenzer
+        return {"summary": "Acc 90", "roles": {"Acc": {"score": 90, "start": 80.0, "end": 85.0, "usable": {"n": 50},
+                                                       "alts": [{"score": 50, "start": 90.0, "end": 91.0, "usable": {"n": 9}}]}}}
     good = "aaaa" in path
     return {"summary": "Acc 60 · Dec 55 · Idle 70" if good else "Acc 20 · Dec 10 · Idle 40",
             "roles": {
@@ -68,12 +72,15 @@ def main():
 
     @app.get("/api/youtube/search")
     def yt(q: str, n: int = 10):
+        calls.setdefault("queries", []).append(q)
+        if "dyno pull" in q or "autobahn" in q:   # aanvulling hoog toerengebied
+            return {"results": HIGH if calls.get("hf") else []}
         return {"results": VIDEOS}
 
     @app.post("/api/youtube/fetch")
     def fetch(body: dict):
         calls["fetch"].append(body["id"])
-        return {"path": f"/data/uploads/yt{body['id']}.wav", "title": next(v["title"] for v in VIDEOS if v["id"] == body["id"]),
+        return {"path": f"/data/uploads/yt{body['id']}.wav", "title": next(v["title"] for v in VIDEOS + HIGH if v["id"] == body["id"]),
                 "url": "u", "channel": "c"}
 
     @app.post("/api/recsearch/score")
@@ -82,7 +89,9 @@ def main():
 
     @app.post("/api/audio/analyze-region")
     def region(body: dict):
-        usable = {10.0: 3, 40.0: 30, 41.0: 20, 60.0: 25, 20.0: 40, 70.0: 12}.get(body["start"], 10)
+        usable = {10.0: 3, 40.0: 30, 41.0: 20, 60.0: 25, 20.0: 40, 70.0: 12, 80.0: 50}.get(body["start"], 10)
+        if body["start"] in (80.0, 90.0):
+            return {"rpm_start": 2600 if body["start"] == 80.0 else 6000, "rpm_end": 7400, "usable": {"n": usable}}
         return {"rpm_start": 1500, "rpm_end": 6500, "usable": {"n": usable}, "guide": {"t": [0, 1], "r": [1500, 6500]}}
 
     @app.post("/api/audio/best-idle-loop")
@@ -146,7 +155,19 @@ def main():
 
     class C:
         DATA = tmp
+        JOBS = tmp / "jobs"
         ai = Hook()
+
+    # bewaarde build met ruwe opnames (voor "Herbouwen met huidige versie")
+    bd = C.JOBS / "abcabcabcabc"
+    (bd / "cfg").mkdir(parents=True)
+    (bd / "raw").mkdir()
+    (bd / "cfg" / "config.json").write_text('{"vehicle": "%s", "channels": {}}' % CAR["code"])
+    (bd / "raw" / "1_ytaaaaaaaaaaa.wav").write_bytes(b"x")
+    (bd / "raw" / "2_ytddddddddddd.wav").write_bytes(b"x")
+    (bd / "raw" / "index.json").write_text('[{"file": "1_ytaaaaaaaaaaa.wav", "title": "Skyline onboard", "url": "u1"},'
+                                           ' {"file": "2_ytddddddddddd.wav", "title": "cold", "query": "cold start"},'
+                                           ' {"file": "3_weg.wav", "title": "bestaat niet"}]')
 
     A.register(app, C)
     with TestClient(app) as cl:
@@ -240,6 +261,44 @@ def run_all(cl, app, calls, Hook, region, job):
     check(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "idle_gain": 20}).status_code == 400, "idle-versterking begrensd")
     check(A.wants_spectacle("lekker RAUW") and not A.wants_spectacle("origineel"), "spektakel-wens herkend")
 
+    # --- hoog toerengebied aanvullen (les Mustang GT '24): lange dynotrek tot 7400 rpm erbij
+    check(not j.get("high_fill") or not j["high_fill"]["added"], "zonder dynovideo: niets aangevuld")
+    calls["hf"] = True
+    j = wait(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "max_videos": 1}).json()["id"])
+    b = calls["build"][-1]
+    ex = b["sources"]["Acc"]["extra"]
+    check(j["state"] == "done" and j["high_fill"]["top_before"] == 6500 and len(j["high_fill"]["added"]) == 1
+          and j["high_fill"]["added"][0]["rpm"] == [2600, 7400], f"hoog bereik aangevuld: {j.get('high_fill')}")
+    check(ex[-1]["rpm_end"] == 7400 and len(ex) >= 2 and all(p["sources"]["Acc"]["extra"][-1]["rpm_end"] == 7400 for p in b["parts"]),
+          "lange trek als extra Acc-stuk op alle onderdelen (boven MAX_EXTRA)")
+    check(any(r.get("query") == "hoog bereik" for r in b["raw"]), "dynovideo in raw")
+    check(A.high_fill_pick([{"rpm_start": 6000, "rpm_end": 7400, "usable": 40, "path": "p", "start": 0, "end": 1},
+                            {"rpm_start": 2500, "rpm_end": 6700, "usable": 40, "path": "p", "start": 5, "end": 9},
+                            {"rpm_start": 2500, "rpm_end": 7300, "usable": 3, "path": "p", "start": 20, "end": 25}], 6500) == [],
+          "aanvullen: korte trek, te laag en te weinig cycli geweigerd")
+    j = wait(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "max_videos": 1, "high_fill": False}).json()["id"])
+    check(j["state"] == "done" and not j.get("high_fill"), "hoog bereik aanvullen uitgevinkt")
+    calls["hf"] = False
+
+    # --- "Herbouwen met huidige versie": bewaarde ruwe opnames, geen nieuwe zoekopdracht
+    nq, nf = len(calls["queries"]), len(calls["fetch"])
+    r = cl.post("/api/autoaudio/start", json={"from_build": "abcabcabcabc"})
+    check(r.status_code == 200, f"herbouwen gestart: {r.text[:200]}")
+    j = wait(r.json()["id"])
+    b = calls["build"][-1]
+    q_new = calls["queries"][nq:]
+    check(j["state"] == "done" and j["from_build"] == "abcabcabcabc" and j["code"] == CAR["code"], f"herbouwd: {j.get('error')}")
+    check(not any(q.startswith("Nissan Skyline GT-R R34 RB26") for q in q_new) and any("cold start" in q for q in q_new),
+          f"geen nieuwe videozoektocht, wel cold start opnieuw: {q_new}")
+    check(calls["fetch"][nf:] == ["ddddddddddd"], f"alleen de cold start opnieuw opgehaald: {calls['fetch'][nf:]}")
+    check(len(j["scores"]) == 1 and j["scores"][0]["title"] == "Skyline onboard", "bewaarde opname gescoord (cold start en ontbrekend bestand overgeslagen)")
+    check(b["spectacle"] == "dec" if j["opts"]["spectacle"] else b["sources"]["Dec"]["gain_db"] == 6.0, "huidige pijplijn: dec +6")
+    check(b["sources"]["Acc"]["path"].endswith("_clean.wav") and j["cuts"]["Idle"]["cold"], "huidige pijplijn: AI-bewerking en cold start")
+    check(calls["install"][-1]["dry_run"] is True, "herbouwen installeert niets")
+    check(cl.post("/api/autoaudio/start", json={"from_build": "nietbestaand"}).status_code == 400, "ongeldige build-id: 400")
+    check(cl.post("/api/autoaudio/start", json={"from_build": "000000000000"}).status_code == 404, "build zonder ruwe opnames: 404")
+    check(any(x.get("from_build") == "abcabcabcabc" for x in cl.get("/api/autoaudio/jobs").json()), "lijst toont herbouw")
+
     # --- geen bruikbaar Dec -> nette fout
     orig = score_res.__code__
     region_routes = [r for r in app.routes if getattr(r, "path", "") == "/api/audio/analyze-region"]
@@ -262,12 +321,14 @@ def run_all(cl, app, calls, Hook, region, job):
     j = wait(jid)
     check(j["state"] == "cancelled", "gestopt")
     lst = cl.get("/api/autoaudio/jobs").json()
-    check(len(lst) == 6 and lst[0]["id"] == jid, "lijst eerdere taken")
+    check(len(lst) == 9 and lst[0]["id"] == jid, "lijst eerdere taken")
     html = (ROOT / "ui/fh6-autoaudio.html").read_text()
     check("/api/autoaudio/start" in html and "I18N.add" in html, "pagina NL/EN")
     check("fh6-autoaudio.html" in (ROOT / "ui/fh6.html").read_text()
           and "fh6-autoaudio.html" in (ROOT / "ui/fh6-audio.html").read_text(), "links op FH6 en FH6 Audio")
-    check("cold_start" in html and "spectacle" in html and "ai_clean" in html, "pagina: nieuwe opties")
+    check("cold_start" in html and "spectacle" in html and "ai_clean" in html and "high_fill" in html, "pagina: nieuwe opties")
+    check("data-sv=\"refresh:" in (ROOT / "ui/fh6-audio.html").read_text() and "from_build" in (ROOT / "ui/fh6-audio.html").read_text()
+          and "Herbouwen met huidige versie" in (ROOT / "ui/fh6-audio.html").read_text(), "Bewaarde mods: knop Herbouwen met huidige versie")
     au = (ROOT / "ui/fh6-audio.html").read_text()
     check("rbSpectacle" in au and "idle_source" in au, "Herbouwen: spektakel en idle vervangen in de UI")
     try:
