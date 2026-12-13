@@ -15,7 +15,7 @@ button{cursor:pointer}button:hover{border-color:var(--ac)}button:disabled{opacit
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600}
 td.num{text-align:right;white-space:nowrap}
-.kind{display:inline-block;border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px;white-space:nowrap}
+.part td{border-bottom-style:dashed}.acts{flex-wrap:wrap;min-width:150px}.acts button{white-space:nowrap}.kind{display:inline-block;border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px;white-space:nowrap}
 pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
 .tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
 </style></head><body><main>
@@ -53,6 +53,20 @@ I18N.add({
  cDelete:{nl:'Eigen kopie {name} verwijderen? Eerst terug naar origineel, daarna gaat de kopie weg (met back-up).',en:'Delete own copy {name}? First back to original, then the copy is removed (with a backup).'},
  cFiles:{nl:'Bestanden:',en:'Files:'},cChanges:{nl:'Wijzigingen in de auto-xml:',en:'Changes in the car xml:'},cProblems:{nl:'Problemen:',en:'Problems:'},
  running:{nl:'Let op: de game draait. Sluit hem eerst af.',en:'Note: the game is running. Close it first.'},
+ revertSrc:{nl:'Terug naar bron',en:'Back to source'},revertSrcT:{nl:'Terug naar de bank waarvan de kopie gemaakt is (bv. een RST-mod); zonder bron naar media/',en:'Back to the bank the copy was made from (e.g. an RST mod); without a source to media/'},
+ revertMedia:{nl:'Terug naar media-origineel',en:'Back to media original'},revertMediaAll:{nl:'Helemaal terug naar media/',en:'All the way back to media/'},
+ revertMediaT:{nl:'De auto klinkt weer als het game-origineel: alle kanalen en levels naar media/, ook levels zonder eigen kopie',en:'The car sounds like the game original again: all channels and levels to media/, also levels without an own copy'},
+ delAll:{nl:'Alles verwijderen',en:'Delete all'},revertSrcAll:{nl:'Alles terug naar bron',en:'All back to source'},
+ ownSound:{nl:'eigen geluid (build), geen bron',en:'own sound (build), no source'},notMedia:{nl:'klinkt niet als het media-origineel',en:'does not sound like the media original'},isMedia:{nl:'zelfde als het media-origineel',en:'same as the media original'},
+ ch_Engine:{nl:'Motor',en:'Engine'},ch_Exhaust:{nl:'Uitlaat',en:'Exhaust'},ch_Intake:{nl:'Inlaat',en:'Intake'},
+ srcOf:{nl:'bron van de kopie: {b}',en:'source of the copy: {b}'},mediaOrig:{nl:'media-origineel: {b}',en:'media original: {b}'},
+ perChannel:{nl:'Per kanaal en level',en:'Per channel and level'},differs:{nl:'wijkt af van media/',en:'differs from media/'},
+ hSlot:{nl:'Kanaal · level',en:'Channel · level'},hNow:{nl:'Nu',en:'Now'},hMedia:{nl:'Media-origineel',en:'Media original'},hSource:{nl:'Bron van de kopie',en:'Source of the copy'},
+ noMedia:{nl:'niet in media/',en:'not in media/'},kMedia:{nl:'media-origineel',en:'media original'},kSource:{nl:'bron van de kopie',en:'source of the copy'},
+ cRevertSrc:{nl:'{name} terugzetten naar de bron van de kopie?',en:'Restore {name} to the source of the copy?'},
+ cRevertMedia:{nl:'{name} terugzetten naar het media-origineel?',en:'Restore {name} to the media original?'},
+ cRevertMediaAll:{nl:'{name} helemaal terug naar media/? Alle kanalen en levels krijgen de waarde uit het game-origineel, ook levels zonder eigen kopie.',en:'Restore {name} all the way to media/? All channels and levels get the value from the game original, also levels without an own copy.'},
+ nothing:{nl:'Niets te doen: staat al zo.',en:'Nothing to do: already like that.'},
  done:{nl:'Klaar.',en:'Done.'},log:{nl:'Verslag',en:'Report'},loadErr:{nl:'Kon {k} niet lezen: {e}',en:'Could not read {k}: {e}'},
 });
 const $=id=>document.getElementById(id);
@@ -75,34 +89,61 @@ function render(){
  $('errors').innerHTML=Object.entries(D.errors||{}).map(([kk,e])=>`<div class="warn">${esc(t('loadErr',{k:kk?t('k_'+kk):'',e:tr(e)}))}</div>`).join('');
  if(!l.length){$('list').innerHTML=`<tr><td colspan="7" class="muted">${esc(t('none'))}</td></tr>`;return}
  let html='',car=null;
+ const btns=(acts,extra,kind)=>`<div class="row acts" style="justify-content:flex-end">`+
+   ((acts||[]).includes('revert')?`<button data-act="revert" ${extra} title="${esc(t('revertSrcT'))}">${esc(t(extra?'revertSrc':kind==='audio'?'revertSrcAll':'revert'))}</button>`:'')+
+   ((acts||[]).includes('revert_media')?`<button data-act="revert_media" ${extra} title="${esc(t('revertMediaT'))}">${esc(t(extra?'revertMedia':'revertMediaAll'))}</button>`:'')+
+   ((acts||[]).includes('delete')?`<button class="danger" data-act="delete" ${extra}>${esc(t(extra?'del':'delAll'))}</button>`:'')+`</div>`;
+ const histT=h=>(h||[]).map(x=>(I18N.date?I18N.date(x.when):'')+' · '+tr(x.origin)).join('\n');
  for(const i of l){
   const c=i.car||'';if(c!==car){car=c;html+=`<tr><th colspan="7" style="color:#eee;padding-top:12px">${esc(c||t('general'))}</th></tr>`}
-  const sub=[(i.names||[]).length>1||i.kind==='audio'?(i.names||[]).join(', '):'',i.levels&&i.levels.length?t('levels',{l:i.levels.join(', ')}):'',
+  const parts=i.parts||[];
+  const sub=[!parts.length&&((i.names||[]).length>1)?(i.names||[]).join(', '):'',!parts.length&&i.levels&&i.levels.length?t('levels',{l:i.levels.join(', ')}):'',
    i.count?t('files',{n:i.count}):'',i.note?tr(i.note):''].filter(Boolean).map(s=>`<br><small>${esc(s)}</small>`).join('');
-  const hist=(i.history||[]).map(h=>(I18N.date?I18N.date(h.when):'')+' · '+tr(h.origin)).join('\n');
-  html+=`<tr data-kind="${esc(i.kind)}" data-id="${esc(i.id)}"><td><span class="kind">${esc(t('k_'+i.kind))}</span></td><td>${esc(i.name)}${sub}</td>`+
-   `<td class="num">${esc(size(i.size))}</td><td>${i.when&&I18N.date?esc(I18N.date(i.when)):''}</td><td title="${esc(hist)}">${esc(tr(i.origin||''))}</td>`+
-   `<td class="${i.in_game?'ok':'muted'}">${esc(t(i.in_game?'inUse':'notUsed'))}</td><td><div class="row" style="justify-content:flex-end">`+
-   ((i.actions||[]).includes('revert')?`<button data-act="revert">${esc(t('revert'))}</button>`:'')+
-   ((i.actions||[]).includes('delete')?`<button class="danger" data-act="delete">${esc(t('del'))}</button>`:'')+`</div></td></tr>`;
+  const multi=parts.length>1;
+  html+=`<tr data-kind="${esc(i.kind)}" data-id="${esc(i.id)}"><td><span class="kind">${esc(t('k_'+i.kind))}</span></td><td>${esc(i.name)}${sub}${slotTable(i)}</td>`+
+   `<td class="num">${esc(size(i.size))}</td><td>${i.when&&I18N.date?esc(I18N.date(i.when)):''}</td><td title="${esc(histT(i.history))}">${esc(tr(i.origin||''))}</td>`+
+   `<td class="${i.in_game?'ok':'muted'}">${esc(t(i.in_game?'inUse':'notUsed'))}</td><td>${parts.length&&!multi?'':btns(i.actions,'',i.kind)}</td></tr>`;
+  for(const p of parts){   // R7-3: elke kopie (level-groep) een eigen regel met eigen knoppen
+   const info=[p.channel?t('ch_'+p.channel)+(p.levels.length?' · '+p.levels.join(', '):''):'',
+    p.source?t('srcOf',{b:p.source}):'',p.media?t('mediaOrig',{b:[...new Set(Object.values(p.media).filter(Boolean))].join(', ')||'—'}):''].filter(Boolean);
+   html+=`<tr data-kind="${esc(i.kind)}" data-id="${esc(i.id)}" data-name="${esc(p.name)}" class="part"><td></td><td style="padding-left:22px">↳ ${esc(p.name)}`+
+    info.map(x=>`<br><small>${esc(x)}</small>`).join('')+`</td><td class="num">${esc(size(p.size))}</td><td>${p.when&&I18N.date?esc(I18N.date(p.when)):''}</td>`+
+    `<td title="${esc(histT(p.history))}">${esc(tr(p.origin||''))}</td><td class="${p.in_game?'ok':'muted'}">${esc(t(p.in_game?'inUse':'notUsed'))}</td>`+
+    `<td>${btns(p.actions,'data-part="1"')}</td></tr>`;
+  }
  }
  $('list').innerHTML=html;
- document.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{const tr_=b.closest('tr');act(b.dataset.act,tr_.dataset.kind,tr_.dataset.id,b)});
+ document.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{const r=b.closest('tr');
+  act(b.dataset.act,r.dataset.kind,r.dataset.id,b,b.dataset.part?r.dataset.name:null)});
+}
+// R7-2: per kanaal en level wat er nu staat, het media-origineel en de bron van de kopie
+function slotTable(i){
+ if(!(i.slots||[]).length)return '';
+ const rows=i.slots.filter(x=>x.current||x.media).map(x=>{const sound=x.own?(x.built?null:(x.source||null)):x.current,diff=!!x.media&&(sound===null||sound!==x.media);
+  return `<tr><td>${esc(x.slot.replace('_',' · '))}</td><td class="${x.own?'warn':''}">${esc(x.current||'—')}</td><td>${esc(i.media_found?(x.media||'—'):t('noMedia'))}</td><td>${esc(x.source||'')}</td><td class="${diff?'warn':'ok'}" title="${esc(t(diff?(sound===null?'ownSound':'notMedia'):'isMedia'))}">${diff?'≠':'='}</td></tr>`}).join('');
+ return `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">${esc(t('perChannel'))}${i.differs_from_media?' · <span class="warn">'+esc(t('differs'))+'</span>':''}</summary>`+
+  `<table style="margin-top:4px"><tr><th>${esc(t('hSlot'))}</th><th>${esc(t('hNow'))}</th><th>${esc(t('hMedia'))}</th><th>${esc(t('hSource'))}</th><th></th></tr>${rows}</table></details>`;
 }
 let LOG=null;
 function showLog(lines){LOG=lines;$('logbox').style.display='';$('log').textContent=lines.map(x=>typeof x==='function'?x():tr(x)).join('\n')}
-async function act(what,kind,id,btn){
+async function act(what,kind,id,btn,part){
  const it=D.items.find(x=>x.kind===kind&&x.id===id)||{name:id};
+ const ep=what==='delete'?'delete':'revert';
+ const body={kind,id,lang:I18N.lang};if(what==='revert_media')body.to='media';else if(what==='revert'&&kind==='audio')body.to='source';
+ if(part)body.names=[part];
  try{
   btn.disabled=true;
-  const plan=await api('/api/mycopies/'+what,{kind,id,dry_run:true});
-  const lines=[t(what==='delete'?'cDelete':'cRevert',{name:it.name})];
+  const plan=await api('/api/mycopies/'+ep,{...body,dry_run:true});
+  const name=part||it.name;
+  const lines=[t(what==='delete'?'cDelete':what==='revert_media'?(part?'cRevertMedia':'cRevertMediaAll'):(kind==='audio'?'cRevertSrc':'cRevert'),{name})];
   if(plan.game_running)lines.push('',t('running'));
   const files=plan.files||[];if(files.length)lines.push('',t('cFiles'),...files.slice(0,12).map(f=>'- '+(typeof f==='string'?f:(f.target||f.path))));
-  const ch=Object.entries(plan.changes||{});if(ch.length)lines.push('',t('cChanges'),...ch.map(([s,v])=>'- '+s+' → '+v));
+  const rows=plan.rows||Object.entries(plan.changes||{}).map(([slot,to])=>({slot,to}));
+  if(rows.length)lines.push('',t('cChanges'),...rows.map(r=>'- '+r.slot+': '+(r.from?r.from+' → ':'')+r.to+(r.kind?' ('+t(r.kind==='media'?'kMedia':'kSource')+')':'')));
   if((plan.problems||[]).length)lines.push('',t('cProblems'),...plan.problems.map(p=>'- '+tr(p)));
+  if(!rows.length&&!files.length){showLog([()=>t('nothing')]);return}
   if(!confirm(lines.join('\n')))return;
-  const r=await api('/api/mycopies/'+what,{kind,id,dry_run:false});
+  const r=await api('/api/mycopies/'+ep,{...body,dry_run:false});
   showLog([()=>t('done'),...(r.log||[])]);
   await load();
  }catch(e){showLog([e.message])}finally{btn.disabled=false}

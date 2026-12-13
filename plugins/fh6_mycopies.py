@@ -24,7 +24,7 @@ import os
 import threading
 import time
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 ID = "fh6_mycopies"
 NAME = "Mijn eigen kopieën"
@@ -96,14 +96,49 @@ def register(app, C):
     C.owncopy_handler = owncopy_handler
     C.owncopy_records = owncopy_records
 
-    def handler(kind, what):
+    MSG = {  # R7-5: eigen meldingen van deze laag ook in het Engels (lang in de body of Accept-Language)
+        "kind": ("onbekende soort eigen kopie", "unknown kind of own copy"),
+        "id": ("geen kopie gekozen", "no copy chosen"),
+        "cant": ("dit kan niet voor deze soort eigen kopie ({k})", "this is not possible for this kind of own copy ({k})"),
+        "to": ("to moet source of media zijn", "to must be source or media"),
+    }
+
+    def lang_of(body, request):
+        lg = str((body or {}).get("lang") or "").lower()
+        if lg in ("nl", "en"):
+            return lg
+        al = (request.headers.get("accept-language") or "") if request is not None else ""
+        return "en" if al.lower().startswith("en") else "nl"
+
+    def fail(code, msg, lang, **kw):
+        nl, en = MSG[msg]
+        raise HTTPException(code, (en if lang == "en" else nl).format(**kw))
+
+    def handler(kind, what, lang="nl"):
         h = HANDLERS.get(kind, {}).get(what)
         if not h:
-            raise HTTPException(400 if kind in KINDS else 404, f"dit kan niet voor deze soort eigen kopie ({kind})")
+            fail(400, "cant", lang, k=kind)
         return h
 
     def err_text(e):
         return str(getattr(e, "detail", None) or e)[:300]
+
+    def merged_history(recs, own=()):
+        hist = sorted([h for r in recs for h in r.get("history", [])] + [h for h in own if h.get("when")],
+                      key=lambda h: h["when"])
+        out = []
+        for h in hist:   # dezelfde gebeurtenis uit het register en uit de plugin (created.json) maar één keer
+            if out and abs(out[-1]["when"] - h["when"]) < 120 and (
+                    out[-1]["origin"].startswith(h["origin"]) or h["origin"].startswith(out[-1]["origin"])):
+                if len(h["origin"]) > len(out[-1]["origin"]):   # de uitgebreidste omschrijving houden
+                    out[-1] = h
+                continue
+            out.append(h)
+        return out[-HISTORY_MAX:]
+
+    def made_by(hist, fallback):
+        made = [h for h in hist if h["origin"] != REVERTED]
+        return made[-1]["origin"] if made else fallback
 
     @app.get("/api/mycopies")
     def listing():
@@ -121,42 +156,57 @@ def register(app, C):
             for it in found:
                 names = it.get("names") or [it.get("name")]
                 recs = [reg[key(kind, n)] for n in names if n and key(kind, n) in reg]
-                hist = sorted((h for r in recs for h in r.get("history", [])), key=lambda h: h["when"])[-HISTORY_MAX:]
-                made = [h for h in hist if h["origin"] != REVERTED]
+                own = it.get("history") or ([{"origin": it["origin"], "when": it["when"]}]
+                                            if it.get("origin") and it.get("when") else [])
+                hist = merged_history(recs, own)
                 it = {"kind": kind, "car": None, "size": 0, "when": None, "in_game": True,
                       "actions": ["revert", "delete"], **it}
-                it["origin"] = made[-1]["origin"] if made else it.get("origin")
+                it["origin"] = made_by(hist, it.get("origin"))
                 it["history"] = hist
                 if recs and not it.get("when"):
                     it["when"] = max(r.get("updated") or 0 for r in recs) or None
+                for p in it.get("parts") or []:   # per kopie (R7-3): eigen herkomst en geschiedenis
+                    pr = [reg[key(kind, p["name"])]] if key(kind, p["name"]) in reg else []
+                    ph = merged_history(pr, [{"origin": p["origin"], "when": p["when"]}] if p.get("when") else [])
+                    p["history"], p["origin"] = ph, made_by(ph, p.get("origin"))
                 items.append(it)
         items.sort(key=lambda x: ((x.get("car") or "~").lower(), KINDS.index(x["kind"]), str(x.get("name")).lower()))
         return {"items": items, "kinds": list(KINDS), "errors": errors}
 
-    def act(what, body):
+    def act(what, body, request):
+        lang = lang_of(body, request)
         kind, cid = str(body.get("kind") or ""), str(body.get("id") or "")
         if kind not in KINDS:
-            raise HTTPException(400, "onbekende soort eigen kopie")
+            fail(400, "kind", lang)
         if not cid:
-            raise HTTPException(400, "geen kopie gekozen")
+            fail(400, "id", lang)
         dry = bool(body.get("dry_run", True))
-        res = handler(kind, what)(cid, dry) or {}
+        opts = {}
+        if body.get("to") is not None:
+            if body["to"] not in ("source", "media"):
+                fail(400, "to", lang)
+            opts["to"] = body["to"]
+        if body.get("names"):
+            opts["names"] = [str(n) for n in body["names"]][:50]
+        res = handler(kind, what, lang)(cid, dry, **opts) or {}
         if not dry:
-            names = res.pop("names", None) or [cid]
+            names = res.pop("names", None)
+            if names is None:
+                names = [cid]
             with lock:
                 reg = load()
                 if what == "delete":
                     for n in names:
                         reg.pop(key(kind, n), None)
-                else:
+                elif names:
                     note(reg, kind, names, REVERTED)
                 save(reg)
         return {"kind": kind, "id": cid, "dry_run": dry, **res}
 
     @app.post("/api/mycopies/revert")
-    def revert(body: dict):
-        return act("revert", body)
+    def revert(body: dict, request: Request):
+        return act("revert", body, request)
 
     @app.post("/api/mycopies/delete")
-    def delete(body: dict):
-        return act("delete", body)
+    def delete(body: dict, request: Request):
+        return act("delete", body, request)
