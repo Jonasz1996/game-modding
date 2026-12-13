@@ -6,6 +6,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 COPY vendor/fh6synth/ /app/tools/fh6synth/
+COPY vendor/universal-radio/ /app/vendor/universal-radio/
 COPY plugins/ /app/plugins/
 COPY app.py .
 COPY ui/ /app/ui/
