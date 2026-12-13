@@ -994,7 +994,8 @@ def register(app, C, carindex, fsmod):
         except Exception:
             pass  # alleen gemak: 'Scan autolijst' blijft werken
         if effect and effect.get("own_copy") and getattr(C, "owncopy_register", None):
-            C.owncopy_register([f"{effect['engine']}_{p_}" for p_ in effect["parts"]], body.get("job_id"), effect.get("vehicle"))
+            C.owncopy_register("audio", [f"{effect['engine']}_{p_}" for p_ in effect["parts"]], f"build {body.get('job_id')}",
+                               car=effect.get("vehicle"))
         return {"dry_run": False, "backup": stamp, "files": view, "source": fs.desc, "manifest_note": mf_note,
                 "written": len(manifest["written"]) + len(manifest["added"]), "effect": effect}
 

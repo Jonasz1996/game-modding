@@ -131,6 +131,8 @@ def main():
             return {"id": f"b{len(backups)}"}
 
     app = FastAPI()
+    from plugins import fh6_mycopies
+    fh6_mycopies.register(app, C)   # V3: Mijn eigen kopieën
     P.register(app, C)
     c = TestClient(app)
 
@@ -152,12 +154,16 @@ def main():
     pk = c.get("/api/parts/wheels/package?target=AAA_One&source=BBB_Two")
     zn = zipfile.ZipFile(io.BytesIO(pk.content)).namelist()
     check(pk.status_code == 200 and "mediapc/Cars/_library/scene/wheels/AAA_One.zip" in zn and "LEESMIJ.txt" in zn, "downloadpakket")
-    u = c.post("/api/parts/wheels/unswap", json={"target": "BBB_Two", "dry_run": False}).json()
+    mc = [i for i in c.get("/api/mycopies").json()["items"] if i["kind"] == "wheel"]
+    check(len(mc) == 1 and mc[0]["id"] == "BBB_Two" and mc[0]["actions"] == ["revert"]
+          and mc[0]["origin"] == "velgen-wisselaar: ziet eruit als AAA_One", f"Mijn eigen kopieën: velg {mc}")
+    u = c.post("/api/mycopies/revert", json={"kind": "wheel", "id": "BBB_Two", "dry_run": False}).json()
     man = (game / "zipmanifest.user.xml").read_bytes()
     check(not dest.exists() and b"bbb_two" not in man and b"enginesynth" in man and man.startswith(b"\xef\xbb\xbf"),
           "terugzetten: zip en regel weg")
     check(len(backups) == 2 and "BBB_Two_wheelLF.modelbin" in str(list(backups[1]["files"])) or len(backups) == 2 and u["log"], "back-up voor verwijderen")
     check(c.get("/api/parts/wheels").json()["swaps"] == {}, "staat leeg na terugzetten")
+    check(not c.get("/api/mycopies").json()["items"], "Mijn eigen kopieën: velg weg na terugzetten")
     (game / "forzahorizon6.exe").write_bytes(b"MZ")
 
     cars = c.get("/api/parts/cars").json()["cars"]
