@@ -608,9 +608,10 @@ def register(app, C):
     # ---------------------------------------------------------------- V3: Mijn eigen kopieën (soort wheel)
     def oc_list():
         return [{"id": t, "name": f"{t} \u2192 {v.get('source')}", "names": [t], "files": [pc_path(t)],
-                 "when": v.get("at"), "actions": ["revert"]} for t, v in sorted(load_state().items())]
+                 "when": v.get("at"), "actions": ["revert"],
+                 "origin": f"velgen-wisselaar: ziet eruit als {v.get('source')}"} for t, v in sorted(load_state().items())]
 
-    def oc_revert(target, dry_run=True):
+    def oc_revert(target, dry_run=True, **_):
         r = wheel_unswap({"target": target, "dry_run": dry_run})
         return {"files": [r["file"]] if r.get("file") else [], "game_running": r.get("game_running"),
                 "log": r.get("log", [])}

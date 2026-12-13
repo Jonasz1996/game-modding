@@ -46,6 +46,9 @@ small,.muted{color:#8d869c}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color
   <label data-i18n="ollamaUrl"></label><input id="ollamaUrl" style="width:100%;box-sizing:border-box">
   <label data-i18n="keepAlive"></label><input id="keepAlive" style="width:6em"> <small data-i18n="keepAliveHint"></small>
   <label data-i18n="numCtx"></label><input id="numCtx" type="number" min="1024" max="131072" step="1024" style="width:7em"> <small data-i18n="numCtxHint"></small>
+  <div class="row"><div><label data-i18n="numPredict"></label><input id="numPredict" type="number" min="64" max="16384" step="64" style="width:7em"></div>
+  <div><label data-i18n="timeoutS"></label><input id="timeoutS" type="number" min="20" max="1800" step="10" style="width:6em"></div></div>
+  <label class="row"><input type="checkbox" id="shareAllow" style="width:auto"> <span data-i18n="shareAllow"></span></label>
   <div class="row" style="margin-top:.6rem"><button onclick="loadOllama()" data-i18n="showModels"></button><button onclick="unloadOllama()" data-i18n="unloadAll"></button></div>
   <div id="ollamaInfo" class="muted"></div>
   <div class="row"><input id="pullName" placeholder="llama3.1:8b" style="width:12em"><button onclick="pullModel()" data-i18n="pull"></button></div>
@@ -134,6 +137,9 @@ I18N.add({
  pauseHint:{nl:'Gepauzeerd: GPU-taken wachten in de wachtrij tot je hervat.',en:'Paused: GPU tasks wait in the queue until you resume.'},
  tManage:{nl:'Beheer',en:'Settings'},tReshade:{nl:'ReShade-generator',en:'ReShade generator'},tAudio:{nl:'Motorgeluid',en:'Engine sound'},tTextures:{nl:'Textures',en:'Textures'},tQueue:{nl:'Wachtrij',en:'Queue'},
  provLocal:{nl:'Lokaal: Ollama (standaard)',en:'Local: Ollama (default)'},ollamaUrl:{nl:'Adres van Ollama',en:'Ollama address'},keepAlive:{nl:'Model in geheugen houden',en:'Keep model loaded'},minFree:{nl:'Minimaal vrij VRAM vóór een worker-taak (MB)',en:'Minimum free VRAM before a worker task (MB)'},minFreeHint:{nl:'te weinig: de taak wacht (0 = niet controleren)',en:'too little: the task waits (0 = no check)'},
+ numPredict:{nl:'Max. antwoordlengte (tokens)',en:'Max. answer length (tokens)'},timeoutS:{nl:'Time-out (s)',en:'Timeout (s)'},
+ shareAllow:{nl:'Andere diensten mogen uit het VRAM verdrongen worden (anders wacht ModLab tot de GPU vrij is)',en:'Other services may be pushed out of VRAM (otherwise ModLab waits until the GPU is free)'},
+ elapsed:{nl:'{s} s',en:'{s} s'},
  numCtx:{nl:'Contextlengte (num_ctx)',en:'Context length (num_ctx)'},numCtxHint:{nl:'standaard 8192; Ollama knipt anders af op 2048',en:'default 8192; Ollama otherwise cuts at 2048'},
  wMinutes:{nl:'Minuten van elk uur',en:'Minutes of every hour'},minutesL:{nl:'minuten',en:'minutes'},ownMark:{nl:'ModLab',en:'ModLab'},otherMark:{nl:'andere dienst',en:'other service'},
  keepAliveHint:{nl:'bv. 5m; 0 = meteen vrijgeven',en:'e.g. 5m; 0 = free right away'},
@@ -193,7 +199,7 @@ function tab(t){document.querySelectorAll('.tab').forEach(e=>e.classList.toggle(
 $('tabs').onclick=e=>{const b=e.target.closest('button[data-tab]');if(b)tab(b.dataset.tab)};
 // ---------------- status
 function dot(ok,warn){return `<span class="dot ${ok?'ok':(warn?'warn':'bad')}"></span>`}
-function reasonT(r){if(I18N.t('r_'+r)!=='r_'+r)return I18N.t('r_'+r);const m=/^te weinig vrij VRAM \((\d+) MB vrij, (\d+) MB nodig\)/.exec(r||'');
+function reasonT(r){if(I18N.t('r_'+r)!=='r_'+r)return I18N.t('r_'+r);const g=/^GPU in gebruik door een andere dienst \((.*)\)$/.exec(r||'');if(g)return I18N.pick(r,`GPU in use by another service (${g[1]})`);const m=/^te weinig vrij VRAM \((\d+) MB vrij, (\d+) MB nodig\)/.exec(r||'');
  if(m)return I18N.pick(r,`not enough free VRAM (${m[1]} MB free, ${m[2]} MB needed)`);if(/^te weinig vrij VRAM/.test(r||''))return I18N.pick(r,'not enough free VRAM (CUDA out of memory); the task waits and retries');return r}
 async function loadStatus(fresh){try{ST=await api('/api/ai/status'+(fresh?'?fresh=1':''));renderStatus()}catch(e){$('statusRow').textContent=e.message}}
 function renderStatus(){if(!ST)return;const o=ST.ollama,w=ST.worker,c=ST.cloud,win=ST.window;
@@ -211,7 +217,7 @@ function renderStatus(){if(!ST)return;const o=ST.ollama,w=ST.worker,c=ST.cloud,w
 async function togglePause(){try{await api('/api/ai/window/pause',J({paused:!(ST&&ST.window.paused)}));loadStatus()}catch(e){alert(e.message)}}
 // ---------------- beheer
 async function loadCfg(){CFG=await api('/api/ai/config');fillCfg()}
-function fillCfg(){const c=CFG;$('ollamaUrl').value=c.ollama.url;$('keepAlive').value=c.ollama.keep_alive;$('numCtx').value=c.ollama.num_ctx||8192;$('winMinutes').value=c.window.minutes||'';
+function fillCfg(){const c=CFG;$('ollamaUrl').value=c.ollama.url;$('keepAlive').value=c.ollama.keep_alive;$('numCtx').value=c.ollama.num_ctx||8192;$('numPredict').value=c.ollama.num_predict||1500;$('timeoutS').value=c.ollama.timeout_s||180;$('shareAllow').checked=c.ollama.share==='allow';$('winMinutes').value=c.window.minutes||'';
  $('cloudType').value=c.cloud.type;$('cloudUrl').value=c.cloud.url;$('cloudModel').value=c.cloud.model;
  $('keyState').textContent=c.cloud.key_set?I18N.t('keySet',{k:c.cloud.key_last4}):I18N.t('keyNone');
  $('workerUrl').value=c.worker.url;$('minFree').value=c.worker.min_free_mb??2500;$('winMode').value=c.window.mode;$('winStart').value=c.window.start;$('winEnd').value=c.window.end;$('freeVram').checked=!!c.free_vram;
@@ -224,7 +230,7 @@ function fillCfg(){const c=CFG;$('ollamaUrl').value=c.ollama.url;$('keepAlive').
  $('rsMax').value=c.plugins.reshade.max_effects||8}
 async function saveCfg(){try{const plugins={};document.querySelectorAll('#plugRows tr').forEach(tr=>{const o={};tr.querySelectorAll('[data-k]').forEach(e=>{o[e.dataset.k]=e.type==='checkbox'?e.checked:e.value});plugins[tr.dataset.p]=o});
  CFG=await api('/api/ai/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-  ollama:{url:$('ollamaUrl').value.trim(),keep_alive:$('keepAlive').value.trim(),num_ctx:+$('numCtx').value||8192},worker:{url:$('workerUrl').value.trim(),min_free_mb:$('minFree').value===''?2500:+$('minFree').value},
+  ollama:{url:$('ollamaUrl').value.trim(),keep_alive:$('keepAlive').value.trim(),num_ctx:+$('numCtx').value||8192,num_predict:+$('numPredict').value||1500,timeout_s:+$('timeoutS').value||180,share:$('shareAllow').checked?'allow':'wait'},worker:{url:$('workerUrl').value.trim(),min_free_mb:$('minFree').value===''?2500:+$('minFree').value},
   cloud:{type:$('cloudType').value,url:$('cloudUrl').value.trim(),model:$('cloudModel').value.trim()},
   window:{mode:$('winMode').value,start:$('winStart').value||'01:00',end:$('winEnd').value||'17:00',minutes:$('winMinutes').value.trim()||'15-20,35-45'},free_vram:$('freeVram').checked,plugins})});
  fillCfg();$('saveState').textContent=I18N.t('saved');$('saveState').className='ok';loadStatus(true)}catch(e){$('saveState').textContent=e.message;$('saveState').className='bad'}}
@@ -243,7 +249,8 @@ async function workerAct(a,b){try{const d=await api('/api/ai/worker/'+a,J(b||{})
 function follow(id,stateEl,done){const tick=async()=>{let j;try{j=await api('/api/ai/queue/'+id)}catch(e){$(stateEl).textContent=e.message;return}
  if(j.status==='done'){$(stateEl).textContent='';done(j);return}
  if(['failed','cancelled','interrupted'].includes(j.status)){$(stateEl).innerHTML=`<span class="bad">${I18N.t('q_'+j.status)}: ${esc(j.error||'')}</span>`;return}
- $(stateEl).innerHTML=j.status==='waiting'?`<span class="warn">${I18N.t('waitingFor',{r:esc(reasonT(j.reason))})}</span> <button onclick="qAct('${j.id}','now')">${I18N.t('runNow')}</button>`:I18N.t('working');
+ const secs=j.started?Math.max(0,Math.round(Date.now()/1000-j.started)):0;
+ $(stateEl).innerHTML=j.status==='waiting'?`<span class="warn">${I18N.t('waitingFor',{r:esc(reasonT(j.reason))})}</span> <button onclick="qAct('${j.id}','now')">${I18N.t('runNow')}</button>`:I18N.t('working')+(secs?' '+I18N.t('elapsed',{s:secs}):'');
  setTimeout(tick,j.status==='waiting'?5000:1500)};tick()}
 function started(d,stateEl,done){if(!d.ok){$(stateEl).innerHTML=`<span class="bad">${esc(unreachMsg(d))}</span>`;return}follow(d.job.id,stateEl,done)}
 // ---------------- ReShade
@@ -264,7 +271,7 @@ async function loadRecs(){try{const d=await api('/api/ai/audio/session');$('auRe
 async function auPlan(wait){try{$('auState').textContent=I18N.t('working');$('auResult').style.display='none';
  const d=await api('/api/ai/audio/plan',J({description:$('auDesc').value,vehicle:$('auVeh').value,engine:$('auEng').value,wait}));
  started(d,'auState',j=>showAu(j.result))}catch(e){$('auState').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
-function showAu(r){$('auResult').style.display='block';$('auNotes').textContent=I18N.pick(r.notes_nl,r.notes_en);$('auWarn').innerHTML=(r.warnings||[]).map(esc).join('<br>');
+function showAu(r){$('auResult').style.display='block';$('auNotes').textContent=(r.car?r.car+': ':'')+I18N.pick(r.notes_nl,r.notes_en);$('auWarn').innerHTML=(r.warnings||[]).map(esc).join('<br>');
  $('auRows').innerHTML=r.assign.map(a=>`<tr><td>${a.part}</td><td>${a.role}</td><td>${esc(a.label)}</td><td>${esc(a.why)}</td></tr>`).join('')||`<tr><td colspan="4" class="muted">${I18N.t('noAssign')}</td></tr>`;
  $('auMix').innerHTML=Object.entries(r.mix).map(([k,v])=>`<span style="margin-right:1.2rem">${I18N.t('mix_'+k)}: <b>${v}</b></span>`).join('');
  const q=[...r.queries.youtube.map(x=>['youtube',x]),...r.queries.freesound.map(x=>['freesound',x])];

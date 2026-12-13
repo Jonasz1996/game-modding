@@ -31,6 +31,8 @@ OPS = []
 IMG_EXT = (".png", ".jpg", ".jpeg", ".bmp")
 SHOT_RE = re.compile(r"^(?P<base>.+?) (?P<kind>Before|After)$", re.I)
 GAME_STEM = "forzahorizon6"  # %AppName% = naam van de exe zonder .exe
+NOT_PRESETS = {"reshade.ini", "steam_emu.ini", "steam_api.ini", "steam_interfaces.ini", "dxvk.conf", "d3d11.ini",
+               "dxgi.ini", "unins000.ini", "desktop.ini"}
 TECH_LIMIT = 30  # daarboven waarschuwen: FH6 crashte eerder met een overvolle preset
 
 # Effecten die diepte nodig hebben (op bestandsnaam of technieknaam), en effecten die beweging/tijd nodig hebben.
@@ -283,6 +285,21 @@ def register(app, C):
         r = rel_path(sp)
         return None if r is None else j(rdir(), r), sp
 
+    def is_preset(fs, rel):
+        """Een ReShade-preset heeft Techniques= (of TechniqueSorting=) vóór de eerste sectie; steam_emu.ini,
+        dxvk.conf-achtige of andere ini's van de game niet."""
+        try:
+            head = fs.read_bytes(rel)[:65536].decode("utf-8", "replace")
+        except Exception:
+            return False
+        for line in head.splitlines():
+            t = line.strip().lower()
+            if t.startswith("["):
+                return False
+            if t.startswith(("techniques=", "techniquesorting=")):
+                return True
+        return False
+
     def safe_name(name, exts):
         if not name or "/" in name or "\\" in name or name.startswith(".") or not name.lower().endswith(exts):
             raise HTTPException(400, "ongeldige bestandsnaam")
@@ -322,13 +339,23 @@ def register(app, C):
             out["screenshot"] = {k: sc.get(k) for k in ("SaveBeforeShot", "SavePresetFile", "SavePath", "FileFormat")}
             out["shots_dir"], out["shots_raw"] = shots_dir(ini)
             out["shots_in_root"] = out["shots_dir"] == rdir()
-            out["preset_path"] = rel_path(s.get("GENERAL", {}).get("PresetPath", ""))
+            raw_pp = (s.get("GENERAL", {}).get("PresetPath", "") or "").strip().strip('"')
+            out["preset_raw"] = raw_pp or None
             inp = s.get("INPUT", {})
             out["keys"] = {k: inp.get(k) for k in ("KeyScreenshot", "KeyReload", "KeyEffects", "KeyOverlay")}
             out["skip_disabled"] = s.get("GENERAL", {}).get("SkipLoadingDisabledEffects") == "1"
-            out["presets"] = [e.name for e in fs.listdir(rdir())
-                              if not e.is_dir and e.name.lower().endswith(".ini")
-                              and e.name.lower() not in ("reshade.ini",) and " after" not in e.name.lower()]
+            names = [e.name for e in fs.listdir(rdir())
+                     if not e.is_dir and e.name.lower().endswith(".ini") and e.name.lower() not in NOT_PRESETS
+                     and " after" not in e.name.lower()]
+            out["presets"] = [n for n in names if is_preset(fs, j(rdir(), n))]
+            # PresetPath kan relatief (.\x.ini) of absoluut (C:\Games\...\x.ini) zijn: toon dan de bestandsnaam
+            rp = rel_path(raw_pp)
+            if rp is None and raw_pp:
+                base = re.split(r"[\\/]", raw_pp)[-1]
+                hit = next((n for n in out["presets"] if n.lower() == base.lower()), None)
+                rp = hit
+                out["preset_external"] = None if hit else raw_pp
+            out["preset_path"] = rp
             return out
         return wrap(go)
 
