@@ -14,7 +14,8 @@ from contextlib import closing
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 HERE = Path(__file__).resolve().parent
@@ -31,6 +32,7 @@ for p in (DATA, JOBS, UPLOAD):
 
 sys.path.insert(0, str(HERE))
 from plugins import fh6_audio, reshade, audio_workbench, fh6_handling, fh6_backup, fh6_sounds, fh6_owncopy, reshade_ingame  # noqa: E402
+from plugins import fh6_mycopies  # noqa: E402
 from plugins import fh6_handling_overview, fh6_tuning, fh6_livery, fh6_settings, fh6_textures, fh6_addon, fh6_parts  # noqa: E402
 from plugins import fh6_radio, fh6_recsearch, ai_assistant, fh6_branding  # noqa: E402
 
@@ -158,6 +160,22 @@ class Ctx:
 
 C = Ctx()
 app = FastAPI(title="ModLab")
+
+
+@app.exception_handler(RequestValidationError)
+async def readable_validation(request: Request, exc: RequestValidationError):
+    """Ontbrekende/ongeldige parameters: 400 met een leesbare tekst i.p.v. FastAPI's 422-lijst (die de pagina's als
+    [object Object] toonden). Bv. 'Ongeldige aanvraag, parameter ontbreekt: key'."""
+    missing, bad = [], []
+    for e in exc.errors():
+        name = str((e.get("loc") or ["?"])[-1])
+        (missing if e.get("type") == "missing" else bad).append(name)
+    parts = []
+    if missing:
+        parts.append("Ongeldige aanvraag, parameter ontbreekt: " + ", ".join(dict.fromkeys(missing)))
+    if bad:
+        parts.append("Ongeldige aanvraag, ongeldige waarde: " + ", ".join(dict.fromkeys(bad)))
+    return JSONResponse({"detail": "; ".join(parts) or "Ongeldige aanvraag", "fields": missing + bad}, status_code=400)
 
 with C.db() as c:
     c.execute("""CREATE TABLE IF NOT EXISTS jobs(
@@ -315,7 +333,7 @@ def job_mediapc_zip(jid: str):
 
 
 # fh6_backup en fh6_sounds na fh6_audio: zij gebruiken de game-bron (C.game_fs) die fh6_audio/fh6_cars zet
-for _mod in (fh6_audio, audio_workbench, fh6_recsearch, reshade, fh6_handling, fh6_backup, fh6_sounds, fh6_owncopy, fh6_handling_overview,
+for _mod in (fh6_mycopies, fh6_audio, audio_workbench, fh6_recsearch, reshade, fh6_handling, fh6_backup, fh6_sounds, fh6_owncopy, fh6_handling_overview,
              fh6_tuning, fh6_livery, fh6_settings, fh6_textures, fh6_branding, fh6_addon, fh6_parts, fh6_radio, reshade_ingame,
              ai_assistant):
     _mod.register(app, C)

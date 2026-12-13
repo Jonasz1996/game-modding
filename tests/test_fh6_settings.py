@@ -159,6 +159,18 @@ def test_app():
     assert mb["orig_source"] == "encrypted" and "orig" not in mb["fields"][0] and mb["info"]["topic"] == "beeld"
     weer_bid = r.json()["backup"]
 
+    # ---- V3 Mijn eigen kopieën: de eigen versie staat erin (userconfig niet: geen kopie van media/)
+    mc = c.get("/api/mycopies").json()["items"]
+    assert [(i["kind"], i["id"]) for i in mc] == [("preset", "mediapc/Weather/Presets.xml")], mc
+    assert mc[0]["actions"] == ["revert"] and mc[0]["size"] > 0 and mc[0]["origin"] == "instellingen: 1 wijziging(en)", mc
+    dry = c.post("/api/mycopies/revert", json={"kind": "preset", "id": mc[0]["id"]}).json()
+    assert dry["dry_run"] and dry["files"] == ["mediapc/Weather/Presets.xml"]
+    assert (game / "mediapc/Weather/Presets.xml").exists()
+    rv = c.post("/api/mycopies/revert", json={"kind": "preset", "id": mc[0]["id"], "dry_run": False})
+    assert rv.status_code == 200 and not (game / "mediapc/Weather/Presets.xml").exists(), rv.text
+    assert (game / "media/Weather/Presets.xml").exists() and c.get("/api/mycopies").json()["items"] == []
+    assert any(b["id"] == rv.json()["backup"] for b in c.get("/api/settings/backups").json()), "met back-up"
+
     # ---- rendering en paden buiten de toegestane mappen
     rl = c.get("/api/settings/files", params={"group": "rendering"}).json()["files"]
     assert [x["rel"] for x in rl] == ["Rendering/MotionBlur.xml"] and rl[0]["info"]["known"]

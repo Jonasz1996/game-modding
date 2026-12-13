@@ -178,6 +178,8 @@ def main():
             return {"id": f"2026_{len(backups)}"}
 
     app = FastAPI()
+    from plugins import fh6_mycopies
+    fh6_mycopies.register(app, C)   # V3: Mijn eigen kopieën
     L.register(app, C)
     c = TestClient(app)
 
@@ -185,6 +187,18 @@ def main():
     check(r["vinyls"] == ["A_01", "KK_02"] and r["decals"] == ["decal001", "decal002"] and r["hires"] == 1,
           "bibliotheek: vormen, decals en hi-res geteld")
     check({s["set"] for s in r["sets"]} == {"A", "KK"} and not r["errors"], "sets afgeleid uit de namen")
+    dn = r["decal_names"]
+    check(dn["decal020"]["nl"] == "AP Racing" and not dn["decal020"]["custom"], "ingebouwde decalnaam")
+    nm = c.post("/api/livery/decal/name", json={"decal": "decal002", "name": "Mijn <b>logo</b>"}).json()
+    check(nm["names"]["nl"] == "Mijn blogo/b" and nm["names"]["custom"], "eigen decalnaam (zonder < >)")
+    check(c.get("/api/livery/decal/decal002/info").json()["names"]["custom"], "eigen naam in decal-info")
+    c.post("/api/livery/decal/name", json={"decal": "decal002", "name": ""})
+    check("decal002" not in c.get("/api/livery/library").json()["decal_names"] or
+          not c.get("/api/livery/library").json()["decal_names"]["decal002"]["custom"], "eigen naam weer weg")
+    check(c.post("/api/livery/decal/name", json={"decal": "../x", "name": "a"}).status_code == 400, "ongeldige decal geweigerd")
+    import json as _j
+    allnames = _j.loads((ROOT / "plugins" / "fh6_livery_decalnames.json").read_text("utf-8"))
+    check(len(allnames) == 269 and allnames["decal020"] == "AP Racing", "namenlijst: 269 decals, decal020 = AP Racing")
     s = c.get("/api/livery/vinyl/A_01.svg?color=ff0000")
     check(s.status_code == 200 and 'fill="#ff0000"' in s.text, "vinyl als SVG met kleur")
     check(c.get("/api/livery/vinyl/..%2Fx.svg").status_code in (400, 404), "padnamen geweigerd")
@@ -275,10 +289,14 @@ def main():
     res2 = c.post("/api/livery/decal/install", json={"dry_run": False}).json()
     check(len(backups) == 2 and "mediapc/Livery/Decals.zip" in backups[1]["files"], "tweede keer: bestaande zip eerst in back-up")
     check(any("al correct" in x for x in res2["log"]), "zipmanifest niet dubbel")
-    un = c.post("/api/livery/decal/uninstall", json={"dry_run": False}).json()
+    mc = c.get("/api/mycopies").json()["items"]
+    check(len(mc) == 1 and mc[0]["kind"] == "decal" and mc[0]["actions"] == ["revert"] and mc[0]["size"] > 0
+          and mc[0]["origin"].startswith("paint jobs: 1 eigen decal"), f"Mijn eigen kopieën: decals {mc}")
+    un = c.post("/api/mycopies/revert", json={"kind": "decal", "id": "Decals", "dry_run": False}).json()
     man = (game / "zipmanifest.user.xml").read_bytes()
     check(not out.exists() and b"livery" not in man and b"x.zip" in man, "verwijderen: zip weg, regel weg, rest blijft")
     check(len(un["log"]) >= 3, "verwijder-log")
+    check(not c.get("/api/mycopies").json()["items"], "Mijn eigen kopieën: decals weg na terugzetten")
     check(c.post("/api/livery/decal/unstage", json={"decal": "decal002"}).json()["custom"] == [], "klaargezette decal weg")
     print("\nalle controles geslaagd")
 

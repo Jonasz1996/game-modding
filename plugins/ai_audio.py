@@ -25,7 +25,7 @@ def build_prompt(description: str, instruction: str, recs: list, vehicle: str = 
     system = (instruction or DEFAULT_INSTRUCTION) + "\n\n" + (
         "Answer ONLY with JSON: {\"queries\": {\"youtube\": [up to 4 search strings], \"freesound\": [up to 3]}, "
         "\"assign\": [{\"part\": one of " + "/".join(PARTS) + ", \"role\": one of " + "/".join(ROLES) +
-        ", \"rec\": number of a recording from the list, \"why\": short reason}], "
+        ", \"rec\": number of a recording from the list, \"why\": short reason}] (only roles that have a fitting recording; never use null), "
         "\"mix\": {" + ", ".join(f"\"{k}\": {v[0]}..{v[1]} ({v[3]})" for k, v in MIX.items()) + "}, "
         "\"notes_nl\": Dutch 1-3 sentences, \"notes_en\": English 1-3 sentences}. "
         "Only assign recordings that fit; leave a role out if nothing fits and add a search query instead. "
@@ -49,6 +49,8 @@ def normalize(plan: dict, recs: list) -> tuple[dict, list]:
     for a in plan.get("assign") or []:
         if not isinstance(a, dict):
             continue
+        if a.get("rec") in (None, "", 0, "0") or str(a.get("rec")).strip().lower() in ("null", "none"):
+            continue  # model laat een rol bewust leeg: geen waarschuwing
         part = next((p for p in PARTS if p.lower() == str(a.get("part", "Exh")).lower()[:3]), None)
         role = next((r for r in ROLES if r.lower() == str(a.get("role", "")).lower()), None)
         try:

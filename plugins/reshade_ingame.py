@@ -30,6 +30,7 @@ OPS = []
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".bmp")
 SHOT_RE = re.compile(r"^(?P<base>.+?) (?P<kind>Before|After)$", re.I)
+GAME_STEM = "forzahorizon6"  # %AppName% = naam van de exe zonder .exe
 TECH_LIMIT = 30  # daarboven waarschuwen: FH6 crashte eerder met een overvolle preset
 
 # Effecten die diepte nodig hebben (op bestandsnaam of technieknaam), en effecten die beweging/tijd nodig hebben.
@@ -202,8 +203,32 @@ def depth_test_preset(defs: dict) -> str:
             "[DisplayDepth.fx]\r\nbUIUsePreprocessorDefs=1\r\n")
 
 
-def group_shots(entries) -> list:
-    """Bestandsnamen -> [{name, before, after, preset}] (nieuwste eerst)."""
+DEFAULT_NAMING = "%AppName% %Date% %Time%_%Count%"
+_MACRO = {"appname": re.escape(GAME_STEM), "date": r"\d{4}-\d{2}-\d{2}", "time": r"\d{2}-\d{2}-\d{2}",
+          "count": r"\d+", "beforeafter": r"(?:Before|After)?", "year": r"\d{4}", "dateyear": r"\d{4}",
+          "month": r"\d{2}", "datemonth": r"\d{2}", "day": r"\d{2}", "dateday": r"\d{2}", "hour": r"\d{2}",
+          "timehour": r"\d{2}", "minute": r"\d{2}", "timeminute": r"\d{2}", "second": r"\d{2}",
+          "timesecond": r"\d{2}", "millisecond": r"\d{3}", "timemillisecond": r"\d{3}", "timems": r"\d{3}"}
+
+
+def naming_regex(naming: str | None):
+    """FileNaming uit ReShade.ini -> regex voor de bestandsnaam (zonder extensie en zonder ' Before'/' After').
+    None als de naam geen macro's bevat (dan is niets te herkennen en tonen we alle afbeeldingen)."""
+    naming = naming or DEFAULT_NAMING
+    parts, pos, found = [], 0, False
+    for m in re.finditer(r"%([^%]+)%", naming):
+        parts.append(re.escape(naming[pos:m.start()]))
+        name = m.group(1)
+        parts.append(".*?" if ":" in name else _MACRO.get(name.lower(), ".+?"))
+        found = True
+        pos = m.end()
+    parts.append(re.escape(naming[pos:]))
+    return re.compile("^" + "".join(parts) + "$", re.I) if found else None
+
+
+def group_shots(entries, rx=None) -> list:
+    """Bestandsnamen -> [{name, before, after, preset}] (nieuwste eerst). rx: alleen namen volgens FileNaming,
+    zodat andere afbeeldingen in dezelfde map (bv. SplashScreen.png in de game-map) wegblijven."""
     groups = {}
     names = {e.name for e in entries if not e.is_dir}
     for e in entries:
@@ -212,6 +237,8 @@ def group_shots(entries) -> list:
         stem = e.name.rsplit(".", 1)[0]
         m = SHOT_RE.match(stem)
         base, kind = (m.group("base"), m.group("kind").lower()) if m else (stem, "after")
+        if rx is not None and not (rx.match(base) or rx.match(stem)):
+            continue
         g = groups.setdefault(base, {"name": base, "before": None, "after": None, "preset": None, "size": 0})
         g[kind] = e.name
         g["size"] += e.size
@@ -294,6 +321,7 @@ def register(app, C):
             sc = s.get("SCREENSHOT", {})
             out["screenshot"] = {k: sc.get(k) for k in ("SaveBeforeShot", "SavePresetFile", "SavePath", "FileFormat")}
             out["shots_dir"], out["shots_raw"] = shots_dir(ini)
+            out["shots_in_root"] = out["shots_dir"] == rdir()
             out["preset_path"] = rel_path(s.get("GENERAL", {}).get("PresetPath", ""))
             inp = s.get("INPUT", {})
             out["keys"] = {k: inp.get(k) for k in ("KeyScreenshot", "KeyReload", "KeyEffects", "KeyOverlay")}
@@ -340,7 +368,8 @@ def register(app, C):
             real = fs.find(d) if d else ""
             if real is None:
                 return {"dir": d, "shots": []}
-            return {"dir": real, "shots": group_shots(fs.listdir(real))}
+            naming = ini_sections(ini or "").get("SCREENSHOT", {}).get("FileNaming")
+            return {"dir": real, "root": d == rdir(), "shots": group_shots(fs.listdir(real), naming_regex(naming))}
         return wrap(go)
 
     def shot_rel(name, exts=IMG_EXT):

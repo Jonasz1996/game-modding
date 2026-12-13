@@ -38,10 +38,10 @@ HERE = Path(__file__).resolve().parent.parent
 BUILTIN_RESHADE = HERE / "reshade"
 
 DEFAULT_CFG = {
-    "ollama": {"url": A.DEFAULT_OLLAMA, "keep_alive": "5m"},
+    "ollama": {"url": A.DEFAULT_OLLAMA, "keep_alive": "5m", "num_ctx": A.DEFAULT_NUM_CTX},
     "cloud": {"type": "anthropic", "url": "", "model": "", "key_enc": ""},
-    "worker": {"url": A.DEFAULT_WORKER},
-    "window": {"mode": "always", "start": "01:00", "end": "17:00", "paused": False},
+    "worker": {"url": A.DEFAULT_WORKER, "min_free_mb": 2500},
+    "window": {"mode": "always", "start": "01:00", "end": "17:00", "minutes": "15-20,35-45", "paused": False},
     "free_vram": True,
     "plugins": {
         "reshade": {"enabled": True, "provider": "ollama", "model": "", "instruction": "", "max_effects": 8},
@@ -120,12 +120,37 @@ def register(app, C):
         p = load()["plugins"][plugin]
         return p.get("provider") or "ollama"
 
+    def vram_check(fresh=True):
+        """(genoeg vrij VRAM?, reden). Kijkt naar het vrije VRAM van de hele GPU zoals de worker het ziet (ook wat
+        Ollama van andere diensten vasthoudt). Te weinig: eerst ModLabs eigen Ollama-modellen uitladen (als dat aan
+        staat), nooit die van andere diensten; dan wachten."""
+        need_mb = int(load()["worker"].get("min_free_mb") or 0)
+        if need_mb <= 0:
+            return True, ""
+        info = h_worker(fresh).get("info") or {}
+        free = info.get("vram_free_mb")
+        if free is None or info.get("loaded"):  # geen GPU-info, of model zit al in het VRAM: niet tegenhouden
+            return True, ""
+        if free >= need_mb:
+            return True, ""
+        if load().get("free_vram"):
+            free_ollama()
+            info = h_worker(True).get("info") or {}
+            free = info.get("vram_free_mb", free)
+            if free >= need_mb:
+                return True, ""
+        return False, f"te weinig vrij VRAM ({free} MB vrij, {need_mb} MB nodig)"
+
     def ready(job):
         prov = job.get("target") or "ollama"
         if prov == "ollama":
             h = h_ollama()
         elif prov == "worker":
             h = h_worker()
+            if h.get("ok") and job.get("kind") == "upscale":
+                ok, why = vram_check()
+                if not ok:
+                    return False, why
         elif prov == "cloud":
             return (bool(key()), "geen cloud-sleutel ingesteld")
         else:
@@ -133,11 +158,41 @@ def register(app, C):
         return (bool(h.get("ok")), "" if h.get("ok") else "AI niet bereikbaar")
 
     # ---------------------------------------------------------------- VRAM delen (3060 Ti / 3080 Ti)
+    used_file = root / "used_models.json"
+
+    def own_models():
+        """Modellen die ModLab zelf gebruikt (ingesteld of ooit door ModLab geladen). Alleen die worden uitgeladen:
+        andere diensten op .151 (AI-verslag, media) houden hun modellen."""
+        try:
+            used = set(json.loads(used_file.read_text()))
+        except (OSError, ValueError):
+            used = set()
+        cfg = load()
+        used |= {p.get("model") for p in cfg["plugins"].values() if p.get("provider") == "ollama" and p.get("model")}
+        return {m for m in used if m}
+
+    def mark_used(model):
+        if model and model not in own_models():
+            with lock:
+                try:
+                    used = json.loads(used_file.read_text())
+                except (OSError, ValueError):
+                    used = []
+                used_file.write_text(json.dumps(sorted(set(used) | {model})))
+
+    def _same(a, b):  # 'qwen2.5' en 'qwen2.5:latest' zijn hetzelfde model
+        n = lambda x: x if ":" in x else x + ":latest"  # noqa: E731
+        return n(a) == n(b)
+
+    def own_loaded(url):
+        mine = own_models()
+        return [m["name"] for m in A.ollama_ps(url) if any(_same(m["name"], o) for o in mine)]
+
     def free_ollama():
         url = load()["ollama"]["url"]
         try:
-            for m in A.ollama_ps(url):
-                A.ollama_unload(url, m["name"])
+            for name in own_loaded(url):
+                A.ollama_unload(url, name)
         except Exception:
             pass
 
@@ -164,9 +219,10 @@ def register(app, C):
             model = models[0] if models else ""
         if cfg.get("free_vram"):
             free_worker()
+        mark_used(model)
         o = cfg["ollama"]
-        return lambda s, u: A.chat({"type": "ollama", "url": o["url"], "keep_alive": o.get("keep_alive", "5m")},
-                                   model, s, u)
+        return lambda s, u: A.chat({"type": "ollama", "url": o["url"], "keep_alive": o.get("keep_alive", "5m"),
+                                    "num_ctx": o.get("num_ctx") or A.DEFAULT_NUM_CTX}, model, s, u)
 
     # ---------------------------------------------------------------- taken
     def t_reshade(job):
@@ -203,6 +259,8 @@ def register(app, C):
         url = load()["worker"]["url"].rstrip("/")
         r = A.http_json("POST", url + "/upscale", timeout=900,
                         files={"image": ("in.png", src.read_bytes(), "image/png")}, data={"scale": str(prm["scale"])})
+        if r.status_code in (500, 503) and "out of memory" in r.text.lower():
+            raise A.AIBusy("te weinig vrij VRAM (CUDA out of memory); de taak wacht en probeert het opnieuw")
         if r.status_code != 200:
             raise RuntimeError(f"worker gaf {r.status_code}: {r.text[:200]}")
         out.write_bytes(r.content)
@@ -247,8 +305,11 @@ def register(app, C):
             if not Q.gpu_lock.acquire(timeout=timeout):
                 raise HTTPException(503, "AI-GPU is bezig met een andere taak; probeer het zo opnieuw.")
             try:
-                if load().get("free_vram"):
-                    free_ollama()
+                ok, why = vram_check()
+                if not ok:
+                    raise HTTPException(503, f"AI-worker kan nu niet: {why}. Andere diensten op de AI-box houden het "
+                                             "videogeheugen vast; probeer het later of zet de taak in de wachtrij "
+                                             "op de AI-pagina.")
                 yield
             finally:
                 Q.gpu_lock.release()
@@ -338,6 +399,22 @@ def register(app, C):
                     if not re.fullmatch(r"-?\d+[smh]?|0", ka):
                         raise HTTPException(400, "keep_alive als 5m, 1h of 0")
                     cfg[sec]["keep_alive"] = ka
+                if sec == "ollama" and body[sec].get("num_ctx") not in (None, ""):
+                    try:
+                        n = int(body[sec]["num_ctx"])
+                    except (TypeError, ValueError):
+                        raise HTTPException(400, "contextlengte (num_ctx) moet een getal zijn")
+                    if not 1024 <= n <= 131072:
+                        raise HTTPException(400, "contextlengte (num_ctx) tussen 1024 en 131072")
+                    cfg[sec]["num_ctx"] = n
+        if body.get("worker") and body["worker"].get("min_free_mb") not in (None, ""):
+            try:
+                mf = int(body["worker"]["min_free_mb"])
+            except (TypeError, ValueError):
+                raise HTTPException(400, "minimaal vrij VRAM moet een getal (MB) zijn")
+            if not 0 <= mf <= 48000:
+                raise HTTPException(400, "minimaal vrij VRAM tussen 0 en 48000 MB")
+            cfg["worker"]["min_free_mb"] = mf
         if "cloud" in body:
             c = body["cloud"] or {}
             if c.get("type") and c["type"] not in ("anthropic", "openai"):
@@ -350,8 +427,15 @@ def register(app, C):
         if "window" in body:
             w = body["window"] or {}
             mode = w.get("mode", cfg["window"]["mode"])
-            if mode not in ("always", "hours", "never"):
-                raise HTTPException(400, "venster: always, hours of never")
+            if mode not in ("always", "hours", "minutes", "never"):
+                raise HTTPException(400, "venster: always, hours, minutes of never")
+            if "minutes" in w or mode == "minutes":
+                try:
+                    A.parse_minutes(w.get("minutes", cfg["window"].get("minutes", "")))
+                except ValueError as e:
+                    raise HTTPException(400, str(e))
+                if "minutes" in w:
+                    cfg["window"]["minutes"] = str(w["minutes"]).replace(" ", "")
             for k in ("start", "end"):
                 if k in w:
                     try:
@@ -417,13 +501,16 @@ def register(app, C):
             loaded = A.ollama_ps(load()["ollama"]["url"])
         except A.AIUnavailable:
             loaded = []
+        mine = own_models()
+        for m in loaded:
+            m["own"] = any(_same(m["name"], o) for o in mine)
         return {"reachable": True, "models": h.get("models", []), "loaded": loaded}
 
     @app.post("/api/ai/ollama/unload")
     def ollama_unload(body: dict):
         try:
             url = load()["ollama"]["url"]
-            names = [body["model"]] if body.get("model") else [m["name"] for m in A.ollama_ps(url)]
+            names = [body["model"]] if body.get("model") else own_loaded(url)  # nooit modellen van andere diensten
             for n in names:
                 A.ollama_unload(url, n)
         except A.AIUnavailable:

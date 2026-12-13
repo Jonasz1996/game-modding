@@ -41,7 +41,7 @@ def check(name, cond, extra=""):
 
 
 # ---------------------------------------------------------------- nep-AI-box
-FAKE = {"chat": "{}", "seen": [], "cloud_status": 200}
+FAKE = {"chat": "{}", "seen": [], "cloud_status": 200, "vram": 6000, "oom": False}
 KEY = "sk-test-ABCDEFGHIJ1234567890wxyz"
 
 
@@ -62,9 +62,11 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/tags":
             return self._send(200, {"models": [{"name": "qwen2.5:7b"}, {"name": "llama3.1:8b"}]})
         if self.path == "/api/ps":
-            return self._send(200, {"models": [{"name": "qwen2.5:7b", "size_vram": 5 << 30}]})
+            return self._send(200, {"models": [{"name": "llama3.1:8b", "size_vram": 5 << 30},
+                                               {"name": "aiverslag-model:7b", "size_vram": 4 << 30}]})
         if self.path == "/health":
-            return self._send(200, {"ok": True, "model": "RealESRGAN_x4plus.pth", "device": "cuda", "loaded": False})
+            return self._send(200, {"ok": True, "model": "RealESRGAN_x4plus.pth", "device": "cuda", "loaded": False,
+                                    "vram_free_mb": FAKE["vram"], "vram_total_mb": 7800})
         if self.path == "/models":
             return self._send(200, {"models": ["RealESRGAN_x4plus.pth"], "current": "RealESRGAN_x4plus.pth"})
         if self.path == "/v1/models":
@@ -77,8 +79,11 @@ class H(BaseHTTPRequestHandler):
         FAKE["seen"].append(("POST", self.path, dict(self.headers)))
         if self.path == "/api/chat":
             FAKE["last_chat"] = json.loads(body)
+            if FAKE.get("thinking"):  # denkmodel dat het antwoord in 'thinking' zet
+                return self._send(200, {"message": {"role": "assistant", "content": "", "thinking": FAKE["chat"]}})
             return self._send(200, {"message": {"role": "assistant", "content": FAKE["chat"]}})
         if self.path == "/api/generate":
+            FAKE.setdefault("unloaded", []).append(json.loads(body)["model"])
             return self._send(200, {"done": True})
         if self.path == "/unload":
             return self._send(200, {"loaded": False})
@@ -86,6 +91,8 @@ class H(BaseHTTPRequestHandler):
             if FAKE["cloud_status"] != 200:  # foutmelding die de sleutel terugstuurt
                 return self._send(401, {"error": "bad key " + self.headers.get("x-api-key", "")})
             return self._send(200, {"content": [{"type": "text", "text": FAKE["chat"]}]})
+        if self.path == "/upscale" and FAKE["oom"]:
+            return self._send(503, {"detail": "CUDA out of memory: te weinig vrij VRAM"})
         if self.path == "/upscale":
             from email.parser import BytesParser
             from email.policy import default
@@ -151,7 +158,7 @@ def wait_job(jid, until=("done", "failed", "cancelled"), t=10):
 # ---------------------------------------------------------------- 1. onbereikbaar: snel en netjes
 t0 = time.time()
 st = c.get("/api/ai/status?fresh=1").json()
-check("status als de AI-box uit staat: snel", time.time() - t0 < 4, f"{time.time() - t0:.1f}s")
+check("status als de AI-box uit staat: snel (< 2,5 s)", time.time() - t0 < 2.5, f"{time.time() - t0:.1f}s")
 check("status: Ollama niet bereikbaar", st["ollama"]["reachable"] is False and st["ollama"]["ok"] is False)
 r = c.post("/api/ai/reshade/generate", json={"description": "warm en scherp"}).json()
 check("genereren zonder AI: 'AI niet bereikbaar' i.p.v. vastlopen", r["ok"] is False and r["unreachable"]
@@ -182,7 +189,7 @@ check("fout adres geweigerd", c.put("/api/ai/config", json={"ollama": {"url": "f
 st = c.get("/api/ai/status?fresh=1").json()
 check("status: Ollama + worker bereikbaar", st["ollama"]["ok"] and st["worker"]["ok"] and len(st["ollama"]["models"]) == 2)
 info = c.get("/api/ai/ollama").json()
-check("Ollama: modellen en VRAM", info["reachable"] and info["loaded"][0]["name"] == "qwen2.5:7b")
+check("Ollama: modellen en VRAM", info["reachable"] and info["loaded"][0]["name"] == "llama3.1:8b")
 
 # ---------------------------------------------------------------- 4. ReShade nieuw
 FAKE["chat"] = json.dumps({
@@ -214,6 +221,16 @@ check("ReShade: vaste instructie + catalogus in prompt",
       "ReShade preset designer" in FAKE["last_chat"]["messages"][0]["content"]
       and "qUINT_lightroom" in FAKE["last_chat"]["messages"][0]["content"] and FAKE["last_chat"]["format"] == "json")
 check("ReShade: eerste Ollama-model als er geen gekozen is", FAKE["last_chat"]["model"] == "llama3.1:8b")
+check("AI-1: num_ctx 8192 meegestuurd", FAKE["last_chat"]["options"]["num_ctx"] == 8192)
+check("AI-2: think=false meegestuurd", FAKE["last_chat"]["think"] is False)
+check("AI-6: kleurregels in de prompt", "NEVER give the three RGB channels the same value"
+      in FAKE["last_chat"]["messages"][0]["content"])
+info = c.get("/api/ai/ollama").json()
+check("AI-4: eigen en andere modellen herkend", [m["own"] for m in info["loaded"]] == [True, False], info["loaded"])
+FAKE["unloaded"] = []
+r = c.post("/api/ai/ollama/unload", json={}).json()
+check("AI-4: unload zonder model ontlaadt alleen ModLab-modellen", r["unloaded"] == ["llama3.1:8b"]
+      and FAKE["unloaded"] == ["llama3.1:8b"], (r, FAKE["unloaded"]))
 
 s1 = c.post("/api/ai/reshade/save", json={"job": j["id"]}).json()
 s2 = c.post("/api/ai/reshade/save", json={"job": j["id"]}).json()
@@ -268,17 +285,42 @@ check("window_open over middernacht", A.window_open({"mode": "hours", "start": "
                                                     time.mktime((2026, 12, 13, 2, 0, 0, 0, 0, -1)))[0]
       and not A.window_open({"mode": "hours", "start": "23:00", "end": "07:00"},
                             time.mktime((2026, 12, 13, 12, 0, 0, 0, 0, -1)))[0])
+m = now.tm_min
+c.put("/api/ai/config", json={"window": {"mode": "minutes", "minutes": f"{(m + 5) % 60}-{(m + 10) % 60 or 60}"}})
+st = c.get("/api/ai/status").json()["window"]
+check("AI-5: minuten-venster dicht buiten de minuten", st["open"] is False and st["reason"] == "outside", st)
+check("AI-5: minuten-venster open binnen de minuten", A.window_open({"mode": "minutes", "minutes": "15-20,35-45"},
+      time.mktime((2026, 12, 13, 14, 37, 0, 0, 0, -1)))[0]
+      and not A.window_open({"mode": "minutes", "minutes": "15-20,35-45"}, time.mktime((2026, 12, 13, 14, 20, 0, 0, 0, -1)))[0]
+      and A.window_open({"mode": "minutes", "minutes": "55-5"}, time.mktime((2026, 12, 13, 14, 2, 0, 0, 0, -1)))[0]
+      and A.window_open({"mode": "minutes", "minutes": "45-60"}, time.mktime((2026, 12, 13, 14, 59, 0, 0, 0, -1)))[0])
+check("AI-5: fout minutenbereik geweigerd",
+      c.put("/api/ai/config", json={"window": {"mode": "minutes", "minutes": "15-70"}}).status_code == 400)
 c.put("/api/ai/config", json={"window": {"mode": "always"}})
 j = wait_job(j["id"], t=12)
 check("venster weer open: taak draait vanzelf", j["status"] == "done", j)
 check("fout venster geweigerd", c.put("/api/ai/config", json={"window": {"mode": "hours", "start": "25:00"}}).status_code == 400)
+
+# ---------------------------------------------------------------- 6b. denkmodel + num_ctx instelbaar
+c.put("/api/ai/config", json={"ollama": {"num_ctx": 16384}})
+FAKE["thinking"] = True
+FAKE["chat"] = json.dumps({"name": "Think", "effects": [{"technique": "Lightroom", "params": {"LIGHTROOM_GLOBAL_TEMPERATURE": 0.15}},
+                                                         {"technique": "LiftGammaGain", "params": {"RGB_Gain": [1.1, 1.1, 1.1]}}]})
+r = c.post("/api/ai/reshade/generate", json={"description": "iets warmer"}).json()
+j = wait_job(r["job"]["id"])
+FAKE["thinking"] = False
+check("AI-2: antwoord in 'thinking' toch gelezen", j["status"] == "done", j.get("error"))
+check("AI-1: num_ctx instelbaar", FAKE["last_chat"]["options"]["num_ctx"] == 16384)
+check("AI-6: gelijke RGB-kanalen gemeld", any("drie gelijke kanalen" in w for w in j["result"]["warnings"]), j["result"]["warnings"])
+check("num_ctx buiten bereik geweigerd", c.put("/api/ai/config", json={"ollama": {"num_ctx": 100}}).status_code == 400)
 
 # ---------------------------------------------------------------- 7. audio
 FAKE["chat"] = "Hier is mijn voorstel:\n```json\n" + json.dumps({
     "queries": {"youtube": ["audi r8 v10 exhaust onboard"], "freesound": ["v10 rev"]},
     "assign": [{"part": "Exh", "role": "Acc", "rec": 1, "why": "onboard trekken"},
                {"part": "Exhaust", "role": "Idle", "rec": 2, "why": "koude start"},
-               {"part": "Exh", "role": "Dec", "rec": 7}, {"part": "Turbo", "role": "Acc", "rec": 1}],
+               {"part": "Exh", "role": "Dec", "rec": 7}, {"part": "Turbo", "role": "Acc", "rec": 1},
+               {"part": "Eng", "role": "Acc", "rec": None}, {"part": "Int", "role": "Idle", "rec": "null"}],
     "mix": {"idle_gain": 20, "acc_db": 1.5, "dec_db": "x"}, "notes_nl": "Klinkt rauw.", "notes_en": "Sounds raw."}) + "\n```"
 check("audio: sessie zichtbaar", len(c.get("/api/ai/audio/session").json()["recs"]) == 2)
 r = c.post("/api/ai/audio/plan", json={"description": "rauwe V10, rustig stationair", "vehicle": "AUD_R8"}).json()
@@ -289,6 +331,8 @@ check("audio: rollen toegewezen", [(a["part"], a["role"], a["label"]) for a in r
       [("Exh", "Acc", "R8 V10 onboard"), ("Exh", "Idle", "R8 cold start")], res.get("assign"))
 check("audio: onbestaande opname/onderdeel gemeld", any("opname 7" in w for w in res["warnings"])
       and any("Turbo" in w for w in res["warnings"]))
+check("AI-3: rol met rec=null stil weggelaten", not any("None" in w or "null" in w for w in res["warnings"])
+      and len(res["assign"]) == 2, res["warnings"])
 check("audio: mix begrensd", res["mix"] == {"idle_gain": 8.0, "acc_db": 1.5, "dec_db": -2.0, "peak_db": -1.0}, res["mix"])
 check("audio: zoekopdrachten", res["queries"]["youtube"] == ["audi r8 v10 exhaust onboard"])
 check("audio: opnames in de prompt", "R8 cold start" in FAKE["last_chat"]["messages"][1]["content"])
@@ -301,17 +345,40 @@ check("audio: werksessie onaangeroerd",
 b = io.BytesIO()
 Image.new("RGBA", (32, 16), (200, 30, 30, 128)).save(b, "PNG")
 FAKE["seen"].clear()
+FAKE["unloaded"] = []
 r = c.post("/api/ai/textures/upscale", files={"image": ("t.png", b.getvalue(), "image/png")}, data={"scale": "2"}).json()
 j = wait_job(r["job"]["id"])
 check("opschalen: klaar", j["status"] == "done" and j["result"]["size"] == [64, 32], j)
 out = c.get(f"/api/ai/textures/result/{j['id']}.png")
 check("opschalen: resultaat-PNG", out.status_code == 200 and Image.open(io.BytesIO(out.content)).size == (64, 32))
 check("opschalen: invoer bewaard", c.get(f"/api/ai/textures/result/{j['id']}.png?which=in").status_code == 200)
-check("VRAM vrijmaken: Ollama-model eerst uitgeladen", any(p == "/api/generate" for _, p, _ in FAKE["seen"]))
+check("VRAM vrijmaken: alleen het eigen Ollama-model eerst uitgeladen", FAKE["unloaded"][-1:] == ["llama3.1:8b"]
+      and "aiverslag-model:7b" not in FAKE["unloaded"], FAKE["unloaded"])
 big = io.BytesIO()
 Image.new("RGB", (3000, 10)).save(big, "PNG")
 check("opschalen: te groot geweigerd",
       c.post("/api/ai/textures/upscale", files={"image": ("x.png", big.getvalue(), "image/png")}).status_code == 400)
+# B-2: te weinig vrij VRAM (Ollama van een andere dienst houdt het vast) -> wachten, niet falen
+FAKE["vram"], FAKE["unloaded"] = 300, []
+r = c.post("/api/ai/textures/upscale", files={"image": ("t.png", b.getvalue(), "image/png")}, data={"scale": "2"}).json()
+j = wait_job(r["job"]["id"], until=("waiting", "done", "failed"))
+check("B-2: te weinig VRAM -> taak wacht met reden", j["status"] == "waiting" and "te weinig vrij VRAM (300 MB vrij"
+      in j["reason"], j)
+check("B-2: alleen eigen model uitgeladen, nooit dat van een andere dienst", "aiverslag-model:7b" not in FAKE["unloaded"],
+      FAKE["unloaded"])
+FAKE["vram"] = 6000
+c.post(f"/api/ai/queue/{j['id']}/now")  # wekt de wachtrij; venster stond al open
+j = wait_job(j["id"], t=12)
+check("B-2: genoeg VRAM -> taak draait vanzelf", j["status"] == "done", j)
+FAKE["oom"] = True
+r = c.post("/api/ai/textures/upscale", files={"image": ("t.png", b.getvalue(), "image/png")}, data={"scale": "2"}).json()
+j = wait_job(r["job"]["id"], until=("waiting", "done", "failed"))
+check("B-2: CUDA out of memory van de worker -> wachten i.p.v. mislukt", j["status"] == "waiting"
+      and "out of memory" in j["reason"], j)
+FAKE["oom"] = False
+c.post(f"/api/ai/queue/{j['id']}/cancel")
+check("B-2: minimaal vrij VRAM instelbaar", c.put("/api/ai/config", json={"worker": {"min_free_mb": 3000}}).json()
+      ["worker"]["min_free_mb"] == 3000 and c.put("/api/ai/config", json={"worker": {"min_free_mb": -1}}).status_code == 400)
 wi = c.get("/api/ai/worker").json()
 check("worker-beheer: status en modellen", wi["reachable"] and wi["models"] == ["RealESRGAN_x4plus.pth"])
 check("worker: VRAM vrijgeven", c.post("/api/ai/worker/unload", json={}).json()["ok"])
@@ -326,6 +393,14 @@ try:
 except HTTPException as e:
     check("haak: gepauzeerd -> 503", e.status_code == 503 and "gepauzeerd" in e.detail)
 c.post("/api/ai/window/pause", json={"paused": False})
+FAKE["vram"] = 500
+try:
+    with C.ai.gpu_gate():
+        pass
+    check("B-2: FH6 Textures-AI met te weinig VRAM -> duidelijke 503", False)
+except HTTPException as e:
+    check("B-2: FH6 Textures-AI met te weinig VRAM -> duidelijke 503", e.status_code == 503 and "VRAM" in e.detail, e.detail)
+FAKE["vram"] = 6000
 with C.ai.gpu_gate():
     held = not C.ai.queue.gpu_lock.acquire(blocking=False)
 check("haak: GPU-slot bezet tijdens opschalen (zelfde slot als de wachtrij)", held)

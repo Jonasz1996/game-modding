@@ -141,7 +141,11 @@ I18N.add({
  notFound:{nl:'niet gevonden: controleer de ReShade-map',en:'not found: check the ReShade folder'},
  on:{nl:'aan',en:'on'}, off:{nl:'uit: klik op "Screenshotpaar aanzetten"',en:'off: click "Enable screenshot pair"'},
  absPath:{nl:'absoluut pad, ModLab kan het niet lezen',en:'absolute path, ModLab cannot read it'},
- keysTxt:{nl:'screenshot {s}, effecten aan/uit {e}, herladen {r}',en:'screenshot {s}, effects on/off {e}, reload {r}'},
+ keysTxt:{nl:'screenshot: {s} · overlay: {o} · effecten aan/uit: {e} · herladen: {r}',en:'screenshot: {s} · overlay: {o} · effects on/off: {e} · reload: {r}'},
+ noKey:{nl:'geen toets',en:'no key'}, kSpace:{nl:'spatie',en:'Space'}, kCode:{nl:'toetscode {c}',en:'key code {c}'},
+ kPrint:{nl:'Print Screen (standaard)',en:'Print Screen (default)'}, kHome:{nl:'Home (standaard)',en:'Home (default)'},
+ inRoot:{nl:'= de game-map (geen SavePath). Andere afbeeldingen daar worden genegeerd; klik op "Screenshotpaar aanzetten" voor een eigen map ReShade-shots.',
+  en:'= the game folder (no SavePath). Other images there are ignored; click "Enable screenshot pair" for a separate ReShade-shots folder.'},
  h2:{nl:'2. Presets op de game-pc en dieptecontrole',en:'2. Presets on the game PC and depth check'},
  depthBtn:{nl:'DisplayDepth-testpreset op de game-pc zetten',en:'Put DisplayDepth test preset on the game PC'},
  pickPreset:{nl:'Kies links een preset om hem te controleren.',en:'Pick a preset on the left to check it.'},
@@ -169,7 +173,7 @@ I18N.add({
  showIni:{nl:'Toon preset',en:'Show preset'},
  toEditor:{nl:'Open in editor',en:'Open in editor'},
  h3:{nl:'3. In-game screenshots: zonder en met effect',en:'3. In-game screenshots: without and with effect'},
- refresh:{nl:'⟳ Vernieuwen',en:'⟳ Refresh'},
+ refresh:{nl:'⟳ Vernieuwen',en:'⟳ Refresh'}, gameRoot:{nl:'game-map',en:'game folder'},
  noShots:{nl:'Nog geen screenshots. Zet het screenshotpaar aan, start FH6 en druk op de screenshottoets.',en:'No screenshots yet. Enable the screenshot pair, start FH6 and press the screenshot key.'},
  onlyAfter:{nl:'alleen met effect: was het screenshotpaar al aan?',en:'with effect only: was the screenshot pair enabled?'},
  mWipe:{nl:'Schuif (voor/na)',en:'Wipe (before/after)'}, mSide:{nl:'Naast elkaar',en:'Side by side'},
@@ -221,10 +225,15 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 async function api(url,opt){const r=await fetch(url,opt);let j=null;try{j=await r.json()}catch(e){}
  if(!r.ok)throw new Error(I18N.err((j&&j.detail)||r.statusText));return j}
 const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
-const VK={8:'Backspace',9:'Tab',13:'Enter',19:'Pause',33:'PgUp',34:'PgDn',35:'End',36:'Home',44:'Print Screen',45:'Insert',46:'Delete',
- 112:'F1',113:'F2',114:'F3',115:'F4',116:'F5',117:'F6',118:'F7',119:'F8',120:'F9',121:'F10',122:'F11',123:'F12'};
-function key(v,def){if(!v)return def;const p=v.split(',').map(Number);let s=VK[p[0]]||(p[0]>=48&&p[0]<=90?String.fromCharCode(p[0]):'#'+p[0]);
- if(p[1])s='Ctrl+'+s;if(p[2])s='Shift+'+s;if(p[3])s='Alt+'+s;return s}
+/* Windows virtual-key-codes (ReShade.ini: 'code,ctrl,shift,alt') -> leesbare naam; '0,...' = geen toets */
+const VK={8:'Backspace',9:'Tab',12:'Clear',13:'Enter',19:'Pause',20:'Caps Lock',27:'Esc',32:'space',33:'Page Up',34:'Page Down',
+ 35:'End',36:'Home',37:'←',38:'↑',39:'→',40:'↓',44:'Print Screen',45:'Insert',46:'Delete',91:'Win',92:'Win',93:'Menu',
+ 106:'Num *',107:'Num +',109:'Num -',110:'Num .',111:'Num /',144:'Num Lock',145:'Scroll Lock',
+ 186:';',187:'=',188:',',189:'-',190:'.',191:'/',192:'`',219:'[',220:'\\',221:']',222:"'"};
+function key(v,def){const p=(v||'').split(',').map(Number);if(!v)return def?T(def):T('noKey');if(!p[0])return T('noKey');
+ const c=p[0];let s=c>=112&&c<=135?'F'+(c-111):c>=96&&c<=105?'Num '+(c-96):(c>=48&&c<=57)||(c>=65&&c<=90)?String.fromCharCode(c):VK[c];
+ if(s==='space')s=T('kSpace');if(!s)s=T('kCode',{c});
+ if(p[3])s='Alt+'+s;if(p[2])s='Shift+'+s;if(p[1])s='Ctrl+'+s;return s}
 
 /* ---------- 1. status ---------- */
 let ST=null;
@@ -239,9 +248,9 @@ function renderStatus(){const s=ST,sc=s.screenshot||{},yn=v=>v==='1'?`<span clas
   `<b>${T('sIni')}</b><span>${s.reshade_ini?esc(s.reshade_ini):`<span class="bad">${T('notFound')}</span>`}</span>`;
  if(s.reshade_ini){
   h+=`<b>${T('sPair')}</b><span>${yn(sc.SaveBeforeShot)}</span><b>${T('sPresetFile')}</b><span>${yn(sc.SavePresetFile)}</span>`+
-   `<b>${T('sShots')}</b><span>${s.shots_dir==null?`<span class="bad">${esc(s.shots_raw)}: ${T('absPath')}</span>`:esc(s.shots_dir||'.')}</span>`+
+   `<b>${T('sShots')}</b><span>${s.shots_dir==null?`<span class="bad">${esc(s.shots_raw)}: ${T('absPath')}</span>`:esc(s.shots_dir||'.')+(s.shots_in_root?` <span class="warn">${T('inRoot')}</span>`:'')}</span>`+
    `<b>${T('sActive')}</b><span>${esc(s.preset_path||'-')}</span>`+
-   `<b>${T('sKeys')}</b><span>${T('keysTxt',{s:key(s.keys.KeyScreenshot,'Print Screen'),e:key(s.keys.KeyEffects,'Scroll Lock'),r:key(s.keys.KeyReload,'-')})}</span>`+
+   `<b>${T('sKeys')}</b><span>${T('keysTxt',{s:key(s.keys.KeyScreenshot,'kPrint'),o:key(s.keys.KeyOverlay,'kHome'),e:key(s.keys.KeyEffects),r:key(s.keys.KeyReload)})}</span>`+
    `<b>${T('sSkip')}</b><span>${s.skip_disabled?`<span class="ok">1</span>`:`<span class="warn">0</span>`}</span>`;
  }
  $('status').innerHTML=h;
@@ -269,7 +278,7 @@ async function depthTest(){try{const j=await post('/api/reshade/game/depthtest',
 
 /* ---------- 3. screenshots ---------- */
 let SHOTS=[],CUR=null,IMA=null,IMB=null,SPLIT=.5;
-async function loadShots(){try{const j=await api('/api/reshade/game/shots');SHOTS=j.shots;$('shotdir').textContent=j.dir||'.';
+async function loadShots(){try{const j=await api('/api/reshade/game/shots');SHOTS=j.shots;$('shotdir').textContent=(j.dir||'.')+(j.root?' ('+T('gameRoot')+')':'');
  $('shots').innerHTML=SHOTS.length?SHOTS.map((s,i)=>`<div class="it ${CUR===s?'on':''}" onclick="openShot(SHOTS[${i}])">${esc(s.name)}<br><small>${s.before?'':T('onlyAfter')+' · '}${s.preset?'ini ✓':''}</small></div>`).join('')
   :`<div class="it mut">${T('noShots')}</div>`;}catch(e){$('shots').innerHTML=`<div class="it bad">${esc(e.message)}</div>`}}
 function img(name){return new Promise((ok,bad)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=()=>bad(new Error(name));

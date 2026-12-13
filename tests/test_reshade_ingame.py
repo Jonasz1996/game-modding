@@ -105,6 +105,17 @@ check("status: screenshotpaar nog uit", st["screenshot"]["SaveBeforeShot"] is No
 check("status: toetsen gelezen", st["keys"]["KeyScreenshot"] == "44,0,0,0" and st["skip_disabled"] is True)
 check("status: lokale bron -> running onbekend", st["running"] is None)
 
+# R6-5: zonder SavePath is de screenshotmap de game-map; andere afbeeldingen daar zijn geen screenshots
+(game / "SplashScreen.png").write_bytes(png((1, 2, 3)))
+(game / "AppWindowSplash.png").write_bytes(png((1, 2, 3)))
+(game / "forzahorizon6 2026-12-13 16-00-00_0.png").write_bytes(png((5, 5, 5)))
+j = cl.get("/api/reshade/game/shots").json()
+check("R6-5: splash-afbeeldingen in de game-map genegeerd", [x["name"] for x in j["shots"]] ==
+      ["forzahorizon6 2026-12-13 16-00-00_0"] and j["root"] is True, j)
+check("R6-5: status meldt screenshotmap = game-map", cl.get("/api/reshade/game/status").json()["shots_in_root"] is True)
+check("naming_regex: eigen FileNaming", R.naming_regex("%PresetName% %Count%").match("Mijn 3") is not None
+      and R.naming_regex("vast") is None)
+check("naming_regex: BeforeAfter in de naam", R.naming_regex("%AppName%_%BeforeAfter%_%Count%").match("forzahorizon6_Before_2"))
 r = cl.post("/api/reshade/game/shotsetup").json()
 new = (game / "ReShade.ini").read_text()
 sec = R.ini_sections(new)["SCREENSHOT"]

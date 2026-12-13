@@ -25,6 +25,7 @@ import threading
 import time
 import uuid
 import zipfile
+from pathlib import Path
 
 import numpy as np
 from fastapi import HTTPException
@@ -115,6 +116,46 @@ def register(app, C):
                 png_cache.clear()
         return z
 
+    names_file = root / "decal_names.json"
+    try:
+        builtin_names = json.loads((Path(__file__).with_name("fh6_livery_decalnames.json")).read_text("utf-8"))
+    except (OSError, ValueError):
+        builtin_names = {}
+
+    def decal_names():
+        """{decal: {"nl", "en", "custom"}}: ingebouwde namen (op zicht bepaald) + eigen namen uit data/livery."""
+        try:
+            own = json.loads(names_file.read_text("utf-8"))
+        except (OSError, ValueError):
+            own = {}
+        out = {}
+        for k in set(builtin_names) | set(own):
+            b = builtin_names.get(k)
+            nl, en = (b.get("nl"), b.get("en")) if isinstance(b, dict) else (b, b)
+            if k in own:
+                out[k] = {"nl": own[k], "en": own[k], "custom": True}
+            elif nl:
+                out[k] = {"nl": nl, "en": en or nl, "custom": False}
+        return out
+
+    @app.post("/api/livery/decal/name")
+    def decal_set_name(body: dict):
+        """Eigen naam voor een decal (leeg = terug naar de ingebouwde naam)."""
+        name = str(body.get("decal") or "")
+        if not NAME_RE.fullmatch(name):
+            raise HTTPException(400, "ongeldige naam")
+        label = re.sub(r"[\x00-\x1f<>]", "", str(body.get("name") or "")).strip()[:60]
+        try:
+            own = json.loads(names_file.read_text("utf-8"))
+        except (OSError, ValueError):
+            own = {}
+        if label:
+            own[name] = label
+        else:
+            own.pop(name, None)
+        names_file.write_text(json.dumps(own, ensure_ascii=False, indent=1), "utf-8")
+        return {"decal": name, "names": decal_names().get(name)}
+
     def names(z, ext, prefix=""):
         out = []
         for i in z.infolist():
@@ -157,6 +198,7 @@ def register(app, C):
         except HTTPException:
             pass
         out["custom"] = sorted(p.stem for p in custom_dir.glob("*.png"))
+        out["decal_names"] = decal_names()
         out["installed"] = bool(f.find(DECAL_DST))
         return out
 
@@ -208,7 +250,8 @@ def register(app, C):
     @app.get("/api/livery/decal/{name}/info")
     def decal_info(name: str):
         t = F.texture_info(decal_raw(name))
-        return {k: v for k, v in t.items() if k not in ("data",)} | {"custom": (custom_dir / f"{name}.png").is_file()}
+        return {k: v for k, v in t.items() if k not in ("data",)} | {"custom": (custom_dir / f"{name}.png").is_file(),
+                                                                    "names": decal_names().get(name)}
 
     # ------------------------------------------------------------------ vinyl-planner
     def set_plan(pid, **kw):
@@ -660,6 +703,8 @@ def register(app, C):
             raise HTTPException(e.status_code, f"{e.detail} (terugzetten: back-up {bid})")
         except Exception as e:
             raise HTTPException(502, f"schrijven mislukt: {type(e).__name__}: {e} (terugzetten: back-up {bid})")
+        if getattr(C, "owncopy_register", None):
+            C.owncopy_register("decal", ["Decals"], f"paint jobs: {len(done)} eigen decal(s)", decals=done)
         return {"dry_run": False, **plan, "backup": bid, "where": where, "log": log}
 
     @app.post("/api/livery/decal/uninstall")
@@ -692,3 +737,21 @@ def register(app, C):
                 out.write((b"\xef\xbb\xbf" if bom else b"") + txt)
             log.append(f"{MANIFEST}: regel verwijderd")
         return {"dry_run": False, **plan, "log": log}
+
+    # ------------------------------------------------------------------ V3: Mijn eigen kopieën (soort decal)
+    def oc_list():
+        f = fs()
+        real = f.find(DECAL_DST)
+        if not real:
+            return []
+        return [{"id": "Decals", "name": "Livery/Decals.zip", "names": ["Decals"], "files": [real],
+                 "size": f.size(real) or 0, "actions": ["revert"],
+                 "note": "je eigen decals blijven in Paint jobs staan en kun je opnieuw installeren"}]
+
+    def oc_revert(_id, dry_run=True):
+        r = decal_uninstall({"dry_run": dry_run})
+        return {"files": [r["target"]] if r.get("target") else [], "game_running": r.get("game_running"),
+                "log": r.get("log", [])}
+
+    if getattr(C, "owncopy_handler", None):
+        C.owncopy_handler("decal", list=oc_list, revert=oc_revert)

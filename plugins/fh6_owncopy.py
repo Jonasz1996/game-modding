@@ -277,10 +277,14 @@ def register(app, C):
         with lock:
             c = load_created()
             for n in names:
-                c[n.lower()] = {"from": f"build {job}", "method": "build", "car": car, "when": time.time()}
+                prev = c.get(n.lower()) or {}
+                # 'from' = de bank van vóór ModLab (nodig voor 'terug naar origineel'): niet overschrijven
+                c[n.lower()] = {**prev, "from": prev.get("from") or f"build {job}",
+                                "method": prev.get("method") or "build", "car": car or prev.get("car"),
+                                "build": job, "when": time.time()}
             save_created(c)
 
-    C.owncopy_register = register_build
+    C.owncopy_register_build = register_build   # oude naam; C.owncopy_register komt nu van fh6_mycopies
     C.owncopy_base = own_base
     C.owncopy_is_own = is_own_name
 
@@ -442,6 +446,10 @@ def register(app, C):
                                                    "zip": {"mediapc": {"file": b["target"] + ".zip", "size": size}},
                                                    "xml": {"mediapc": {"file": b["target"] + ".xml", "size": 0}}}
             save_index(idx)
+        if getattr(C, "owncopy_register", None):
+            for p, _ in done_cars:
+                C.owncopy_register("audio", [b["target"] for b in p["banks"] if b["action"] in ("kloon", "kopie", "hergebruik")],
+                                   "eigen kopie per auto", car=p["code"])
         with lock:
             JOB.update(state="error" if errors else "done", finished=time.time(), backup=stamp,
                        cars_done=len(done_cars), error=errors[0] if errors else None, current=None)
@@ -480,3 +488,198 @@ def register(app, C):
                 return {"cancelled": False}
             JOB["cancel"] = True
         return {"cancelled": True}
+
+    # ===================================================================== V3: Mijn eigen kopieën (soort audio)
+    SLOTS = [f"{ch}_{lv}" for ch in CHANNELS for lv in LEVELS]
+
+    def on_register(names, origin, car, extra):
+        """Via C.owncopy_register('audio', ...): builds naar eigen-kopienamen tellen als door ModLab gemaakt."""
+        with lock:
+            c = load_created()
+            new = [n for n in names if n.lower() not in c or origin.startswith("build")]
+        if new:
+            register_build(new, origin[len("build "):] if origin.startswith("build ") else origin, car)
+
+    def new_backup(label):
+        """Back-up in data/backups/<stempel> (zelfde formaat als /api/game/install: terug te zetten via
+        /api/game/restore en zichtbaar in de back-uplijst)."""
+        stamp, n = time.strftime("%Y%m%d_%H%M%S"), 1
+        while (BACKUPS / stamp).exists():
+            n += 1
+            stamp = time.strftime("%Y%m%d_%H%M%S") + f"_{n}"
+        bdir = BACKUPS / stamp
+        (bdir / "files").mkdir(parents=True)
+        man = {"id": stamp, "job": None, "label": label, "source": None, "created": time.time(),
+               "backed_up": [], "added": [], "written": []}
+        return bdir, man
+
+    def keep(g, bdir, man, real):
+        f = bdir / "files" / real
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(g.read_bytes(real))
+        man["backed_up"].append(real)
+
+    def bank_name(idx, low):
+        return ((idx.get("engsynth") or {}).get(low) or {}).get("name") or low
+
+    def mc_list():
+        created = load_created()
+        try:
+            idx = json.loads(IDX_FILE.read_text())
+        except (OSError, ValueError):
+            idx = {}
+        by = {c["code"]: c for c in idx.get("cars", [])}
+        groups = {}
+        for low, info in created.items():
+            car = info.get("car") or ""
+            groups.setdefault(car if car in by else "bank:" + low, []).append((low, info))
+        out = []
+        for gid, lst in groups.items():
+            rec = by.get(gid) or {}
+            used = {str(rec.get(s) or "").lower() for s in SLOTS}
+            names = [bank_name(idx, low) for low, _ in lst]
+            in_use = any(low in used for low, _ in lst)
+            size = sum(int(i.get("size") or 0) for _, i in lst)
+            lv = [s.split("_", 1)[1] for s in SLOTS if str(rec.get(s) or "").lower() in {l for l, _ in lst}]
+            out.append({"id": gid, "name": rec.get("name") or gid if gid in by else names[0],
+                        "car": gid if gid in by else (lst[0][1].get("car") or None), "names": names,
+                        "files": [f"{ES_DIR}/{n}.zip" for n in names], "size": size,
+                        "when": max((i.get("when") or 0) for _, i in lst) or None, "in_game": in_use,
+                        "levels": sorted(set(lv), key=LEVELS.index),
+                        "actions": (["revert"] if in_use else []) + ["delete"],
+                        "note": None if in_use else "niet in gebruik: de auto gebruikt de originele banken"})
+        return out
+
+    def revert_plan(g, d, code):
+        car = next((c for c in d["cars"] if c["code"] == code), None)
+        if not car:
+            raise HTTPException(404, f"auto {code} staat niet in de autolijst")
+        created = load_created()
+        orig = {}
+        morig = g.find(f"media/Audio/ModularCars/{code}-Engine.xml")
+        if morig:
+            from plugins.fh6_sounds import parse_xml
+            orig = parse_xml(g.read_bytes(morig).decode("utf-8-sig", "replace"))
+        changes, problems = {}, []
+        for slot in SLOTS:
+            v = car.get(slot) or ""
+            if not is_own_name(code, v):
+                continue
+            info = created.get(v.lower()) or {}
+            frm = info.get("from") or ""
+            back = frm if info.get("method") in ("kloon", "kopie") and frm and not frm.startswith("build") else orig.get(slot)
+            if back and not is_own_name(code, back):
+                changes[slot] = back
+            else:
+                problems.append(f"{slot}: originele bank onbekend")
+        return car, changes, problems
+
+    def mc_revert(code, dry_run=True):
+        g = game()
+        d = load_index()
+        car, changes, problems = revert_plan(g, d, code)
+        _, mine = src_xml_rel(g, d, code)
+        plan = {"target": mine, "changes": changes, "problems": problems, "game_running": G.game_running(g)}
+        if dry_run or not changes:
+            return {**plan, "log": [] if changes else [f"niets te doen: {code} gebruikt geen eigen kopie"]}
+        if problems:
+            raise HTTPException(409, "terugzetten kan niet: " + "; ".join(problems))
+        if not mine:
+            raise HTTPException(409, f"{code}-Engine.xml staat niet in mediapc: klik eerst bij FH6 Audio op 'Scan autolijst'")
+        G.refuse_if_running(g)
+        bdir, man = new_backup(f"eigen kopie terug naar origineel: {code}")
+        man["source"] = g.desc
+        raw = g.read_bytes(mine)
+        keep(g, bdir, man, mine)
+        (bdir / "manifest.json").write_text(json.dumps(man, indent=1))
+        from plugins.fh6_sounds import rewrite_bytes
+        new = rewrite_bytes(raw, changes)
+        g.write_bytes(mine, new)
+        if g.size(mine) != len(new):
+            raise HTTPException(502, f"controle mislukt: {mine} heeft na het schrijven een andere grootte "
+                                     f"(terugzetten: back-up {man['id']})")
+        man["written"].append(mine)
+        (bdir / "manifest.json").write_text(json.dumps(man, indent=1))
+        car.update(changes)
+        car["parts"] = rebuild_parts(car)
+        save_index(d)
+        return {**plan, "backup": man["id"], "names": load_created_names(code),
+                "log": [f"back-up: {man['id']}"] + [f"{s}: {v}" for s, v in changes.items()]}
+
+    def load_created_names(code):
+        return [k for k, v in load_created().items() if v.get("car") == code]
+
+    def mc_delete(cid, dry_run=True):
+        g = game()
+        created = load_created()
+        if cid.startswith("bank:"):
+            lows = [cid[5:]] if cid[5:] in created else []
+            code = (created.get(cid[5:]) or {}).get("car")
+        else:
+            code, lows = cid, load_created_names(cid)
+        if not lows:
+            raise HTTPException(404, "deze eigen kopie is niet (meer) bekend")
+        try:
+            d = load_index()
+        except HTTPException:
+            d = {"cars": [], "engsynth": {}}
+        used_by = sorted({c["code"] for c in d["cars"] for s in SLOTS if str(c.get(s) or "").lower() in lows})
+        others = [x for x in used_by if x != code]
+        if others:
+            raise HTTPException(409, "verwijderen kan niet: ook in gebruik bij " + ", ".join(others))
+        files = []
+        for low in lows:
+            n = bank_name(d, low)
+            for ext in ("zip", "xml"):
+                real = g.find(f"{ES_DIR}/{n}.{ext}")
+                if real:
+                    files.append(real)
+        plan = {"files": files, "revert_first": bool(used_by), "game_running": G.game_running(g)}
+        if dry_run:
+            if used_by:
+                plan["changes"] = revert_plan(g, d, code)[1]
+            return plan
+        G.refuse_if_running(g)
+        log = []
+        if used_by:
+            r = mc_revert(code, False)
+            log += r.get("log", [])
+        bdir, man = new_backup(f"eigen kopie verwijderd: {code or lows[0]}")
+        man["source"] = g.desc
+        for real in files:
+            keep(g, bdir, man, real)
+        mreal = g.find(MANIFEST)
+        paths = [f"game:\\mediapc\\audio\\enginesynth\\{low}.zip" for low in lows]
+        mnew = None
+        if mreal:
+            mraw = g.read_bytes(mreal)
+            import zipmanifest
+            bom = mraw.startswith(b"\xef\xbb\xbf")
+            mnew = (b"\xef\xbb\xbf" if bom else b"") + zipmanifest.remove(mraw.decode("utf-8-sig"), paths).encode("utf-8")
+            if mnew != mraw:
+                keep(g, bdir, man, mreal)
+            else:
+                mnew = None
+        (bdir / "manifest.json").write_text(json.dumps(man, indent=1))
+        log.append(f"back-up: {man['id']}")
+        for real in files:
+            g.remove(real)
+            log.append(f"verwijderd: {real}")
+        if mnew is not None:
+            g.write_bytes(mreal, mnew)
+            man["written"].append(mreal)
+            log.append(f"{MANIFEST}: regel(s) verwijderd")
+        (bdir / "manifest.json").write_text(json.dumps(man, indent=1))
+        with lock:
+            c = load_created()
+            for low in lows:
+                c.pop(low, None)
+            save_created(c)
+        if d.get("cars"):
+            for low in lows:
+                (d.get("engsynth") or {}).pop(low, None)
+            save_index(d)
+        return {**plan, "backup": man["id"], "names": [bank_name(d, low) for low in lows], "log": log}
+
+    if getattr(C, "owncopy_handler", None):
+        C.owncopy_handler("audio", list=mc_list, revert=mc_revert, delete=mc_delete, on_register=on_register)
