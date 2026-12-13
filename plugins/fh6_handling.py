@@ -298,6 +298,7 @@ class Telemetry:
         self.rec = None                    # (pad, bestand)
         self.error = None
         self.thread = None
+        self.listeners = []                # fn(pakket, afgeleid, tijd) per pakket met IsRaceOn (fh6_telemetry2)
 
     # ---------------------------------------------------------------- ontvangen
     def start(self):
@@ -348,6 +349,11 @@ class Telemetry:
                 self.history.append(row)
                 if self.rec:
                     self.rec[1].write(",".join(str(row[k]) for k in REC_FIELDS) + "\n")
+        for fn in self.listeners:   # buiten de lock: luisteraars hebben hun eigen lock
+            try:
+                fn(p, d, now)
+            except Exception as e:  # een fout in een luisteraar mag de ontvangst niet stoppen
+                print(f"[fh6_handling] telemetrie-luisteraar: {type(e).__name__}: {e}")
 
     @staticmethod
     def _row(p, d, now):
