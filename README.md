@@ -78,6 +78,15 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   `zipmanifest.user.xml`; eerst back-up op de game-pc (en kopie van het manifest op de server), weigert als de game
   draait, ook weer te verwijderen. Eigen vinyl groups en liveries staan in de save/online en zijn geen bestand.
   Test: `python tests/test_fh6_livery.py`.
+- **FH6 Onderdelen & tuning** (`plugins/fh6_parts.py`, `ui/fh6-parts.html`). **Velgen-wisselaar** (experimenteel,
+  niet in-game getest): velg X krijgt het model van velg Y. Kopie van `media/Cars/_library/scene/wheels/<Y>.zip` met
+  hernoemde bestanden naar `mediapc/Cars/_library/scene/wheels/<X>.zip` plus regel in `zipmanifest.user.xml`, met
+  back-up, weigert als de game draait, terug te zetten; of als downloadpakket om zelf te plaatsen. Puur uiterlijk.
+  **Onderdelen per auto**: `Manifest.xml` uit de car-zip (alleen lezen), wisselbare onderdelen en hun modellen.
+  **Tune-calculator**: startwaarden voor het tuningmenu uit gewicht, verdeling, aandrijving, doel en de
+  schuifbereiken uit de game; aandrijving/vermogen uit de telemetrie; opslaan als basis in het tuning-blad. Schrijft
+  niets in de game of de save. Upgrades, prijzen en PI staan in de versleutelde gamedb en worden niet gelezen.
+  Test: `python tests/test_fh6_parts.py`.
 - **FH6 Textures** (`plugins/fh6_textures.py`, `plugins/fh6_textures_format.py`, `ui/fh6-textures.html`): texturen
   (`.swatchbin`) uit onversleutelde zips bekijken, vooral `media/Cars/<auto>.zip` en `media/WeatherTextures.zip`.
   Leest via de game-bron alleen de inhoudsopgave en de texturen die je opent, na elkaar (licht voor de game-pc).
@@ -129,6 +138,7 @@ Gewone zip-methodes (Stored, Deflate, Deflate64, BZip2, LZMA, Zstandard) worden 
 │   ├── fh6_addon.py        # eigen pauzetab en pauzepagina's (op de Season Changer), met back-up
 │   ├── fh6_radio.py        # Universal Radio-mod installeren/verwijderen (version.dll + fh6-radio/), met back-up
 │   ├── fh6_livery*.py      # paint jobs: bibliotheek (Grub-bundles), vinyl-planner, eigen decals
+│   ├── fh6_parts.py        # onderdelen & tuning: velgen-wisselaar, onderdelen per auto, tune-calculator
 │   └── reshade.py
 ├── ui/                 # statische frontend (fh6-audio.html is de hoofdpagina voor audio)
 ├── vendor/fh6synth/    # CLI-tool, in de container gekopieerd naar /app/tools/fh6synth
