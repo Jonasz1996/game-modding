@@ -55,6 +55,7 @@ pre .a{color:var(--ok)}pre .d{color:var(--bad)}pre .h{color:var(--muted)}
   <div class="row"><input id="q" placeholder="zoek code of geluid" oninput="page=1;render()">
    <select id="fType" onchange="page=1;render()"><option value="">alle types</option></select>
    <label class="chk"><input type="checkbox" id="fChg" onchange="page=1;render()">alleen gewijzigd</label>
+   <label class="chk" title="auto's waarvan de auto-xml in mediapc staat"><input type="checkbox" id="fMod" onchange="page=1;render()">alleen met mod</label>
    <span id="pager"></span></div></div>
  <div class="tbl"><table><thead><tr><th>auto</th><th>type</th>
   <th>Engine Stock</th><th>Engine Race</th><th>Exhaust Stock</th><th>Exhaust Race</th><th>Intake Stock</th><th>Intake Race</th>
@@ -128,13 +129,22 @@ const msg=(id,t,cls='muted')=>{$(id).className='status '+cls;$(id).innerHTML=t};
 async function load(){
  try{S=await api('/api/sounds/state')}catch(e){$('info').innerHTML=`<span class="bad">${esc(e.message)}</span>`;$('rows').innerHTML='';return}
  const types=Object.entries(S.types).map(([t,n])=>`<span class="pill">${esc(t)}: ${n}</span>`).join(' ');
- $('info').innerHTML=`<b>${S.cars.length} auto's</b> · ${S.changed_cars} met een wijziging t.o.v. de game · bron ${esc(S.source||'')} · gescand ${S.scanned?I18N.date(S.scanned):'?'} · ${S.extra_xmls} extra xml's uit uploads/cars<div class="row" style="margin-top:6px">${types}</div>`;
+ // webronde 3 punt 6: geïnstalleerde mods (auto-xml in mediapc) apart van geplande wijzigingen, en wanneer de lijst bijgewerkt is
+ const upd=S.updated&&S.scanned&&S.updated>S.scanned?` · <span>bijgewerkt</span> ${I18N.date(S.updated)}`:'';
+ $('info').innerHTML=`<b>${S.cars.length} auto's</b> · <span title="auto's waarvan de auto-xml in mediapc staat (RST, Vortex, ModLab-installaties)">${S.modded_cars||0} met een mod in mediapc</span> · <span>${S.changed_cars} met een geplande wijziging (nog niet toegepast)</span> · <span>bron</span> ${esc(S.source||'')} · <span>gescand</span> ${S.scanned?I18N.date(S.scanned):'?'}${upd} · <span>${S.extra_xmls} extra xml's uit uploads/cars</span><div id="refreshOut" class="muted" style="font-size:12px">${esc(refreshNote)}</div><div class="row" style="margin-top:6px">${types}</div>`;
  $('seed').value=S.seed;document.querySelectorAll('.lv').forEach(x=>x.checked=S.levels.includes(x.value));$('allSynth').checked=S.all_synth;
  for(const sel of [$('onlyType'),$('fType')]){const v=sel.value;sel.length=1;Object.keys(S.types).forEach(t=>sel.add(new Option(t,t)));sel.value=v}
  render();if(cur)edit(cur)}
 function filtered(){
- const q=$('q').value.trim().toLowerCase(),ft=$('fType').value,fc=$('fChg').checked;
- return S.cars.filter(c=>(!ft||(c.type||'onbekend')===ft)&&(!fc||c.changed.length)&&CarSearch.test(q,c.code,Object.values(c.target).join(' ')))}
+ const q=$('q').value.trim().toLowerCase(),ft=$('fType').value,fc=$('fChg').checked,fm=$('fMod').checked;
+ return S.cars.filter(c=>(!ft||(c.type||'onbekend')===ft)&&(!fc||c.changed.length)&&(!fm||c.source==='mediapc')&&CarSearch.test(q,c.code,Object.values(c.target).join(' ')))}
+// webronde 3 punt 6: na installaties (ook via Vortex of met de hand) de autolijst bijwerken zonder volledige scan
+let refreshNote='';
+async function refreshIndex(){
+ try{const r=await api('/api/cars/refresh',{});if(r.skipped)return;
+  if(r.changed_cars||r.changed_files){refreshNote=`Autolijst bijgewerkt: ${r.changed_cars} auto('s) en ${r.changed_files} motorbestand(en) in mediapc veranderd sinds de vorige scan.`;await load()}
+  else{refreshNote=`Game-map gecontroleerd: niets veranderd sinds de vorige scan (${I18N.date(r.checked)}).`;const o=$('refreshOut');if(o)o.textContent=refreshNote}}
+ catch(e){refreshNote='Game-map niet gecontroleerd: '+e.message;const o=$('refreshOut');if(o)o.textContent=refreshNote}}
 function cell(c,k){const t=c.target[k]||'',n=c.current[k]||'';
  return c.changed.includes(k)?`<td class="chg" title="nu: ${esc(n)}">${esc(t)}<small>${esc(n)}</small></td>`:`<td>${esc(t)}</td>`}
 function render(){
@@ -209,7 +219,7 @@ async function rescan(prefix){
   msg('applyOut',esc(prefix)+' '+(s.state==='done'?`<span class="ok">${esc(s.message)}</span>`:`<span class="bad">${esc(s.error||'scan mislukt')}</span>`))}
  catch(e){msg('applyOut',esc(prefix)+' scan: '+esc(e.message),'bad')}
  await load()}
-load();backups();
+load().then(refreshIndex);backups();
 
 // ---------------------------------------------------------------- eigen kopie per auto
 function ocBody(){const scope=$('ocScope').value;return {scope,codes:$('ocCodes').value.split(/[\s,;]+/).filter(Boolean),make:$('ocMake').value,include_encrypted:$('ocEnc').checked}}

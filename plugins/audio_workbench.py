@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from contextlib import closing
 import re
@@ -177,11 +178,78 @@ def register(app, C):
                 "idle_rpm": idle[0]["rpm"] if idle else None,
                 "rpm_min": min([r["rpm"] for r in loops], default=None),
                 "rpm_max": max([r["rpm"] for r in loops], default=None),
-                "errors": len(m.get("errors", [])), "xml_only": bool(m.get("xml_only"))}
+                "errors": len(m.get("errors", [])), "xml_only": bool(m.get("xml_only")),
+                "reused": bool(m.get("reused"))}
+
+    # ---------------------------------------------------------- webronde 3 punt 5: geen dubbele banken
+    def file_sha(path):
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    def bank_metas():
+        for f in BANKS.glob("*/meta.json"):
+            try:
+                yield f.parent, json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+
+    def bank_sha(d, m):
+        """sha256 van source.zip: bewaard in meta.json, bij oudere banken één keer berekend en dan bewaard."""
+        sha = m.get("source_sha256")
+        if sha:
+            return sha
+        src = d / "source.zip"
+        if not src.is_file():
+            return None
+        sha = file_sha(src)
+        m["source_sha256"] = sha
+        try:
+            save_meta(d, m)
+        except OSError:
+            pass
+        return sha
+
+    def find_same_bank(vehicle, name, sha=None, xml_only=False):
+        """Bestaande bank met dezelfde auto, naam en inhoud (zip-sha256; bij 'alleen XML' alleen auto + naam),
+        de nieuwste als er al meerdere zijn. Zo maakt elke Automatische audiomod of import uit de game de
+        basisbanken niet opnieuw aan."""
+        best = None
+        for d, m in bank_metas():
+            if bool(m.get("xml_only")) != bool(xml_only) or (m.get("vehicle") or None) != (vehicle or None) \
+                    or m.get("name") != name:
+                continue
+            if not xml_only and (not sha or bank_sha(d, m) != sha):
+                continue
+            if best is None or (m.get("created") or 0) > (best[1].get("created") or 0):
+                best = (d, m)
+        return best
+
+    def reuse_bank(found, cyl):
+        """Hergebruik: telt als nieuwste import (sortering, automatische Eng/Int-keuze bij het bouwen)."""
+        d, m = found
+        m["created"] = time.time()
+        if cyl and int(cyl) != m.get("cyl"):
+            m["cyl"], m["cyl_guessed"] = int(cyl), False
+        save_meta(d, m)
+        if not m.get("xml_only"):
+            make_review(m["id"], m)
+        return {**m, "reused": True}
+
+    def dir_size(d):
+        try:
+            return sum(f.stat().st_size for f in Path(d).rglob("*") if f.is_file())
+        except OSError:
+            return 0
 
     def make_xml_only_bank(display, cyl, vehicle):
         """Basis zonder samples (bv. als alleen de XML's van een auto leesbaar zijn): de build gebruikt dan
         gelijkmatig verdeelde loops in plaats van de RPM-punten van een referentiebank."""
+        same = find_same_bank(vehicle, display, xml_only=True)
+        if same:
+            return reuse_bank(same, cyl)
         bid = uuid.uuid4().hex[:12]
         d = BANKS / bid
         (d / "audio").mkdir(parents=True)
@@ -208,7 +276,7 @@ def register(app, C):
         save_meta(BANKS / bid, meta)
         return made["id"]
 
-    def parse_bank(zpath, bid, display_name, cyl=None, vehicle=None):
+    def parse_bank(zpath, bid, display_name, cyl=None, vehicle=None, sha=None):
         d = BANKS / bid
         original = d / "source.zip"
         shutil.move(str(zpath), original)
@@ -271,6 +339,7 @@ def register(app, C):
             "cyl": int(cyl) if cyl else (guess_cyl(display_name, Path(zpath).name) or 8),
             "cyl_guessed": not cyl,
             "vehicle": vehicle, "created": time.time(), "review_id": None, "decode_v": 2,
+            "source_sha256": sha or file_sha(original),
         }
         save_meta(d, meta_out)
         return meta_out
@@ -306,13 +375,15 @@ def register(app, C):
             raise HTTPException(400, "Upload een EngineSynth .zip-bestand.")
         tmp = d / filename
         total = 0
+        h = hashlib.sha256()
         with tmp.open("wb") as out:
             while chunk := await file.read(1024 * 1024):
                 total += len(chunk)
                 if total > limit:
                     raise HTTPException(413, "ZIP groter dan 500 MB.")
                 out.write(chunk)
-        return tmp
+                h.update(chunk)
+        return tmp, h.hexdigest()
 
     async def import_bank(file, display, cyl, vehicle):
         """ZIP opslaan, uitpakken/analyseren en de review-bank koppelen. Zware stappen draaien in een thread
@@ -321,9 +392,13 @@ def register(app, C):
         d = BANKS / bid
         d.mkdir(parents=True)
         try:
-            tmp = await save_upload_zip(file, d)
+            tmp, sha = await save_upload_zip(file, d)
             display = (display or tmp.stem).strip()[:120]
-            meta = await asyncio.to_thread(parse_bank, tmp, bid, display, cyl, vehicle)
+            same = await asyncio.to_thread(find_same_bank, vehicle, display, sha)
+            if same:  # zelfde auto, naam en zip: bestaande bank (en review) hergebruiken
+                shutil.rmtree(d, ignore_errors=True)
+                return await asyncio.to_thread(reuse_bank, same, cyl)
+            meta = await asyncio.to_thread(parse_bank, tmp, bid, display, cyl, vehicle, sha)
             await asyncio.to_thread(make_review, bid, meta)
             return meta
         except Exception:
@@ -612,8 +687,114 @@ def register(app, C):
         shutil.rmtree(d, ignore_errors=True)
         return {"deleted": bid, "name": meta.get("name")}
 
+    REVIEW = C.DATA / "banks"
+
+    def review_dir(m):
+        rid = str(m.get("review_id") or "")
+        return REVIEW / rid if re.fullmatch(r"[0-9a-f]{12}", rid) and (REVIEW / rid / "meta.json").is_file() else None
+
+    def has_patches(rd):
+        return bool(rd and (rd / "patch").is_dir() and any((rd / "patch").glob("*.wav")))
+
+    def remap_job_refs(remap):
+        """'Vergelijk build met basis' wijst per onderdeel naar een bank-id: naar de bewaarde bank laten wijzen."""
+        n = 0
+        for cf in C.JOBS.glob("*/cfg/config.json"):
+            try:
+                cj = json.loads(cf.read_text())
+            except (OSError, ValueError):
+                continue
+            hit = False
+            for ch in (cj.get("channels") or {}).values():
+                if isinstance(ch, dict) and ch.get("ref_bank") in remap:
+                    ch["ref_bank"] = remap[ch["ref_bank"]]
+                    hit = True
+            if hit:
+                tmp = cf.with_suffix(".tmp")
+                tmp.write_text(json.dumps(cj, indent=2))
+                tmp.replace(cf)
+                n += 1
+        return n
+
+    @app.post("/api/workbench/banks/cleanup")
+    def wb_banks_cleanup(body: dict):
+        """Webronde 3 punt 5: dubbele banken opruimen. Dubbel = zelfde auto, naam en inhoud (zelfde zip, of bij
+        'alleen XML' dezelfde EngineSynth-xml). Per groep blijft de nieuwste staan; een bank waarvan de review
+        eigen fixes (patches) heeft blijft ook. Builds die naar een verwijderde bank wezen, wijzen daarna naar
+        de bewaarde. Ook review-banken van al verwijderde banken (zonder patches) gaan weg.
+        dry_run (standaard true) telt alleen."""
+        dry = bool(body.get("dry_run", True))
+        groups = {}
+        for d, m in bank_metas():
+            if m.get("xml_only"):
+                x = d / "engine.xml"
+                key = (m.get("vehicle") or "", m.get("name") or "", "xml", file_sha(x) if x.is_file() else "")
+            else:
+                key = (m.get("vehicle") or "", m.get("name") or "", "zip", bank_sha(d, m) or d.name)
+            groups.setdefault(key, []).append((d, m))
+        remove, remap, kept_patch, dup_groups = [], {}, 0, 0
+        for items in groups.values():
+            if len(items) < 2:
+                continue
+            dup_groups += 1
+            items.sort(key=lambda x: x[1].get("created") or 0, reverse=True)
+            keep = items[0][1]
+            for d, m in items[1:]:
+                if has_patches(review_dir(m)):
+                    kept_patch += 1
+                    continue
+                remove.append((d, m))
+                remap[m["id"]] = keep["id"]
+        removed_ids = {m["id"] for _, m in remove}
+        removed_reviews = {review_dir(m).name for _, m in remove if review_dir(m)}
+        linked = {str(m.get("review_id")) for _, m in bank_metas() if m.get("review_id") and m.get("id") not in removed_ids}
+        orphans = []
+        for f in REVIEW.glob("*/meta.json") if REVIEW.is_dir() else []:
+            try:
+                rm = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            # alleen review-banken die bij een workbench-bank hoorden (bron 'source.zip'), zonder eigen fixes
+            if f.parent.name not in linked and f.parent.name not in removed_reviews \
+                    and rm.get("srcs") == ["zip:source.zip"] and not has_patches(f.parent):
+                orphans.append(f.parent)
+        size = sum(dir_size(d) + (dir_size(review_dir(m)) if review_dir(m) else 0) for d, m in remove) \
+            + sum(dir_size(o) for o in orphans)
+        out = {"dry_run": dry, "groups": dup_groups, "remove": len(remove), "orphan_reviews": len(orphans),
+               "kept_with_patches": kept_patch, "bytes": size,
+               "names": sorted({str(m.get("name")) for _, m in remove})[:30]}
+        if dry:
+            return out
+        for d, m in remove:
+            rd = review_dir(m)
+            if rd and rd.name not in linked:  # een review die (ook) bij een bewaarde bank hoort blijft staan
+                shutil.rmtree(rd, ignore_errors=True)
+            shutil.rmtree(d, ignore_errors=True)
+        for o in orphans:
+            shutil.rmtree(o, ignore_errors=True)
+        # oude id's blijven opvraagbaar (FH6 Audio onthoudt de actieve bank per toestel)
+        al = load_aliases()
+        al = {k: remap.get(v, v) for k, v in al.items()}
+        al.update(remap)
+        tmp = ALIASES.with_suffix(".tmp")
+        tmp.write_text(json.dumps(al))
+        tmp.replace(ALIASES)
+        return {**out, "remap": remap, "jobs_updated": remap_job_refs(remap)}
+
+    ALIASES = ROOT / "bank_aliases.json"
+
+    def load_aliases():
+        try:
+            a = json.loads(ALIASES.read_text())
+            return {str(k): str(v) for k, v in a.items()} if isinstance(a, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
     @app.get("/api/workbench/banks/{bid}")
     def wb_bank(bid: str):
+        """Bank-meta; een opgeruimde dubbele bank geeft de bewaarde (zelfde inhoud) terug, met zijn eigen id."""
+        if re.fullmatch(r"[0-9a-f]{12}", bid or "") and not (BANKS / bid / "meta.json").is_file():
+            bid = load_aliases().get(bid, bid)
         m = json.loads((bank_dir(bid) / "meta.json").read_text())
         return m
 

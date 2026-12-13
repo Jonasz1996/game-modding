@@ -32,6 +32,9 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 #cmpSources,#instPlan,#backupList,#cmpSummary{overflow:auto;max-width:100%}
 .wavehint{font-size:12px;color:var(--muted);margin:2px 0 10px}
 @media(max-width:900px){.app{grid-template-columns:1fr}aside{height:auto;position:relative;padding:10px;border:0;border-bottom:1px solid var(--line)}.brand{margin:0;padding:3px 7px 8px;border:0}nav{display:flex;overflow:auto}nav a{white-space:nowrap}.navhint{display:none}main{padding:12px}.two{grid-template-columns:1fr}}
+/* webronde 3 punt 8: lange bestandsnamen (YouTube-titels zonder spaties) maken de pagina niet breder */
+main td,main th,main li,main small,.result>*{overflow-wrap:anywhere}
+#srcMatrix table,#readyCheck table{table-layout:fixed}#srcMatrix th:first-child,#readyCheck th:first-child{width:110px}#srcMatrix select{width:100%}
 .scorePick{margin:2px 0 4px}.scorePick:empty{display:none}.scorePick button{padding:3px 8px;font-size:12px}
 progress.scoreBar{width:160px;height:10px;vertical-align:middle;accent-color:var(--accent)}
 .chip{display:inline-block;padding:1px 7px;margin:3px 4px 0 0;border:1px solid var(--line);border-radius:10px;font-size:11px;color:var(--muted);white-space:nowrap}.chip.ok{border-color:var(--ok);color:var(--ok)}.chip.warn{border-color:var(--warn);color:var(--warn)}.chip.bad{border-color:var(--bad);color:var(--bad)}.chip.score{font-size:12px;font-weight:700}
@@ -272,11 +275,14 @@ async function importAll(){
   say('baseState','Geïmporteerd: auto '+r.vehicle+' · bank '+r.bank.name+' · '+r.bank.cyl+' cilinders · '+r.bank.samples+' WAV-samples'+rep+' · review klaar.','ok');
  }catch(e){say('baseState','Import mislukt: '+e.message,'bad')}finally{btn.disabled=false}
 }
-function bankLabel(b){return (b.vehicle||'zonder auto')+' · '+b.name+' · '+b.samples+' WAV · '+(b.rpm_min??'?')+'–'+(b.rpm_max??'?')+' RPM'}
+function bankLabel(b){return (b.vehicle||'zonder auto')+' · '+b.name+' · '+(b.xml_only?'alleen XML (geen samples)':b.samples+' WAV · '+(b.rpm_min??'?')+'–'+(b.rpm_max??'?')+' RPM')}
 async function loadBanks(prefer,opts={}){
  BANKS=await api('/api/workbench/banks');
  $('reference').innerHTML=BANKS.map(b=>'<option value="'+esc(b.id)+'">'+esc(bankLabel(b))+'</option>').join('')||'<option value="">Nog geen banken: importeer hieronder een auto</option>';
- const pick=BANKS.find(b=>b.id===prefer)||BANKS.find(b=>b.id===lsGet('fh6.activeBank'))||BANKS[0]||null;
+ let want=lsGet('fh6.activeBank');
+ // webronde 3: opgeruimde dubbele bank -> de server geeft de bewaarde (zelfde inhoud) terug
+ if(!prefer&&want&&!BANKS.some(b=>b.id===want)){try{const m=await api('/api/workbench/banks/'+want);if(m&&m.id)want=m.id}catch(_){}}
+ const pick=BANKS.find(b=>b.id===prefer)||BANKS.find(b=>b.id===want)||BANKS[0]||null;
  if(pick)await activateBank(pick.id,opts);else{activeId=null;reviewLoadedFor=null;renderEmptyBase()}
 }
 function renderEmptyBase(){$('vehicle').value='';$('cyl').value='';$('bankSummary').textContent='Nog geen bank gekozen.';$('sampleInventory').innerHTML='';$('carXmlState').textContent='';$('engineXmlState').textContent='';$('reviewBankLabel').textContent='Nog geen bank. Importeer eerst een auto in stap 02.';$('buildReferenceLabel').textContent='Nog geen bank.';$('reviewRows').innerHTML='';$('reviewSummary').textContent='';$('deleteBankBtn').disabled=true}
@@ -1082,15 +1088,18 @@ setTimeout(readySoon,900);
 /* ---------- sessie onthouden (browser) ---------- */
 const SESS_KEY='fh6.session.v1',SESS_FIELDS=['ownCopy','aiClean','buildName','buildCyl','peakDb','levelStock','levelStreet','levelSport','levelRace','ytQuery','ytModel','ytHp','ytAfter','query'],NOTE_IDS=['idleAnalysis','accAnalysis','decAnalysis'];
 let sessReady=false,sessTimer=null;
-function saveSession(){if(!sessReady)return;try{
+function sessState(){
  const form={};for(const id of SESS_FIELDS){const e=document.getElementById(id);if(e)form[id]=e.type==='checkbox'?e.checked:e.value}
  const parts=[...document.querySelectorAll('#buildParts input')].map(c=>[c.value,c.checked]);
  const recs=recordings.map(r=>{const vals={},notes={};r.root.querySelectorAll('input[id],select[id]').forEach(e=>{vals[e.id]=e.type==='checkbox'?e.checked:e.value});
   for(const id of NOTE_IDS){const e=r.root.querySelector('#'+id);if(e&&e.textContent)notes[id]=e.textContent}
   const rr=r===cur?rpmResult:r.rpmResult;  // alleen de sleutel: de curve zelf haalt de server opnieuw op
   return {path:r.path,label:r.label,origin:r.origin||{},vals,notes,rpm:(rr&&rr.key)||r.rpmWant||null,unused:!!r.unused,vehicle:r.vehicle||''}});
- const o={form,parts,recs,cuts,matrix,splitSources,splitInfo,active:cur&&cur.path,nameMeta:{autoName,nameVeh}},js=JSON.stringify(o);
+ return {form,parts,recs,cuts,matrix,splitSources,splitInfo,active:cur&&cur.path,nameMeta:{autoName,nameVeh}}}
+function saveSession(){if(!sessReady)return;try{const o=sessState(),js=JSON.stringify(o);
  if(js===lastSessJs)return;lastSessJs=js;const saved=Date.now();lsSet(SESS_KEY,JSON.stringify({...o,saved}));serverSaveSoon(o,saved)}catch(_){}}
+// webronde 3 punt 8: na het laden/herstellen is de sessie al bewaard; alleen echte wijzigingen opslaan
+function sessBaseline(){try{lastSessJs=JSON.stringify(sessState())}catch(_){}}
 // U4: dezelfde sessie ook op de server, zodat je op een ander toestel verder kunt werken
 let lastSessJs='',srvTimer=null,srvPending=null;
 function serverSaveSoon(o,saved){srvPending={data:o,saved};clearTimeout(srvTimer);srvTimer=setTimeout(serverSave,2500)}
@@ -1100,7 +1109,7 @@ function saveSoon(){clearTimeout(sessTimer);sessTimer=setTimeout(saveSession,600
 ['input','change','click'].forEach(t=>document.addEventListener(t,saveSoon,true));
 async function restoreSession(){let o=null,from='';try{o=JSON.parse(lsGet(SESS_KEY)||'null')}catch(_){}
  try{const r=await fetch('/api/workbench/session');if(r.ok){const sv=await r.json();if(sv&&sv.data&&(!o||(+sv.saved||0)>(+o.saved||0))){o={...sv.data,saved:sv.saved};from='server'}}}catch(_){}
- if(!o){sessReady=true;return}
+ if(!o){sessReady=true;sessBaseline();return}
  try{for(const [id,v] of Object.entries(o.form||{})){const e=document.getElementById(id);if(!e)continue;if(e.type==='checkbox')e.checked=!!v;else e.value=v}
   for(const [val,on] of (o.parts||[])){const c=[...document.querySelectorAll('#buildParts input')].find(x=>x.value===val);if(c)c.checked=on}
   try{partBoxChanged()}catch(_){}
@@ -1117,7 +1126,7 @@ async function restoreSession(){let o=null,from='';try{o=JSON.parse(lsGet(SESS_K
   matrix=o.matrix||{};renderSplit();renderMatrix();updateBadges();
   const act=recordings.find(x=>x.path===o.active);if(act)activate(act);
   if(n)say('sourceState','Vorige sessie hersteld'+(from==='server'?' (van de server, laatst bewaard '+I18N.date(+o.saved)+')':'')+': '+n+' opname(n), je knipsels en de segmentgrenzen'+(recordings.some(r=>r.rpmWant)?'; de RPM-curves worden opnieuw geladen':'')+'.','ok')}catch(_){}
- sessReady=true;
+ sessReady=true;sessBaseline();
  try{bumpBuildName()}catch(_){}
  try{maybeLoadReview()}catch(_){}
  // curves na elkaar op de achtergrond (na een herstart van de server worden ze opnieuw berekend)
