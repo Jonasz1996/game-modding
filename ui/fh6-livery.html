@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · FH6 Paint jobs</title>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1300px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 6px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:7px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}button:disabled{opacity:.5;cursor:default}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tabs{display:flex;gap:6px;margin:10px 0}.tabs button.on{border-color:var(--ac);color:var(--ac)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;max-height:620px;overflow:auto;padding:2px}
+.tile{background:#0d0b12;border:1px solid var(--line);border-radius:8px;padding:6px;text-align:center;cursor:pointer}
+.tile:hover,.tile.sel{border-color:var(--ac)}.tile img{width:100%;aspect-ratio:1;object-fit:contain;display:block}
+.tile span{font-size:11px;color:var(--muted)}.tile.custom{border-color:var(--ok)}
+.chk{background-image:linear-gradient(45deg,#2a2735 25%,transparent 25%,transparent 75%,#2a2735 75%),linear-gradient(45deg,#2a2735 25%,transparent 25%,transparent 75%,#2a2735 75%);background-size:16px 16px;background-position:0 0,8px 8px}
+.big{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}.big img{width:300px;height:300px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background-color:#0d0b12}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+.bar{height:12px;background:#0d0b12;border-radius:6px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--ac);width:0}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
+.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:middle;border:1px solid #0006}
+label.inl{display:flex;gap:6px;align-items:center}
+</style></head><body><main>
+<div class="top"><div><h1>🖌️ FH6 Paint jobs</h1><div class="muted">Vinyl- en decal-bibliotheek van de game, afbeelding naar vinyl-vormen, eigen decals</div></div>
+<div class="row"><a href="/fh6-backup.html">💾 Back-up</a><a href="/">← ModLab</a><select id="lang" title="taal / language"><option value="nl">NL</option><option value="en">EN</option></select></div></div>
+<div id="src" class="muted"></div>
+<div class="tabs"><button data-t="lib" class="on">Bibliotheek</button><button data-t="plan">Vinyl-planner</button><button data-t="decal">Eigen decals</button></div>
+
+<!-- ======================================================= bibliotheek -->
+<div id="t-lib">
+ <div class="section">
+  <div class="row"><select id="kind"><option value="vinyls">Vinyl-vormen</option><option value="decals">Decals</option></select>
+   <select id="set"></select><input id="q" placeholder="zoek op naam" style="width:160px">
+   <label class="inl"><input type="checkbox" id="bgchk" checked> ruitjes-achtergrond</label>
+   <span id="count" class="muted"></span></div>
+ </div>
+ <div class="section big" id="detail" style="display:none">
+  <img id="dimg" class="chk" alt="">
+  <div><h2 id="dname"></h2><div id="dinfo" class="muted"></div>
+   <div class="row" style="margin-top:8px" id="dcolor"><label class="inl">kleur <input type="color" id="vcol" value="#e8e6ef"></label></div>
+   <div class="row" style="margin-top:8px"><a id="ddl" href="#">Downloaden</a><button id="dtodecal" style="display:none">Eigen versie maken…</button></div></div>
+ </div>
+ <div class="section"><div class="grid" id="grid"></div></div>
+</div>
+
+<!-- ======================================================= planner -->
+<div id="t-plan" style="display:none">
+ <div class="section">
+  <h2>Afbeelding naar vinyl-vormen</h2>
+  <p class="muted">Zet een logo of plaatje om in een stapel ellipsen en rechthoeken (zoals geometrize). Je krijgt een voorbeeld,
+   een stappenlijst om in de vinyl-editor na te bouwen en een geometrize-JSON voor eigen tools. ModLab zet niets in de draaiende game.</p>
+  <div class="row"><input type="file" id="pfile" accept="image/*"><input id="pname" placeholder="naam (optioneel)" style="width:180px"></div>
+  <div class="row" style="margin-top:8px">
+   <label class="inl">vormen <input type="number" id="pn" value="300" min="1" max="3000" style="width:90px"></label>
+   <label class="inl">werkgrootte <select id="psize"><option>64</option><option>96</option><option selected>128</option><option>160</option><option>200</option><option>256</option></select> px</label>
+   <label class="inl">kwaliteit <select id="pq"><option>snel</option><option selected>normaal</option><option>fijn</option></select></label>
+   <label class="inl">dekking <select id="pa"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option></select></label>
+   <label class="inl"><input type="checkbox" id="pell" checked> ellipsen</label><label class="inl"><input type="checkbox" id="prect" checked> rechthoeken</label>
+   <button class="pri" id="pgo">Start</button></div>
+  <div class="tip">Meer vormen = meer detail maar ook meer lagen in de editor. Na de achtergrond is elke vorm één laag:
+   cirkel (A_02) of vierkant (A_01), uitgerekt en gedraaid volgens de lijst.</div>
+ </div>
+ <div class="section" id="pjob" style="display:none">
+  <h2 id="ptitle">Bezig</h2><div class="bar"><i id="pbar"></i></div><div id="ptext" class="muted"></div>
+  <div class="big" style="margin-top:10px"><img id="psrc" alt=""><img id="pprev" alt=""></div>
+  <div class="row" id="pdl" style="margin-top:10px"></div>
+  <div id="psteps"></div>
+ </div>
+ <div class="section"><div class="row" style="justify-content:space-between"><h2>Eerdere plannen</h2><button id="preload">Ververs</button></div>
+  <table><thead><tr><th>naam</th><th>vormen</th><th>afwijking</th><th>status</th><th>gemaakt</th><th></th></tr></thead><tbody id="plist"></tbody></table></div>
+</div>
+
+<!-- ======================================================= eigen decals -->
+<div id="t-decal" style="display:none">
+ <div class="section">
+  <h2>Eigen afbeelding in plaats van een decal</h2>
+  <div class="tip warn" data-en="<b>Experimental, not tested in-game.</b> ModLab makes a copy of <code>Decals.zip</code> with your textures (BC3, same size) and puts it in <code>mediapc/Livery/Decals.zip</code>, plus a line in <code>zipmanifest.user.xml</code>. Whether the game loads this override is not certain. Only you see it, not online. A backup is made on the gaming PC first."><b>Experimenteel, niet in-game getest.</b> ModLab maakt een kopie van <code>Decals.zip</code> met jouw texturen
+   (BC3, zelfde grootte) en zet die in <code>mediapc/Livery/Decals.zip</code>, plus een regel in <code>zipmanifest.user.xml</code>.
+   Of de game deze override laadt is niet zeker. Alleen jij ziet het, niet online. Eerst komt er een back-up op de game-pc.</div>
+  <div class="row"><label class="inl">decal <select id="ddecal"></select></label><input type="file" id="dfile" accept="image/*">
+   <label class="inl">passen <select id="dfit"><option value="contain">passend (rest transparant)</option><option value="cover">vullend (bijsnijden)</option><option value="stretch">uitrekken</option></select></label>
+   <label class="inl"><input type="checkbox" id="dkey"> achtergrondkleur (linksboven) transparant</label>
+   <button id="dprev">Voorbeeld</button><button class="pri" id="dstage" disabled>Klaarzetten</button></div>
+  <div class="big" style="margin-top:10px"><div><small>origineel</small><br><img id="dorig" class="chk" alt=""></div><div><small>nieuw (na compressie)</small><br><img id="dnew" class="chk" alt=""></div></div>
+  <div id="dmsg" class="muted"></div>
+ </div>
+ <div class="section">
+  <h2>Klaargezet</h2><div class="grid" id="dstaged" style="max-height:none"></div>
+  <div class="row" style="margin-top:10px"><button id="dplan">Plan bekijken</button><button class="pri" id="dinst" disabled>In de game zetten</button>
+   <button id="dun">Eigen Decals.zip uit de game halen</button></div>
+  <div id="dout"></div>
+ </div>
+</div>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(url,body,method){const o=body===undefined&&!method?{}:{method:method||'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)};
+ const r=await fetch(url,o);const j=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(j.detail||r.statusText);return j}
+async function upload(file){const fd=new FormData();fd.append('file',file);const r=await fetch('/api/uploads',{method:'POST',body:fd});if(!r.ok)throw new Error('upload mislukt');return (await r.json()).path}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+ ['lib','plan','decal'].forEach(t=>$('t-'+t).style.display=t===b.dataset.t?'':'none');if(b.dataset.t==='plan')plans()});
+
+// ---------------------------------------------------------------- taal / language (NL standaard, EN vertaling)
+// Sleutel in localStorage 'modlab.lang' (nl|en), of ?lang=en in de url. Vaste teksten worden op exacte tekst vertaald,
+// dynamische teksten via t(). Foutmeldingen van de server blijven Nederlands.
+const EN={
+'Vinyl- en decal-bibliotheek van de game, afbeelding naar vinyl-vormen, eigen decals':'The game\'s vinyl and decal library, image to vinyl shapes, custom decals',
+'Bibliotheek':'Library','Vinyl-planner':'Vinyl planner','Eigen decals':'Custom decals','Vinyl-vormen':'Vinyl shapes','Decals':'Decals',
+'zoek op naam':'search by name',' ruitjes-achtergrond':' checkerboard background','kleur ':'colour ','Downloaden':'Download','Eigen versie maken…':'Make custom version…',
+'Afbeelding naar vinyl-vormen':'Image to vinyl shapes',
+'Zet een logo of plaatje om in een stapel ellipsen en rechthoeken (zoals geometrize). Je krijgt een voorbeeld,\n   een stappenlijst om in de vinyl-editor na te bouwen en een geometrize-JSON voor eigen tools. ModLab zet niets in de draaiende game.':'Turn a logo or picture into a stack of ellipses and rectangles (like geometrize). You get a preview, a step list to rebuild it in the vinyl editor and a geometrize JSON for your own tools. ModLab does not put anything into the running game.',
+'naam (optioneel)':'name (optional)','vormen ':'shapes ','werkgrootte ':'working size ','kwaliteit ':'quality ','dekking ':'opacity ',' ellipsen':' ellipses',' rechthoeken':' rectangles','Start':'Start',
+'snel':'fast','normaal':'normal','fijn':'fine',
+'Meer vormen = meer detail maar ook meer lagen in de editor. Na de achtergrond is elke vorm één laag:\n   cirkel (A_02) of vierkant (A_01), uitgerekt en gedraaid volgens de lijst.':'More shapes = more detail but also more layers in the editor. After the background every shape is one layer: circle (A_02) or square (A_01), stretched and rotated as listed.',
+'Bezig':'Working','Eerdere plannen':'Previous plans','Ververs':'Refresh','naam':'name','vormen':'shapes','afwijking':'deviation','status':'status','gemaakt':'created',
+'Eigen afbeelding in plaats van een decal':'Your own image instead of a decal',
+'Experimenteel, niet in-game getest.':'Experimental, not tested in-game.',
+'decal ':'decal ','passen ':'fit ','passend (rest transparant)':'contain (rest transparent)','vullend (bijsnijden)':'cover (crop)','uitrekken':'stretch',
+' achtergrondkleur (linksboven) transparant':' make background colour (top left) transparent','Voorbeeld':'Preview','Klaarzetten':'Stage',
+'origineel':'original','nieuw (na compressie)':'new (after compression)','Klaargezet':'Staged','Plan bekijken':'Show plan','In de game zetten':'Install in game',
+'Eigen Decals.zip uit de game halen':'Remove custom Decals.zip from game',
+// dynamisch
+'bibliotheek laden (eerste keer leest ModLab ±15 MB van de game-pc)…':'loading library (first time ModLab reads ±15 MB from the gaming PC)…',
+'bron':'source','vormen ·':'shapes ·','eigen Decals.zip staat in mediapc':'custom Decals.zip is in mediapc','alle sets':'all sets','stuks':'items',
+'eigen versie klaargezet':'custom version staged','vector-vorm (2D-mesh)':'vector shape (2D mesh)','kies eerst een afbeelding':'choose an image first','Fout':'Error',
+'bezig':'working','van':'of','klaar':'done','mislukt':'failed','onbekend':'unknown','Eerste stappen':'First steps',
+'volledige lijst in steps.csv (x/y/breedte/hoogte in % van de afbeelding)':'full list in steps.csv (x/y/width/height in % of the image)',
+'Open':'Open','Weg':'Delete','weg':'remove','nog geen plannen':'no plans yet','klaargezet':'staged','(nog niet in de game)':'(not in the game yet)',
+'nog niets klaargezet':'nothing staged yet','doel':'target','(wordt overschreven, eerst back-up)':'(will be overwritten, backed up first)','(nieuw)':'(new)',
+'grootte':'size','niet gevonden':'not found','game':'game','draait, sluit eerst af':'running, close it first','niet actief':'not running','onbekend (lokale bron)':'unknown (local source)',
+'Eigen decals in de game zetten? Er komt eerst een back-up op de game-pc.':'Install custom decals in the game? A backup is made on the gaming PC first.',
+'er staat geen eigen Decals.zip in de game':'there is no custom Decals.zip in the game','Verwijderen':'Remove','en de regel in zipmanifest.user.xml':'and the line in zipmanifest.user.xml',
+'Eerst een back-up.':'Backup first.','(geen zip)':'(no zip)',
+'nr':'no','vorm':'shape','x_pct':'x_pct','y_pct':'y_pct','breedte_pct':'width_pct','hoogte_pct':'height_pct','rotatie_graden':'rotation_deg','kleur':'colour','dekking_pct':'opacity_pct',
+'vierkant (achtergrond)':'square (background)','cirkel (A_02), uitgerekt':'circle (A_02), stretched','vierkant (A_01), uitgerekt':'square (A_01), stretched'};
+let LANG=(new URLSearchParams(location.search).get('lang')||localStorage.getItem('modlab.lang')||(navigator.language||'nl').slice(0,2))==='nl'?'nl':'en';
+const t=s=>LANG==='en'&&EN[s]!==undefined?EN[s]:s;
+const ORIG=new WeakMap();
+function applyLang(){document.documentElement.lang=LANG;$('lang').value=LANG;
+ document.querySelectorAll('[data-en]').forEach(e=>{if(e.dataset.nl===undefined)e.dataset.nl=e.innerHTML;e.innerHTML=LANG==='en'?e.dataset.en:e.dataset.nl});
+ const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
+ while((n=w.nextNode())){if(n.parentElement.closest('[data-en],script,#grid,#dstaged,#plist,#psteps,#dout,#src,#count,#dinfo,#dname,#ptext,#ptitle,#dmsg,#pdl'))continue;
+  if(!ORIG.has(n))ORIG.set(n,n.nodeValue);const o=ORIG.get(n),k=o.trim();if(k&&EN[o]!==undefined)n.nodeValue=t(o);else if(k&&EN[k]!==undefined)n.nodeValue=o.replace(k,t(k))}
+ document.querySelectorAll('[placeholder]').forEach(e=>{if(!e.dataset.ph)e.dataset.ph=e.placeholder;e.placeholder=t(e.dataset.ph)});
+ document.querySelectorAll('option').forEach(e=>{if(!e.dataset.tx)e.dataset.tx=e.textContent;if(EN[e.dataset.tx]!==undefined)e.textContent=t(e.dataset.tx)})}
+$('lang').onchange=()=>{LANG=$('lang').value;localStorage.setItem('modlab.lang',LANG);applyLang();renderSrc();render();plans();staged();if(CURPLAN)showPlan(CURPLAN)};
+let LIB=null;
+async function loadLib(){$('grid').innerHTML=`<span class="muted">${t('bibliotheek laden (eerste keer leest ModLab ±15 MB van de game-pc)…')}</span>`;
+ try{LIB=await api('/api/livery/library')}catch(e){$('grid').innerHTML=`<span class="bad">${esc(e.message)}</span>`;return}
+ renderSrc();
+ $('ddecal').innerHTML=LIB.decals.map(d=>`<option>${esc(d)}</option>`).join('');showOrig();render();staged()}
+function renderSrc(){if(!LIB)return;$('src').innerHTML=`${t('bron')}: ${esc(LIB.source)} · ${LIB.vinyls.length} ${t('vormen')} · ${LIB.decals.length} decals · ${LIB.hires} hi-res meshes`+
+  (LIB.installed?` · <span class="ok">${t('eigen Decals.zip staat in mediapc')}</span>`:'')+(LIB.errors.length?` · <span class="bad">${esc(LIB.errors.join('; '))}</span>`:'');
+ const v=$('set').value;$('set').innerHTML=`<option value="">${t('alle sets')}</option>`+LIB.sets.map(s=>`<option value="${esc(s.set)}">${esc(s.set)} (${s.count})</option>`).join('');$('set').value=v}
+function render(){if(!LIB)return;const k=$('kind').value,q=$('q').value.toLowerCase(),st=$('set').value;$('set').style.display=k==='vinyls'?'':'none';
+ let list=k==='vinyls'?LIB.vinyls:LIB.decals;list=list.filter(n=>(!q||n.toLowerCase().includes(q))&&(k!=='vinyls'||!st||n.startsWith(st+'_')));
+ $('count').textContent=list.length+' '+t('stuks');const chk=$('bgchk').checked?'chk':'';
+ $('grid').innerHTML=list.map(n=>`<div class="tile ${LIB.custom.includes(n)&&k==='decals'?'custom':''}" data-n="${esc(n)}"><img class="${chk}" loading="lazy" src="${url(k,n)}" alt=""><span>${esc(n)}</span></div>`).join('');
+ $('grid').querySelectorAll('.tile').forEach(t=>t.onclick=()=>pick(k,t.dataset.n))}
+function url(k,n,extra=''){return k==='vinyls'?`/api/livery/vinyl/${encodeURIComponent(n)}.svg?color=${($('vcol').value||'#e8e6ef').slice(1)}${extra}`:`/api/livery/decal/${encodeURIComponent(n)}.png${extra?'?'+extra.slice(1):''}`}
+let CUR=null;
+async function pick(k,n){CUR={k,n};$('detail').style.display='';$('dname').textContent=n;$('dimg').src=url(k,n);$('ddl').href=url(k,n,'&download=true');
+ $('dcolor').style.display=k==='vinyls'?'':'none';$('dtodecal').style.display=k==='decals'?'':'none';$('dinfo').textContent='';
+ if(k==='decals'){try{const i=await api(`/api/livery/decal/${encodeURIComponent(n)}/info`);$('dinfo').textContent=`${i.width}×${i.height} · ${i.format}${i.srgb?' (sRGB)':''} · ${i.mips} mip`+(i.custom?' · '+t('eigen versie klaargezet'):'')}catch(e){$('dinfo').textContent=e.message}}
+ else{const s=n.match(/^([A-Za-z]+)_/);$('dinfo').textContent='set '+(s?s[1]:'?')+' · '+t('vector-vorm (2D-mesh)')}}
+$('vcol').oninput=()=>{if(CUR&&CUR.k==='vinyls'){$('dimg').src=url('vinyls',CUR.n);$('ddl').href=url('vinyls',CUR.n,'&download=true')}};
+$('vcol').onchange=render;
+$('dtodecal').onclick=()=>{$('ddecal').value=CUR.n;showOrig();document.querySelector('.tabs button[data-t=decal]').click()};
+['set','bgchk'].forEach(i=>$(i).onchange=render);$('kind').onchange=()=>{$('detail').style.display='none';render()};$('q').oninput=render;
+
+// ---------------------------------------------------------------- planner
+let PT=null;
+$('pgo').onclick=async()=>{const f=$('pfile').files[0];if(!f)return alertBox(t('kies eerst een afbeelding'));
+ const kinds=[];if($('pell').checked)kinds.push('ellipse');if($('prect').checked)kinds.push('rect');
+ $('pgo').disabled=true;try{const path=await upload(f);
+  const j=await api('/api/livery/plan',{path,name:$('pname').value||f.name,shapes:+$('pn').value,size:+$('psize').value,quality:$('pq').value,alpha:+$('pa').value,kinds});
+  showPlan(j.id)}catch(e){alertBox(e.message)}finally{$('pgo').disabled=false}};
+function alertBox(m){$('pjob').style.display='';$('ptitle').textContent=t('Fout');$('ptext').innerHTML=`<span class="bad">${esc(m)}</span>`}
+let CURPLAN=null;
+async function showPlan(id){CURPLAN=id;clearTimeout(PT);let j;try{j=await api('/api/livery/plans/'+id)}catch(e){return alertBox(e.message)}
+ $('pjob').style.display='';$('ptitle').textContent=j.name;$('psrc').src=`/api/livery/plans/${id}/source.png`;
+ $('pbar').style.width=(100*j.done/j.total||0)+'%';
+ $('ptext').innerHTML=j.state==='running'?`${t('bezig')}: ${j.done} ${t('van')} ${j.total} ${t('vormen')}${j.rmse!=null?' · '+t('afwijking')+' '+(j.rmse*100).toFixed(1)+'%':''}`:
+  j.state==='done'?`<span class="ok">${t('klaar')}</span>: ${j.result_shapes??j.done} ${t('vormen')} · ${t('afwijking')} ${((j.rmse||0)*100).toFixed(1)}%`:`<span class="bad">${t('mislukt')}: ${esc(j.error||t('onbekend'))}</span>`;
+ if(j.state==='running'){$('pprev').removeAttribute('src');$('pdl').innerHTML='';$('psteps').innerHTML='';PT=setTimeout(()=>showPlan(id),1200);return}
+ if(j.state==='done'){$('pprev').src=`/api/livery/plans/${id}/preview.svg?t=${Date.now()}`;
+  $('pdl').innerHTML=['preview.svg','steps.csv','geometrize.json'].map(f=>`<a href="/api/livery/plans/${id}/${f}?download=true&lang=${LANG}">${f}</a>`).join(' · ');
+  const s=j.steps_head||[];if(s.length){$('psteps').innerHTML=`<h2 style="margin-top:12px">${t('Eerste stappen')}</h2><table><thead><tr>${s[0].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>`+
+   s.slice(1).map(r=>`<tr>${r.map((c,i)=>`<td>${i===7?`<span class="sw" style="background:${esc(c)}"></span> `:''}${esc(i===1?t(c):LANG==='en'&&i>1&&i<7?c.replace(',','.'):c)}</td>`).join('')}</tr>`).join('')+'</tbody></table><small>'+t('volledige lijst in steps.csv (x/y/breedte/hoogte in % van de afbeelding)')+'</small>'}}
+ plans()}
+async function plans(){let l=[];try{l=await api('/api/livery/plans')}catch(e){}
+ $('plist').innerHTML=l.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.result_shapes??p.shapes}</td><td>${p.rmse!=null?(p.rmse*100).toFixed(1)+'%':''}</td><td>${esc(t({running:'bezig',done:'klaar',failed:'mislukt'}[p.state]||p.state))}</td><td>${new Date(p.created*1000).toLocaleString()}</td>
+  <td><button onclick="showPlan('${p.id}')">${t('Open')}</button> <button onclick="delPlan('${p.id}')">${t('Weg')}</button></td></tr>`).join('')||`<tr><td colspan="6" class="muted">${t('nog geen plannen')}</td></tr>`}
+async function delPlan(id){try{await api('/api/livery/plans/'+id,undefined,'DELETE');plans()}catch(e){alertBox(e.message)}}
+$('preload').onclick=plans;
+
+// ---------------------------------------------------------------- eigen decals
+let DPATH=null;
+function showOrig(){const n=$('ddecal').value;if(n)$('dorig').src=`/api/livery/decal/${encodeURIComponent(n)}.png`;$('dnew').removeAttribute('src');$('dstage').disabled=true}
+$('ddecal').onchange=showOrig;$('dfile').onchange=()=>{DPATH=null;$('dstage').disabled=true};
+function dbody(){return {decal:$('ddecal').value,path:DPATH,fit:$('dfit').value,key_bg:$('dkey').checked}}
+$('dprev').onclick=async()=>{const f=$('dfile').files[0];if(!f)return $('dmsg').innerHTML=`<span class="bad">${t('kies eerst een afbeelding')}</span>`;
+ try{if(!DPATH)DPATH=await upload(f);const j=await api('/api/livery/decal/preview',dbody());$('dnew').src=j.png;
+  $('dmsg').textContent=`${j.decal}: ${j.width}×${j.height}, ${j.from} → ${j.to}`;$('dstage').disabled=false}catch(e){$('dmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('dstage').onclick=async()=>{try{const j=await api('/api/livery/decal/stage',dbody());LIB.custom=j.custom;$('dmsg').innerHTML=`<span class="ok">${esc(j.staged)} ${t('klaargezet')}</span> ${t('(nog niet in de game)')}`;staged();render()}catch(e){$('dmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+function staged(){const c=LIB?LIB.custom:[];$('dinst').disabled=true;
+ $('dstaged').innerHTML=c.map(n=>`<div class="tile custom"><img class="chk" src="/api/livery/decal/${encodeURIComponent(n)}.png?custom=true&t=${Date.now()}" alt=""><span>${esc(n)}</span><br><button onclick="unstage('${esc(n)}')">${t('weg')}</button></div>`).join('')||`<span class="muted">${t('nog niets klaargezet')}</span>`}
+async function unstage(n){const j=await api('/api/livery/decal/unstage',{decal:n});LIB.custom=j.custom;staged();render()}
+function planHtml(j){return `<table><tr><th>${t('doel')}</th><td>${esc(j.target)} ${j.exists?'<span class="warn">'+t('(wordt overschreven, eerst back-up)')+'</span>':t('(nieuw)')}</td></tr>
+ <tr><th>decals</th><td>${esc((j.decals||[]).join(', '))}</td></tr><tr><th>${t('grootte')}</th><td>${j.size?(j.size/1e6).toFixed(1)+' MB':''}</td></tr>
+ <tr><th>zipmanifest</th><td>${j.manifest?esc(j.manifest)+'<br><small>'+esc(j.manifest_line)+'</small>':'<span class="bad">'+t('niet gevonden')+'</span>'}</td></tr>
+ <tr><th>game</th><td>${j.game_running===true?'<span class="bad">'+t('draait, sluit eerst af')+'</span>':j.game_running===false?'<span class="ok">'+t('niet actief')+'</span>':'<span class="warn">'+t('onbekend (lokale bron)')+'</span>'}</td></tr></table>`+(j.warning?`<div class="tip warn">${esc(j.warning)}</div>`:'')}
+$('dplan').onclick=async()=>{try{const j=await api('/api/livery/decal/install',{dry_run:true});$('dout').innerHTML=planHtml(j);$('dinst').disabled=j.game_running===true}catch(e){$('dout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('dinst').onclick=async()=>{if(!confirm(t('Eigen decals in de game zetten? Er komt eerst een back-up op de game-pc.')))return;
+ try{const j=await api('/api/livery/decal/install',{dry_run:false});$('dout').innerHTML=planHtml(j)+`<pre>${esc(j.log.join('\n'))}</pre>`;$('dinst').disabled=true;loadLib()}catch(e){$('dout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('dun').onclick=async()=>{try{const p=await api('/api/livery/decal/uninstall',{dry_run:true});
+ if(!p.target&&!p.in_manifest){$('dout').innerHTML=`<span class="muted">${t('er staat geen eigen Decals.zip in de game')}</span>`;return}
+ if(!confirm(`${t('Verwijderen')}: ${p.target||t('(geen zip)')}${p.in_manifest?' '+t('en de regel in zipmanifest.user.xml'):''}? ${t('Eerst een back-up.')}`))return;
+ const j=await api('/api/livery/decal/uninstall',{dry_run:false});$('dout').innerHTML=`<pre>${esc(j.log.join('\n'))}</pre>`;loadLib()}catch(e){$('dout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+applyLang();loadLib();
+</script></body></html>
