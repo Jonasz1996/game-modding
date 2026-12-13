@@ -1,0 +1,168 @@
+"""Tests voor de verbetervoorstellen uit testronde 2 (S1, S2, U4, U8-server).
+
+    python tests/test_testronde2.py
+
+S2: een build met Eng/Exh/Int parallel geeft byte-gelijke zips als na elkaar bouwen.
+S1: dezelfde RPM-curve wordt nooit twee keer tegelijk berekend (achtergrond + knop).
+U4: werksessie op de server bewaren, ophalen en wissen.
+U8: import-car bewaart de EngineSynth-xml bij elke bank (elk onderdeel zijn eigen xml).
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = ROOT / "vendor" / "fh6synth"
+TMP = Path(tempfile.mkdtemp(prefix="modlab_t2_"))
+os.environ["MODLAB_DATA"] = str(TMP / "data")
+os.environ["MODLAB_TOOL"] = str(TOOL)
+sys.path.insert(0, str(ROOT))
+
+from fastapi.testclient import TestClient  # noqa: E402
+import app as modlab  # noqa: E402
+
+client = TestClient(modlab.app)
+fails = []
+
+
+def check(name, cond, extra=""):
+    print(("OK   " if cond else "FOUT ") + name + (f"  ({extra})" if extra and not cond else ""))
+    if not cond:
+        fails.append(name)
+
+
+def run_tool(*args, cwd, env=None):
+    return subprocess.run([sys.executable, str(TOOL / "fh6synth.py"), *args], cwd=cwd, capture_output=True, text=True,
+                          env={**os.environ, **(env or {})})
+
+
+# ---------------------------------------------------------------- S2: onderdelen parallel bouwen
+work = TMP / "synth"
+r = run_tool("synth-test", str(work), cwd=TMP)
+check("synth-test", r.returncode == 0, r.stderr[-300:])
+cfg = json.loads((work / "config.json").read_text())
+first = next(iter(cfg["channels"].values()))
+for code in ("Eng", "Int"):
+    cfg["channels"].setdefault(code, json.loads(json.dumps(first)))
+(work / "config.json").write_text(json.dumps(cfg))
+t0 = time.time()
+r1 = run_tool("build", "config.json", "--out", "serial", cwd=work, env={"FH6SYNTH_JOBS": "1"})
+t_serial = time.time() - t0
+t0 = time.time()
+r2 = run_tool("build", "config.json", "--out", "parallel", cwd=work, env={"FH6SYNTH_JOBS": "3"})
+t_par = time.time() - t0
+check("build na elkaar", r1.returncode == 0, r1.stderr[-300:])
+check("build parallel", r2.returncode == 0, r2.stderr[-300:])
+check("parallel: log meldt de processen", "parallel bouwen (3 processen)" in r2.stdout, r2.stdout[:300])
+check("na elkaar: geen parallel-melding", "parallel bouwen" not in r1.stdout)
+es = "mediapc/Audio/EngineSynth"
+zs = sorted(p.name for p in (work / "serial" / es).glob("*.zip"))
+zp = sorted(p.name for p in (work / "parallel" / es).glob("*.zip"))
+check("parallel: zelfde 3 zips", zs == zp and len(zs) == 3, f"{zs} / {zp}")
+check("parallel: zips byte-gelijk aan na elkaar bouwen",
+      all((work / "serial" / es / n).read_bytes() == (work / "parallel" / es / n).read_bytes() for n in zs))
+print(f"     (na elkaar {t_serial:.1f} s, parallel {t_par:.1f} s, {os.cpu_count()} CPU's)")
+# fout in één onderdeel: build faalt met een duidelijke melding (geen hangend proces)
+bad = json.loads(json.dumps(cfg))
+bad["channels"]["Int"]["Acc"]["sweep"] = "bestaat_niet.wav"
+(work / "config_bad.json").write_text(json.dumps(bad))
+r3 = run_tool("build", "config_bad.json", "--out", "bad", cwd=work, env={"FH6SYNTH_JOBS": "3"})
+check("parallel: fout in één onderdeel -> build mislukt met naam van het onderdeel",
+      r3.returncode != 0 and "Int" in (r3.stdout + r3.stderr), (r3.stdout + r3.stderr)[-300:])
+
+# ---------------------------------------------------------------- S1: curve niet dubbel berekenen
+from plugins import fh6_audio  # noqa: E402
+
+calls = []
+
+
+class FakeRt:
+    DEFAULT_MAX = {"petrol": 9000}
+
+    def curve2(self, x, cyl, engine, rpm_max, octave):
+        calls.append(1)
+        time.sleep(0.4)
+        return {"times": [0.0], "rpms": [1000.0], "conf": None, "level_db": None, "octave": 0,
+                "octave_confidence": "hoog", "octave_note": ""}
+
+    def detect_regions2(self, *a):
+        return {}
+
+    def audio_quality(self, *a):
+        return None
+
+
+class FakeCore:
+    @staticmethod
+    def load_audio(p):
+        import numpy as np
+        return np.zeros(4800)
+
+
+wav = TMP / "curve.wav"
+wav.write_bytes(b"x" * 100)
+res = []
+ths = [threading.Thread(target=lambda: res.append(fh6_audio.get_curve(FakeCore, FakeRt(), str(wav), 8))) for _ in range(3)]
+for t in ths:
+    t.start()
+for t in ths:
+    t.join()
+check("S1: drie gelijktijdige aanvragen -> één berekening", len(calls) == 1 and len(res) == 3, f"{len(calls)} berekeningen")
+check("S1: allemaal hetzelfde resultaat", all(r_ is res[0] for r_ in res))
+check("S1: geen achtergebleven locks", not fh6_audio._CURVE_LOCKS)
+
+# ---------------------------------------------------------------- U4: werksessie op de server
+r = client.get("/api/workbench/session")
+check("U4: lege sessie", r.status_code == 200 and r.json().get("data") is None, r.text[:200])
+sess = {"form": {"buildName": "G_V8NM_Test_1"}, "recs": [{"path": "/data/uploads/a.wav", "label": "a", "unused": True}]}
+r = client.put("/api/workbench/session", json={"saved": 1234, "data": sess})
+check("U4: sessie bewaren", r.status_code == 200 and r.json().get("saved") == 1234, r.text[:200])
+r = client.get("/api/workbench/session").json()
+check("U4: sessie terug (ander toestel)", r.get("data") == sess and r.get("saved") == 1234, str(r)[:200])
+check("U4: ongeldige sessie geweigerd", client.put("/api/workbench/session", json={"data": "x"}).status_code == 400)
+check("U4: te grote sessie geweigerd",
+      client.put("/api/workbench/session", json={"data": {"x": "a" * 3_100_000}}).status_code == 413)
+check("U4: sessie wissen", client.delete("/api/workbench/session").status_code == 200
+      and client.get("/api/workbench/session").json().get("data") is None)
+
+# ---------------------------------------------------------------- U8: import-car bewaart engine.xml per bank
+gz = sorted((work / "parallel" / es).glob("*_Exh.zip"))[0]
+fake = TMP / "fakegame"
+fake.mkdir()
+(fake / "TST-Engine.xml").write_text('<ModularCar><Channel Name="Exhaust" Stock="G_V8_Tst_Exh"/>'
+                                     '<Channel Name="Engine" Stock="G_V8_Tst_Eng"/></ModularCar>')
+
+
+def fake_export(code, engine=None, tree=None):
+    xml = fake / f"{engine}.xml"
+    xml.write_text(f'<EngineSynthParameters MasterVolume="1" MinRPM="900" Tag="{engine}"/>')
+    readable = engine.endswith("_Exh")
+    return {"code": code, "engine": engine, "car_xml": str(fake / "TST-Engine.xml"), "engine_xml": str(xml),
+            "engine_zip": str(gz) if readable else None, "zip_tree": "mediapc" if readable else None,
+            "tried": [{"tree": "media", "encrypted": True}], "cyl": 8, "suggested_name": None, "xml_tree": "media"}
+
+
+old_export = getattr(modlab.C, "cars_export_for_base", None)
+modlab.C.cars_export_for_base = fake_export
+try:
+    got = {}
+    for eng in ("G_V8_Tst_Eng", "G_V8_Tst_Exh"):
+        r = client.post("/api/workbench/import-car", json={"code": "TST", "engine": eng})
+        check(f"U8: import-car {eng}", r.status_code == 200, r.text[:300])
+        got[eng] = r.json()
+    check("U8: Eng is alleen XML, Exh leesbaar", got["G_V8_Tst_Eng"]["xml_only"] and not got["G_V8_Tst_Exh"]["xml_only"])
+    banks = TMP / "data" / "audio-workbench" / "banks"
+    for eng, g in got.items():
+        x = banks / g["bank"]["id"] / "engine.xml"
+        check(f"U8: {eng}: eigen EngineSynth-xml bij de bank",
+              x.is_file() and f'Tag="{eng}"' in x.read_text(), str(x))
+finally:
+    modlab.C.cars_export_for_base = old_export
+
+print("\n" + ("Alles OK" if not fails else f"{len(fails)} FOUT: {fails}"))
+sys.exit(1 if fails else 0)

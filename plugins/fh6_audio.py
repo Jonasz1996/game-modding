@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import time
+import threading
 import uuid
 import wave
 from pathlib import Path
@@ -286,6 +287,8 @@ def apply_fix(x, sr, op, amount, info):
 # method "new" (standaard) = rpmtrack.curve2 (lijnenpatroon per cilinderaantal, volgt ook snel gas geven) met
 # detect_regions2; "old" = de vroegere autocorrelatie (curve + detect_regions), voor vergelijking.
 _CURVES = {}
+_CURVE_LOCKS = {}  # sleutel -> lock: dezelfde curve nooit twee keer tegelijk berekenen (achtergrond + knop)
+_CURVE_LOCKS_GUARD = threading.Lock()
 METHODS = ("new", "old")
 IDLE_SPREAD_MAX = 0.08  # p10-p90 van het toerental in een idle-loop; daarboven is het geen vast stationair
 
@@ -307,6 +310,20 @@ def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=0, octave="auto", me
     hit = _CURVES.get(key)
     if hit:
         return hit
+    with _CURVE_LOCKS_GUARD:
+        lock = _CURVE_LOCKS.setdefault(key, threading.Lock())
+    with lock:  # loopt dezelfde berekening al (bv. op de achtergrond na de download)? Dan wachten op dat resultaat.
+        hit = _CURVES.get(key)
+        if hit:
+            return hit
+        try:
+            return _compute_curve(core, rt, p, key, cyl, engine, rpm_max, octave, method)
+        finally:
+            with _CURVE_LOCKS_GUARD:
+                _CURVE_LOCKS.pop(key, None)
+
+
+def _compute_curve(core, rt, p, key, cyl, engine, rpm_max, octave, method):
     x = core.load_audio(str(p))
     if method == "old":
         c = rt.curve(x, int(cyl), engine, int(rpm_max or 12000), octave)
