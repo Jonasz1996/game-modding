@@ -13,3 +13,5 @@ services:
       MODLAB_DATA: /data
       FREESOUND_API_KEY: ${FREESOUND_API_KEY}
       MODLAB_TELEMETRY_PORT: "5685"
+      # optioneel: AI-opschaling van texturen via een aparte GPU-container (zie upscaler/)
+      MODLAB_UPSCALE_URL: ${MODLAB_UPSCALE_URL:-}

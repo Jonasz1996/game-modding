@@ -4,7 +4,9 @@ Universele webinterface voor modding-tools. Draait in Docker, achter Nginx Proxy
 
 ## Wat het doet
 
-ModLab bundelt Jonas' modding-tools achter één webpagina:
+ModLab bundelt Jonas' modding-tools achter één webpagina. Op de startpagina staan twee kaarten: **Forza Horizon 6
+modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagina's zijn NL/EN (`ui/i18n.js`).
+
 
 - **FH6 Engine Audio** (`plugins/fh6_audio.py`, `plugins/audio_workbench.py`, `plugins/fh6_cars.py`):
   eigen motorgeluid maken voor Forza Horizon 6. Opname kiezen (eigen wav, Freesound of YouTube), toerentalcurve
@@ -54,6 +56,18 @@ ModLab bundelt Jonas' modding-tools achter één webpagina:
   `zipmanifest.user.xml`; eerst back-up op de game-pc (en kopie van het manifest op de server), weigert als de game
   draait, ook weer te verwijderen. Eigen vinyl groups en liveries staan in de save/online en zijn geen bestand.
   Test: `python tests/test_fh6_livery.py`.
+- **FH6 Textures** (`plugins/fh6_textures.py`, `plugins/fh6_textures_format.py`, `ui/fh6-textures.html`): texturen
+  (`.swatchbin`) uit onversleutelde zips bekijken, vooral `media/Cars/<auto>.zip` en `media/WeatherTextures.zip`.
+  Leest via de game-bron alleen de inhoudsopgave en de texturen die je opent, na elkaar (licht voor de game-pc).
+  Per texture: voorbeeld en PNG-export, nieuwe versie uit een eigen PNG of door 2x/4x op te schalen (Lanczos met
+  lichte verscherping, of AI via een aparte GPU-container, zie `upscaler/`), ook voor een hele auto in één keer.
+  ModLab schrijft de texture terug in hetzelfde formaat (BC7/BC5/BC4/BC3/BC1/R8/RGBA8 via `etcpak`) met een nieuwe
+  mip-keten en aangepaste TXCH-header. **Installeren** zet de klaargezette texturen als losse bestanden in
+  `mediapc/<zipmap>/<pad in de zip>` (zoals community-mods, bv. `mediapc/WeatherTextures/raindrops/swatches/…`), met
+  eerst een gerichte back-up op de game-pc; weigert als de game draait, ook weer te verwijderen. Xbox-texturen
+  (header-versie 2, getegeld) en versleutelde zips worden alleen herkend. Losse texturen voor auto's zijn nog niet
+  in-game getest. AI: `MODLAB_UPSCALE_URL=http://<gpu-host>:7860` of het adres op de pagina.
+  Test: `python tests/test_fh6_textures.py`.
 - **ReShade** (`plugins/reshade.py`): preset-builder met INI-editor en bestandsbeheer.
 - **Audio-bibliotheek**: originele en gemodde bestanden naast elkaar bewaren en vergelijken.
 
