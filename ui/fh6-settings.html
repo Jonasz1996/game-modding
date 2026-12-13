@@ -31,14 +31,43 @@ tr.chg td{background:#2c2030}tr.chg .lab{color:var(--ac)}tr.modded .lab::after{c
 pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:380px;overflow:auto;font-size:12px}
 .hidden{display:none}.status{min-height:20px}.sticky{position:sticky;bottom:0;background:var(--panel);padding:10px 0;border-top:1px solid var(--line);margin-top:10px;z-index:2}
 .seg{display:inline-flex;gap:2px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:10px}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.card.on{border-color:var(--ac)}.card h3{margin:0;color:#fff;font-size:15px}.card p{margin:0;color:var(--muted);font-size:13px;flex:1}
+textarea{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:8px;width:100%;min-height:70px}
+.why{color:#d9d2e6;font-size:12px}.arrow{color:var(--ac);padding:0 4px}.pill{font-size:11px;border-radius:5px;padding:0 6px;background:#2f2a3b;margin-left:4px}
+.hist div{cursor:pointer;padding:3px 0}.hist div:hover{color:var(--ac)}
 </style></head><body><main>
 <div class="top"><div><h1>⚙️ <span data-i18n="title"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
 <div class="row"><span id="langsw"></span><a href="/fh6.html" data-i18n="back"></a></div></div>
 <div id="stat" class="section status muted">…</div>
 <details class="section"><summary><b data-i18n="howTitle"></b></summary><div data-i18n-html="howBody" style="margin-top:8px"></div></details>
-<div class="tabs"><button data-tab="gfx" class="on" data-i18n="tabGfx"></button><button data-tab="weer" data-i18n="tabWeather"></button><button data-tab="rendering" data-i18n="tabRendering"></button><button data-tab="bak" data-i18n="tabBackups"></button></div>
+<div class="tabs"><button data-tab="presets" class="on" data-i18n="tabPresets"></button><button data-tab="ai" data-i18n="tabAi"></button><button data-tab="gfx" data-i18n="tabGfx"></button><button data-tab="weer" data-i18n="tabWeather"></button><button data-tab="rendering" data-i18n="tabRendering"></button><button data-tab="bak" data-i18n="tabBackups"></button></div>
 
-<section id="tab-gfx">
+<section id="tab-presets">
+ <div class="section">
+  <h2 data-i18n="presetsTitle"></h2>
+  <small data-i18n="presetsNote"></small>
+  <div id="presetCards" class="cards"><span class="muted">…</span></div>
+  <div class="row" style="margin-top:8px"><small id="idxInfo" class="muted"></small><button class="mini" onclick="rebuildIndex()" data-i18n="idxRebuild"></button></div>
+ </div>
+ <div id="presetOut" class="section hidden"></div>
+</section>
+
+<section id="tab-ai" class="hidden">
+ <div class="section">
+  <h2 data-i18n="aiTitle"></h2>
+  <small data-i18n-html="aiNote"></small>
+  <div style="margin-top:10px"><textarea id="aiProblem" data-i18n-ph="aiPh"></textarea></div>
+  <div class="row" style="margin-top:6px"><button class="pri" onclick="aiAsk(false)" data-i18n="aiAsk"></button><span id="aiStatus"></span></div>
+  <div class="row" style="margin-top:6px"><small class="muted" data-i18n="aiExamples"></small>
+   <button class="mini" onclick="aiExample(this)" data-i18n="ex1"></button><button class="mini" onclick="aiExample(this)" data-i18n="ex2"></button><button class="mini" onclick="aiExample(this)" data-i18n="ex3"></button></div>
+ </div>
+ <div id="aiOut" class="section hidden"></div>
+ <details class="section"><summary data-i18n="aiHist"></summary><div id="aiHist" class="hist" style="margin-top:8px"></div></details>
+</section>
+
+<section id="tab-gfx" class="hidden">
  <div class="section">
   <h2 data-i18n="gfxTitle"></h2>
   <small data-i18n="gfxNote"></small>
@@ -135,6 +164,37 @@ I18N.add({
  weerTitle:{nl:'Weer & tijd',en:'Weather & time'},weerNote:{nl:'Hoe vaak welk weer voorkomt, regen, wolken, en kleur en licht van het beeld per tijd van de dag.',en:'How often each weather occurs, rain, clouds, and image colour and light by time of day.'},
  rendTitle:{nl:'Rendering',en:'Rendering'},rendNote:{nl:'Motion blur, filmkorrel, lenseffecten, mist, schaduwen, reflecties en meer. Bestanden onder "Technisch" alleen aanpassen als je weet wat je doet.',en:'Motion blur, film grain, lens effects, fog, shadows, reflections and more. Only change files under "Technical" if you know what you are doing.'},
  toOrig:{nl:'terug naar origineel',en:'back to original'},guess:{nl:'betekenis geschat',en:'meaning estimated'},
+ tabPresets:{nl:'Presets',en:'Presets'},tabAi:{nl:'AI-hulp',en:'AI help'},
+ presetsTitle:{nl:'Kant-en-klare sets',en:'Ready-made sets'},
+ presetsNote:{nl:'Eén klik past grafisch, weer en rendering samen aan. Je ziet eerst precies welke waarde van wat naar wat gaat en kunt regels uitvinken. Bij toepassen gaat alles eerst naar één back-up (tabblad Back-ups), originelen uit media/ worden een eigen kopie in mediapc/. De waarden zijn schattingen: probeer in-game en zet terug als het niet bevalt.',en:'One click adjusts graphics, weather and rendering together. You first see exactly which value goes from what to what and can untick lines. Applying first puts everything in one backup (Backups tab); originals from media/ become your own copy in mediapc/. The values are estimates: try them in-game and restore if you do not like them.'},
+ viewChanges:{nl:'Bekijk wijzigingen',en:'View changes'},del:{nl:'Verwijder',en:'Delete'},own:{nl:'eigen',en:'own'},
+ confirmDelPreset:{nl:'Eigen preset "{n}" verwijderen?',en:'Delete own preset "{n}"?'},
+ idxInfo:{nl:'Index: {f} bestanden, {n} waarden, gelezen {t}',en:'Index: {f} files, {n} values, read {t}'},idxNone:{nl:'Index nog niet gemaakt (gebeurt bij de eerste preset of vraag; de share wordt licht en na elkaar gelezen).',en:'Index not built yet (happens on the first preset or question; the share is read lightly, one file at a time).'},
+ idxRebuild:{nl:'Index vernieuwen',en:'Rebuild index'},idxBusy:{nl:'bestanden lezen…',en:'reading files…'},
+ reading:{nl:'bestanden lezen…',en:'reading files…'},
+ colFile:{nl:'bestand',en:'file'},colFromTo:{nl:'van → naar',en:'from → to'},colWhy:{nl:'waarom',en:'why'},
+ noRows:{nl:'Niets te veranderen: alles staat al zo, of de instellingen bestaan niet in jouw bestanden.',en:'Nothing to change: everything is already set, or the settings do not exist in your files.'},
+ rulesSame:{nl:'Al goed ingesteld: {l}',en:'Already set: {l}'},rulesMissing:{nl:'Niet gevonden in jouw bestanden (overgeslagen): {l}',en:'Not found in your files (skipped): {l}'},
+ previewDiff:{nl:'Voorbeeld (diff)',en:'Preview (diff)'},applyBtn:{nl:'Toepassen op game-pc',en:'Apply to game PC'},
+ nSelected:{nl:'{n} van {t} aangevinkt',en:'{n} of {t} ticked'},
+ confirmApply:{nl:'{n} wijziging(en) in {f} bestand(en) toepassen?\nEr wordt eerst één back-up van alle bestanden gemaakt.',en:'Apply {n} change(s) in {f} file(s)?\nOne backup of all files is made first.'},
+ applied:{nl:'Toegepast: {n} wijziging(en) in {f}. Back-up: {b}. Terugzetten kan op het tabblad Back-ups.',en:'Applied: {n} change(s) in {f}. Backup: {b}. Restore from the Backups tab.'},
+ newCopy:{nl:'nieuwe eigen kopie',en:'new own copy'},
+ aiTitle:{nl:'Beschrijf wat je wil veranderen',en:'Describe what you want to change'},
+ aiNote:{nl:'Schrijf het gewoon op, bv. <i>"als het regent zijn mijn ruiten te nat"</i>. ModLab zoekt eerst zelf de instellingen die erbij passen; de AI (AI-pagina) kiest daaruit en zegt welke waarde van hoeveel naar hoeveel moet, met uitleg. Er verandert niets tot jij op <b>Toepassen</b> drukt, en dan altijd eerst met back-up.',en:'Just write it down, e.g. <i>"when it rains my windows are too wet"</i>. ModLab first finds the matching settings itself; the AI (AI page) picks from those and says which value should go from what to what, with an explanation. Nothing changes until you press <b>Apply</b>, and then always with a backup first.'},
+ aiPh:{nl:'bv. als het regent zijn mijn ruiten te nat',en:'e.g. when it rains my windows are too wet'},
+ aiAsk:{nl:'Vraag de AI',en:'Ask the AI'},aiExamples:{nl:'Voorbeelden:',en:'Examples:'},
+ ex1:{nl:'als het regent zijn mijn ruiten te nat',en:'when it rains my windows are too wet'},ex2:{nl:'de zon verblindt me te veel',en:'the sun blinds me too much'},ex3:{nl:'het beeld is te korrelig en wazig',en:'the image is too grainy and blurry'},
+ aiQueued:{nl:'In de wachtrij (plaats {p})…',en:'Queued (position {p})…'},aiWaiting:{nl:'Wacht: {r}',en:'Waiting: {r}'},aiRunning:{nl:'De AI denkt na…',en:'The AI is thinking…'},
+ aiFailed:{nl:'Mislukt: {e}',en:'Failed: {e}'},aiCancelled:{nl:'Geannuleerd',en:'Cancelled'},
+ aiUnreach:{nl:'De AI is nu niet bereikbaar (AI-box uit of buiten het GPU-venster). Hieronder staan de instellingen die ModLab zelf vond; je kunt ze ook met de hand aanpassen.',en:'The AI is not reachable right now (AI box off or outside the GPU window). Below are the settings ModLab found itself; you can also adjust them by hand.'},
+ aiQueue:{nl:'Zet de vraag in de wachtrij',en:'Queue the question'},aiNothing:{nl:'Geen instellingen gevonden die bij deze beschrijving passen. Probeer andere woorden (bv. regen, mist, gloed, korrel, spiegel).',en:'No settings found that match this description. Try other words (e.g. rain, fog, glow, grain, mirror).'},
+ aiCands:{nl:'Gevonden instellingen ({n}) die de AI te zien kreeg',en:'Settings found ({n}) that the AI was shown'},
+ aiNoChanges:{nl:'De AI stelt geen wijziging voor.',en:'The AI suggests no change.'},aiWarn:{nl:'Overgeslagen voorstellen',en:'Skipped suggestions'},
+ aiQ:{nl:'Vraag',en:'Question'},aiHist:{nl:'Eerdere vragen',en:'Earlier questions'},cancel:{nl:'Annuleer',en:'Cancel'},
+ saveAsPreset:{nl:'Bewaar als eigen preset',en:'Save as own preset'},presetName:{nl:'Naam voor de preset:',en:'Name for the preset:'},
+ presetSaved:{nl:'Bewaard als preset "{n}" (tabblad Presets).',en:'Saved as preset "{n}" (Presets tab).'},
+ noHist:{nl:'nog geen vragen',en:'no questions yet'},scaleBy:{nl:'× {v}',en:'× {v}'},
 });
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -142,13 +202,13 @@ const T=(k,v)=>I18N.t(k,v), P=(a,b)=>I18N.pick(a,b);
 async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error(I18N.err((j&&j.detail)||t||r.status));return j}
 const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 $('langsw').innerHTML=I18N.switcher();
-I18N.onchange(()=>{document.title='ModLab · '+T('title');renderStatus();renderGfx();for(const k of Object.keys(G)){renderList(k);renderFile(k)}loadBackups(true)});
+I18N.onchange(()=>{document.title='ModLab · '+T('title');renderStatus();renderGfx();renderPresets();renderIdx();for(const k of Object.keys(PL))renderPlan(k);renderAi();loadHist();for(const k of Object.keys(G)){renderList(k);renderFile(k)}loadBackups(true)});
 
 // ---------------------------------------------------------------- tabs
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
  document.querySelectorAll('main>section').forEach(s=>s.classList.toggle('hidden',s.id!=='tab-'+b.dataset.tab));
- const t=b.dataset.tab; if(t==='bak')loadBackups(); if(G[t]&&!G[t].loaded)loadGroup(t);
+ const t=b.dataset.tab; if(t==='bak')loadBackups(); if(G[t]&&!G[t].loaded)loadGroup(t); if(t==='ai')loadHist();
 });
 function seg(el,cb){el.querySelectorAll('button').forEach(b=>b.onclick=()=>{el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));cb(b.dataset.m)})}
 
@@ -347,7 +407,136 @@ async function restore(id){
  catch(e){alertMsg('bakMsg',e)}
 }
 
+
+// ---------------------------------------------------------------- plan (presets en AI): rijen met vinkjes, diff, toepassen
+const PL={};
+function setPlan(scope,box,data,extra){PL[scope]={box,rows:data.rows||[],plan:data.plan||[],off:new Set(),extra:extra||{},label:data.label||''};renderPlan(scope)}
+const rowId=r=>r.fid+'|'+r.key;
+function selPlan(scope){const p=PL[scope];return p.plan.map(f=>({id:f.id,sha:f.sha,edits:Object.fromEntries(Object.entries(f.edits).filter(([k])=>!p.off.has(f.id+'|'+k)))})).filter(f=>Object.keys(f.edits).length)}
+function togRow(scope,id,on){const p=PL[scope];on?p.off.delete(id):p.off.add(id);p.box.querySelector('.psel').textContent=T('nSelected',{n:p.rows.length-p.off.size,t:p.rows.length})}
+function renderPlan(scope){
+ const p=PL[scope];if(!p)return;const ai=scope==='ai';
+ let h=[p.extra.head||''];
+ if(!p.rows.length)h.push(`<p class="muted">${p.extra.empty||T('noRows')}</p>`);
+ else{
+  h.push(`<table><thead><tr><th></th><th>${T('setting')}</th><th>${T('colFromTo')}</th>${ai?`<th>${T('colWhy')}</th>`:''}</tr></thead><tbody>`);
+  for(const r of p.rows){const id=rowId(r);
+   const tgt=r.origin==='media'?` <span class="pill">${T('newCopy')}</span>`:'';
+   h.push(`<tr><td><input type="checkbox" style="width:auto" ${p.off.has(id)?'':'checked'} onchange="togRow('${scope}','${esc(id)}',this.checked)"></td>
+    <td><span class="lab">${esc(P(r.nl,r.en))}</span><div class="tech">${esc(r.file)} · ${esc(r.name)}</div><div class="tech">→ ${esc(r.target)}${tgt}</div></td>
+    <td class="val">${esc(r.old)}<span class="arrow">→</span><b>${esc(r.new)}</b></td>${ai?`<td class="why">${esc(P(r.why_nl,r.why_en))}</td>`:''}</tr>`)}
+  h.push('</tbody></table>');
+ }
+ h.push(p.extra.foot||'');
+ if(p.rows.length)h.push(`<div class="sticky row"><span class="psel muted">${T('nSelected',{n:p.rows.length-p.off.size,t:p.rows.length})}</span><button onclick="planPreview('${scope}')">${T('previewDiff')}</button><button class="pri" onclick="planApply('${scope}')">${T('applyBtn')}</button>${ai?`<button onclick="aiToPreset()">${T('saveAsPreset')}</button>`:''}<span class="pmsg"></span></div><pre class="pdiff hidden"></pre>`);
+ p.box.innerHTML=h.join('');p.box.classList.remove('hidden');
+}
+async function planPreview(scope){
+ const p=PL[scope],m=p.box.querySelector('.pmsg'),d=p.box.querySelector('.pdiff');const plan=selPlan(scope);
+ if(!plan.length){m.innerHTML=`<span class="muted">${T('noChanges')}</span>`;return}
+ try{const r=await post('/api/settings/plan/preview',{plan});
+  d.textContent=r.files.map(f=>f.diff).join('\n')||'—';d.classList.remove('hidden');
+  m.innerHTML=r.game_running?`<span class="bad">${T('runningNoSave')}</span>`:'';
+ }catch(e){alertMsg(m,e)}
+}
+async function planApply(scope){
+ const p=PL[scope],m=p.box.querySelector('.pmsg');const plan=selPlan(scope);
+ const n=plan.reduce((a,f)=>a+Object.keys(f.edits).length,0);
+ if(!n){m.innerHTML=`<span class="muted">${T('noChanges')}</span>`;return}
+ if(!confirm(T('confirmApply',{n,f:plan.length})))return;
+ try{const r=await post('/api/settings/plan/apply',{plan,label:p.label});
+  p.plan=[];p.rows=[];p.extra.empty=`<span class="ok">${esc(T('applied',{n:r.n,f:r.files.join(', '),b:r.backup}))}</span>`;renderPlan(scope);
+  BAK=null;loadGfx();for(const k of Object.keys(G))if(G[k].loaded)loadGroup(k,true);loadIdx();
+ }catch(e){alertMsg(m,e)}
+}
+
+// ---------------------------------------------------------------- Presets
+let PRESETS=[],IDX=null,CUR_PRESET=null;
+async function loadPresets(){try{PRESETS=(await api('/api/settings/presets')).presets}catch(e){$('presetCards').innerHTML=`<span class="bad">${esc(e.message)}</span>`;return}renderPresets()}
+function renderPresets(){
+ if(!PRESETS.length)return;
+ $('presetCards').innerHTML=PRESETS.map(p=>`<div class="card${CUR_PRESET===p.id?' on':''}"><h3>${esc(p.icon||'')} ${esc(P(p.nl,p.en))}${p.own?` <span class="pill">${T('own')}</span>`:''}</h3>
+  <p>${esc(P(p.about_nl,p.about_en))}</p><div class="row"><button onclick="presetPreview('${esc(p.id)}')">${T('viewChanges')}</button>${p.own?`<button class="mini" onclick="presetDelete('${esc(p.id)}')">${T('del')}</button>`:''}</div></div>`).join('');
+}
+async function loadIdx(){try{IDX=await api('/api/settings/index')}catch(e){IDX=null}renderIdx()}
+function renderIdx(){$('idxInfo').textContent=IDX&&IDX.built?T('idxInfo',{f:IDX.files,n:IDX.fields,t:I18N.date(IDX.built)}):T('idxNone')}
+async function rebuildIndex(){$('idxInfo').textContent=T('idxBusy');try{IDX=await post('/api/settings/index',{});renderIdx()}catch(e){alertMsg('idxInfo',e)}}
+async function presetPreview(id){
+ CUR_PRESET=id;renderPresets();const box=$('presetOut');box.classList.remove('hidden');box.innerHTML=`<span class="muted">${T('reading')}</span>`;
+ try{const r=await api('/api/settings/presets/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+  const p=r.preset,nm=x=>esc(x.name)+(x.file?` <small>(${esc(x.file)})</small>`:'');
+  const same=r.rules.filter(x=>x.state==='same'),miss=r.rules.filter(x=>x.state==='missing');
+  const head=`<h2>${esc(p.icon||'')} ${esc(P(p.nl,p.en))}</h2><p class="muted">${esc(P(p.about_nl,p.about_en))}</p>`+(r.game_running?`<p class="bad">${T('running')}</p>`:'');
+  const foot=(same.length?`<p><small>${T('rulesSame',{l:same.map(nm).join(', ')})}</small></p>`:'')+(miss.length?`<p><small class="warn">${T('rulesMissing',{l:miss.map(nm).join(', ')})}</small></p>`:'');
+  setPlan('preset',box,{rows:r.rows,plan:r.plan,label:'preset '+P(p.nl,p.en)},{head,foot});loadIdx();
+ }catch(e){box.innerHTML=`<span class="bad">${esc(e.message)}</span>`}
+}
+async function presetDelete(id){const p=PRESETS.find(x=>x.id===id);if(!p||!confirm(T('confirmDelPreset',{n:p.nl})))return;
+ try{await api('/api/settings/presets/own/'+encodeURIComponent(id),{method:'DELETE'});if(CUR_PRESET===id){$('presetOut').classList.add('hidden');CUR_PRESET=null}loadPresets()}catch(e){alert(e.message)}}
+
+// ---------------------------------------------------------------- AI-hulp
+let AI=null,AI_TIMER=null;
+function aiExample(b){$('aiProblem').value=b.textContent;aiAsk(false)}
+async function aiAsk(wait){
+ const problem=$('aiProblem').value.trim();clearTimeout(AI_TIMER);
+ $('aiStatus').innerHTML=`<span class="muted">${T('reading')}</span>`;$('aiOut').classList.add('hidden');
+ try{const r=await post('/api/settings/ai/ask',{problem,wait});
+  AI={problem,cands:r.candidates||[],job:r.job||null,res:null,unreachable:!!r.unreachable,nothing:!!r.nothing};
+  renderAi();if(AI.job)aiPoll();loadIdx();
+ }catch(e){alertMsg('aiStatus',e)}
+}
+async function aiPoll(){
+ if(!AI||!AI.job)return;
+ try{const r=await api('/api/settings/ai/result?job='+encodeURIComponent(AI.job.id));
+  AI.job=r.job;AI.cands=r.candidates;AI.problem=r.problem;if(r.advice)AI.res=r;renderAi();
+  if(['queued','waiting','running'].includes(r.job.status))AI_TIMER=setTimeout(aiPoll,1500);else loadHist();
+ }catch(e){alertMsg('aiStatus',e)}
+}
+async function aiCancel(){if(AI&&AI.job){await post('/api/ai/queue/'+AI.job.id+'/cancel',{});aiPoll()}}
+function aiStatusHtml(){
+ if(!AI)return'';if(AI.nothing)return `<span class="warn">${T('aiNothing')}</span>`;
+ if(AI.unreachable)return `<span class="warn">${T('aiUnreach')}</span> <button class="mini" onclick="aiAsk(true)">${T('aiQueue')}</button>`;
+ const j=AI.job;if(!j)return'';
+ const c=` <button class="mini" onclick="aiCancel()">${T('cancel')}</button>`;
+ if(j.status==='queued')return `<span class="muted">${T('aiQueued',{p:j.position||1})}</span>`+c;
+ if(j.status==='waiting')return `<span class="warn">${esc(T('aiWaiting',{r:I18N.err(j.reason||'')}))}</span>`+c;
+ if(j.status==='running')return `<span class="muted">${T('aiRunning')}</span>`;
+ if(j.status==='failed'||j.status==='interrupted')return `<span class="bad">${esc(T('aiFailed',{e:I18N.err(j.error||'')}))}</span>`;
+ if(j.status==='cancelled')return `<span class="muted">${T('aiCancelled')}</span>`;
+ return '';
+}
+function candsHtml(){
+ if(!AI||!AI.cands.length)return'';
+ return `<details${AI.unreachable?' open':''}><summary>${T('aiCands',{n:AI.cands.length})}</summary><table><tbody>${AI.cands.map(c=>`<tr><td><span class="lab">${esc(P(c.nl,c.en))}</span><div class="help">${esc(P(c.help_nl,c.help_en))}</div><div class="tech">${esc(c.rel)} · ${esc(c.name)}${c.count>1?' ('+c.count+'×)':''}</div></td><td class="val">${c.values.map(esc).join(', ')}${c.min!=null?` <small>(${c.min} – ${c.max})</small>`:''}</td></tr>`).join('')}</tbody></table></details>`;
+}
+function renderAi(){
+ $('aiStatus').innerHTML=aiStatusHtml();if(!AI)return;
+ const box=$('aiOut');
+ if(AI.res){const a=AI.res.advice;
+  const head=`<p class="muted">${T('aiQ')}: <i>${esc(AI.problem)}</i></p>`+(P(a.summary_nl,a.summary_en)?`<p>${esc(P(a.summary_nl,a.summary_en))}</p>`:'')+(P(a.note_nl,a.note_en)?`<div class="note">${esc(P(a.note_nl,a.note_en))}</div>`:'')+(AI.res.game_running?`<p class="bad">${T('running')}</p>`:'');
+  const foot=(a.warnings&&a.warnings.length?`<p><small class="warn">${T('aiWarn')}: ${a.warnings.map(w=>esc(I18N.err(w))).join('; ')}</small></p>`:'')+candsHtml();
+  if(!PL.ai||PL.ai.job!==AI.job.id){setPlan('ai',box,{rows:AI.res.rows,plan:AI.res.plan,label:'AI: '+AI.problem},{head,foot,empty:T('aiNoChanges')});PL.ai.job=AI.job.id}
+  else{PL.ai.extra.head=head;PL.ai.extra.foot=foot;renderPlan('ai')}
+ }else{box.innerHTML=candsHtml();box.classList.toggle('hidden',!box.innerHTML)}
+}
+async function aiToPreset(){
+ if(!AI||!AI.res)return;const p=PL.ai;
+ const rules=[];const by={};for(const c of AI.res.candidates)by[c.ref]=c;
+ for(const r of AI.res.rows){if(p.off.has(rowId(r)))continue;const c=by[r.ref];
+  if(rules.some(x=>x.name===r.name&&x.file===c.rel))continue;
+  rules.push({name:r.name,file:c.rel==='UserConfigSelections'?'UserConfigSelections':c.rel,op:r.mode==='scale'?'mul':'set',value:r.value})}
+ if(!rules.length)return;const name=prompt(T('presetName'),AI.problem.slice(0,40));if(!name)return;
+ try{const r=await post('/api/settings/presets/own',{name,rules,about:AI.problem});p.box.querySelector('.pmsg').innerHTML=`<span class="ok">${esc(T('presetSaved',{n:r.nl}))}</span>`;loadPresets()}
+ catch(e){alertMsg(p.box.querySelector('.pmsg'),e)}
+}
+async function loadHist(){
+ try{const h=await api('/api/settings/ai/history');
+  $('aiHist').innerHTML=h.map(j=>`<div onclick="openHist('${esc(j.id)}')">${I18N.date(j.created)} · ${esc(j.label.replace(/^Game-instellingen: /,''))} <small class="muted">(${esc(j.status)})</small></div>`).join('')||`<span class="muted">${T('noHist')}</span>`;
+ }catch(e){}
+}
+function openHist(id){clearTimeout(AI_TIMER);AI={problem:'',cands:[],job:{id,status:'queued'},res:null};$('aiOut').classList.add('hidden');aiPoll();document.querySelector('.tabs button[data-tab=ai]').click()}
+
 document.title='ModLab · '+T('title');
-loadStatus().then(loadGfx);
+loadStatus().then(loadGfx);loadPresets();loadIdx();
 </script>
 </main></body></html>

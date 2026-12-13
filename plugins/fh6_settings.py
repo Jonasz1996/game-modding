@@ -22,14 +22,18 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import os
 import re
+import threading
 import time
 import xml.etree.ElementTree as ET
 
 from fastapi import HTTPException
 
 from plugins import fh6_gamefiles as G
+from plugins import ai_settings as AS
 from plugins import fh6_settings_info as I
+from plugins import fh6_settings_presets as PR
 
 ID = "fh6_settings"
 NAME = "FH6 Game-instellingen"
@@ -448,10 +452,8 @@ def register(app, C):
             raise HTTPException(400, f"bestand te groot om hier te bewerken ({size} bytes)")
         return f.read_bytes(real)
 
-    @app.get("/api/settings/files")
-    def files(group: str):
-        if group not in GROUPS:
-            raise HTTPException(400, "groep moet weer, rendering of effecten zijn")
+    def list_group(group):
+        """Bestanden van een groep zonder ze te openen: [{rel, media, mediapc, size, real}]."""
         g = game()
         out = {}
 
@@ -479,7 +481,14 @@ def register(app, C):
                 real = g.find(f"{where}/{name}")
                 if real:
                     add(name, where, real)
-        items = sorted(out.values(), key=lambda x: x["rel"].lower())
+        return sorted(out.values(), key=lambda x: x["rel"].lower())
+
+    @app.get("/api/settings/files")
+    def files(group: str):
+        if group not in GROUPS:
+            raise HTTPException(400, "groep moet weer, rendering of effecten zijn")
+        g = game()
+        items = list_group(group)
         for it in items:
             try:
                 with g.open(it["real"]) as fh:
@@ -667,6 +676,7 @@ def register(app, C):
         if b["fsname"] == "game" and getattr(C, "owncopy_register", None) and (
                 b["origin"] == "media" or any(r["name"].lower() == b["dst"].lower() for r in C.owncopy_records("preset"))):
             C.owncopy_register("preset", [b["dst"]], f"instellingen: {len(b['changes'])} wijziging(en)")
+        idx_forget(str(body.get("id") or ""))
         return {"saved": True, "target": b["dst"], "backup": man["id"], "changes": b["changes"],
                 "sha": sha(back), "new_file": b["origin"] == "media"}
 
@@ -718,6 +728,7 @@ def register(app, C):
             if real:
                 f.remove(real)
                 done.append("verwijderd (bestond toen nog niet): " + real)
+        idx_forget(None)
         man.setdefault("restores", []).append({"at": time.time(), "auto_backup": pre["id"]})
         write_json(tfs, G.join(root, bid, "manifest.json"), man)
         return {"restored": True, "auto_backup": pre["id"], "actions": done}
@@ -761,3 +772,359 @@ def register(app, C):
     C.settings_file = file_get
     C.settings_preview = preview
     C.settings_save = save
+
+    # =================================================================================================
+    # Index, presets en AI-hulp
+    # =================================================================================================
+    IDX_DIR = C.DATA / "fh6_settings"
+    IDX_FILE = IDX_DIR / "index.json"
+    OWN_PRESETS = IDX_DIR / "presets.json"
+    IDX_MAX_AGE = 12 * 3600
+    IDX_PAUSE = float(os.environ.get("MODLAB_SETTINGS_IDX_PAUSE", "0.02"))
+    idx_lock = threading.Lock()
+
+    def idx_load():
+        try:
+            return json.loads(IDX_FILE.read_text())
+        except (OSError, ValueError):
+            return {"built": 0, "files": {}}
+
+    def idx_save(idx):
+        IDX_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = IDX_FILE.with_suffix(".part")
+        tmp.write_text(json.dumps(idx, separators=(",", ":")))
+        tmp.replace(IDX_FILE)
+
+    def idx_forget(fid):
+        """Na een schrijfactie: dat bestand (None = alles) bij de volgende vraag opnieuw lezen."""
+        with idx_lock:
+            idx = idx_load()
+            if fid is None:
+                idx["files"] = {k: dict(v, stale=True) for k, v in idx["files"].items()}
+            elif fid in idx["files"]:
+                idx["files"][fid]["stale"] = True
+            else:
+                return
+            idx_save(idx)
+
+    def idx_entry(fid):
+        f, real, dst, origin, fsname, raw, text, bom = load(fid)
+        if text is None:
+            return None
+        fields = scan(text)[:6000]
+        return {"id": fid, "rel": "UserConfigSelections" if fid == "userconfig" else fid[5:], "size": len(raw),
+                "origin": origin, "fields": [{"name": PR.field_name(x), "attr": x["attr"], "path": x["path"],
+                                              "kind": x["kind"], "value": x["value"]} for x in fields]}
+
+    def get_index(force=False):
+        """Alle leesbare instellingsbestanden (weer + rendering + grafisch menu), licht en na elkaar gelezen.
+        Wordt bewaard in data/fh6_settings/index.json en alleen opnieuw opgebouwd als hij ouder is dan 12 uur,
+        bij 'vernieuwen', of per bestand nadat ModLab het veranderde."""
+        with idx_lock:
+            idx = idx_load()
+            full = force or time.time() - idx.get("built", 0) > IDX_MAX_AGE or not idx.get("files")
+            if full:
+                ids = []
+                for grp in ("weer", "rendering"):
+                    ids += ["game:" + it["rel"] for it in list_group(grp) if (it.get("size") or 0) <= MAX_SIZE]
+                ids.append("userconfig")
+                old, idx = idx.get("files", {}), {"built": time.time(), "files": {}, "skipped": []}
+            else:
+                ids = [k for k, v in idx["files"].items() if v.get("stale")]
+                old = {}
+            for fid in ids:
+                try:
+                    e = idx_entry(fid)
+                except HTTPException as ex:
+                    if fid == "userconfig" or ex.status_code in (400, 404):
+                        idx.setdefault("skipped", []).append(fid)
+                        idx["files"].pop(fid, None)
+                        continue
+                    raise
+                if e:
+                    idx["files"][fid] = e
+                else:
+                    idx["files"].pop(fid, None)
+                if IDX_PAUSE:
+                    time.sleep(IDX_PAUSE)  # de share licht belasten
+            if ids:
+                idx_save(idx)
+            return idx
+
+    @app.get("/api/settings/index")
+    def index_status():
+        idx = idx_load()
+        return {"built": idx.get("built") or None, "files": len(idx.get("files", {})),
+                "fields": sum(len(v["fields"]) for v in idx.get("files", {}).values()),
+                "stale": sum(1 for v in idx.get("files", {}).values() if v.get("stale"))}
+
+    @app.post("/api/settings/index")
+    def index_rebuild():
+        get_index(force=True)
+        return index_status()
+
+    def describe_any(fid, rel, field):
+        """Uitleg + bereik + keuzes, ook voor het grafische menu."""
+        if fid == "userconfig":
+            m = userconfig_meta([{**field, "key": "k"}]).get("k")
+            if m:
+                return {"nl": m["nl"], "en": m["en"], "help_nl": m.get("help_nl", ""), "help_en": m.get("help_en", ""),
+                        "min": m.get("min"), "max": m.get("max"), "choices": m.get("choices"), "known": True}
+            return {**I.describe("UserConfigSelections", field), "choices": None}
+        return {**I.describe(rel, field), "choices": None}
+
+    # ---------------------------------------------------------------- gemeenschappelijk: plan met meerdere bestanden
+    def plan_build(plan):
+        """plan = [{id, sha, edits}] -> [build()-resultaat] (controleert alles, schrijft niets)."""
+        if not isinstance(plan, list) or not plan or len(plan) > 20:
+            raise HTTPException(400, "leeg of te groot plan")
+        seen, out = set(), []
+        for p in plan:
+            fid = str((p or {}).get("id") or "")
+            if fid in seen:
+                raise HTTPException(400, f"bestand twee keer in het plan: {fid}")
+            seen.add(fid)
+            b = build(p)
+            if b["changes"]:
+                b["id"] = fid
+                out.append(b)
+        return out
+
+    def plan_public(bs):
+        return {"files": [{"id": b["id"], "target": b["dst"], "origin": b["origin"], "changes": b["changes"],
+                           "diff": b["diff"], "new_file": b["origin"] == "media", "parse_error": b["parse_error"]}
+                          for b in bs],
+                "n": sum(len(b["changes"]) for b in bs), "game_running": running()}
+
+    @app.post("/api/settings/plan/preview")
+    def plan_preview(body: dict):
+        return plan_public(plan_build(body.get("plan")))
+
+    @app.post("/api/settings/plan/apply")
+    def plan_apply(body: dict):
+        """Alles of niets controleren, dan één back-up van alle doelbestanden, dan schrijven en nalezen."""
+        bs = plan_build(body.get("plan"))
+        if not bs:
+            raise HTTPException(400, "geen wijzigingen")
+        refuse_if_running()
+        for b in bs:
+            if not allowed(b["fsname"], b["dst"]):
+                raise HTTPException(400, f"schrijven naar {b['dst']} is niet toegestaan")
+        n = sum(len(b["changes"]) for b in bs)
+        what = re.sub(r"[\r\n]+", " ", str(body.get("label") or "plan"))[:80]
+        man = make_backup([(b["fsname"], b["dst"]) for b in bs],
+                          f"{what}: {n} wijziging{'en' if n != 1 else ''} in {len(bs)} bestand{'en' if len(bs) != 1 else ''}")
+        done = []
+        for b in bs:
+            f = b["f"]
+            try:
+                with G.open_write(f, b["dst"]) as fh:
+                    fh.write(b["data"])
+                back = f.read_bytes(b["dst"])
+            except Exception as e:
+                raise HTTPException(502, f"schrijven van {b['dst']} mislukt: {type(e).__name__}: {e}. "
+                                         f"Al geschreven: {', '.join(done) or 'niets'}. Alles terugzetten: back-up {man['id']}")
+            if sha(back) != sha(b["data"]):
+                raise HTTPException(502, f"controle mislukt: {b['dst']} is na het schrijven anders dan verwacht "
+                                         f"(terugzetten: back-up {man['id']})")
+            done.append(b["dst"])
+            idx_forget(b["id"])
+            if b["fsname"] == "game" and getattr(C, "owncopy_register", None) and (
+                    b["origin"] == "media" or any(r["name"].lower() == b["dst"].lower() for r in C.owncopy_records("preset"))):
+                C.owncopy_register("preset", [b["dst"]], f"{what}: {len(b['changes'])} wijziging(en)")
+        return {"saved": True, "backup": man["id"], "files": done, "n": n,
+                "new_files": [b["dst"] for b in bs if b["origin"] == "media"]}
+
+    # ---------------------------------------------------------------- presets
+    def own_presets():
+        try:
+            return json.loads(OWN_PRESETS.read_text())
+        except (OSError, ValueError):
+            return []
+
+    def preset_public(p, own=False):
+        return {"id": p["id"], "nl": p["nl"], "en": p.get("en") or p["nl"], "icon": p.get("icon", "⭐" if own else ""),
+                "about_nl": p.get("about_nl", ""), "about_en": p.get("about_en", ""), "own": own,
+                "rules": p["rules"], "created": p.get("created")}
+
+    @app.get("/api/settings/presets")
+    def presets_list():
+        return {"presets": [preset_public(p) for p in PR.PRESETS] + [preset_public(p, True) for p in own_presets()]}
+
+    @app.post("/api/settings/presets/own")
+    def preset_own_add(body: dict):
+        name = " ".join(str(body.get("name") or "").split())[:60]
+        if len(name) < 2:
+            raise HTTPException(400, "geef de preset een naam")
+        try:
+            rules = PR.check_rules(body.get("rules"))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        lst = own_presets()
+        pid = "eigen_" + (re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:40] or "preset")
+        base, k = pid, 2
+        while any(p["id"] == pid for p in lst) or PR.by_id(pid):
+            pid, k = f"{base}_{k}", k + 1
+        about = " ".join(str(body.get("about") or "").split())[:400]
+        p = {"id": pid, "nl": name, "en": name, "about_nl": about, "about_en": about, "rules": rules,
+             "created": time.time()}
+        lst.append(p)
+        IDX_DIR.mkdir(parents=True, exist_ok=True)
+        OWN_PRESETS.write_text(json.dumps(lst, indent=1))
+        return preset_public(p, True)
+
+    @app.delete("/api/settings/presets/own/{pid}")
+    def preset_own_delete(pid: str):
+        lst = own_presets()
+        new = [p for p in lst if p["id"] != pid]
+        if len(new) == len(lst):
+            raise HTTPException(404, "eigen preset niet gevonden")
+        OWN_PRESETS.write_text(json.dumps(new, indent=1))
+        return {"deleted": pid}
+
+    @app.post("/api/settings/presets/preview")
+    def preset_preview(body: dict):
+        """Wat een preset zou veranderen: rijen per instelling + een plan voor /plan/apply. Schrijft niets."""
+        p = PR.by_id(str(body.get("id") or ""), own_presets())
+        if not p:
+            raise HTTPException(404, "preset niet gevonden")
+        rules = p["rules"]
+        idx = get_index()
+        want = {r["name"].lower() for r in rules}
+        todo = []
+        for fid, e in idx["files"].items():
+            names = {x["name"].lower() for x in e["fields"]}
+            if any(r["name"].lower() in names and PR.file_matches(r, e["rel"]) for r in rules) and names & want:
+                todo.append(fid)
+        rows, plan, hits = [], [], {}
+        for fid in sorted(todo, key=lambda x: (x != "userconfig", x.lower())):
+            f, real, dst, origin, fsname, raw, text, bom = load(fid)
+            if text is None:
+                continue
+            rel = "UserConfigSelections" if fid == "userconfig" else fid[5:]
+            fields = scan(text)
+            edits, rws, h = PR.apply_rules(rules, rel, fields, lambda x, fid=fid, rel=rel: describe_any(fid, rel, x))
+            for i, n in h.items():
+                hits[i] = hits.get(i, 0) + n
+            for r in rws:
+                rows.append({**r, "fid": fid, "file": rel, "target": dst, "origin": origin})
+            if edits:
+                plan.append({"id": fid, "sha": sha(raw), "edits": edits})
+        rule_state = []
+        for i, r in enumerate(rules):
+            changed = sum(1 for x in rows if x["rule"] == i)
+            rule_state.append({**r, "found": hits.get(i, 0), "changed": changed,
+                               "state": "missing" if not hits.get(i) else "changed" if changed else "same"})
+        return {"preset": preset_public(p, p in own_presets()), "rows": rows, "plan": plan, "rules": rule_state,
+                "game_running": running(), "index_built": idx.get("built")}
+
+    # ---------------------------------------------------------------- AI-hulp
+    def build_candidates(sel):
+        order, groups = [], {}
+        for c in sel:
+            if c["fid"] not in groups:
+                order.append(c["fid"])
+            groups.setdefault(c["fid"], []).append(c)
+        cands = []
+        for fid in order:
+            try:
+                f, real, dst, origin, fsname, raw, text, bom = load(fid)
+            except HTTPException:
+                continue
+            if text is None:
+                continue
+            rel = "UserConfigSelections" if fid == "userconfig" else fid[5:]
+            by_name = {}
+            for x in scan(text):
+                by_name.setdefault(PR.field_name(x).lower(), []).append(x)
+            for c in groups[fid]:
+                fl = by_name.get(c["name"].lower())
+                if not fl:
+                    continue
+                kind = fl[0]["kind"]
+                fl = [x for x in fl if x["kind"] == kind]
+                info = describe_any(fid, rel, fl[0])
+                choices = info.get("choices")
+                cands.append({
+                    "ref": f"S{len(cands) + 1}", "fid": fid, "rel": rel, "name": c["name"], "kind": kind,
+                    "values": list(dict.fromkeys(x["value"] for x in fl))[:6], "count": len(fl),
+                    "olds": {x["key"]: x["value"] for x in fl}, "sha": sha(raw), "target": dst, "origin": origin,
+                    "nl": info.get("nl") or c["name"], "en": info.get("en") or c["name"],
+                    "help_nl": info.get("help_nl") or "", "help_en": info.get("help_en") or "",
+                    "min": info.get("min"), "max": info.get("max"),
+                    "choices": {k: I18N_en(v) for k, v in choices.items()} if choices else None,
+                    "choices_nl": {k: v.split("|")[0] for k, v in choices.items()} if choices else None})
+        return cands
+
+    def I18N_en(v):
+        return v.split("|")[-1]
+
+    def cand_public(c):
+        return {k: c[k] for k in ("ref", "fid", "rel", "name", "kind", "values", "count", "nl", "en", "help_nl",
+                                  "help_en", "min", "max", "choices", "choices_nl", "target", "origin")}
+
+    def need_ai():
+        ai = getattr(C, "ai", None)
+        if not ai or not getattr(ai, "enqueue", None):
+            raise HTTPException(503, "AI-assistent niet geladen")
+        return ai
+
+    @app.post("/api/settings/ai/ask")
+    def ai_ask(body: dict):
+        """Probleem in gewone taal -> kandidaat-instellingen + AI-taak in de wachtrij. Schrijft niets."""
+        problem = " ".join(str(body.get("problem") or "").split())[:800]
+        if len(problem) < 4:
+            raise HTTPException(400, "beschrijf wat je wil veranderen (bv. 'als het regent zijn mijn ruiten te nat')")
+        ai = need_ai()
+        idx = get_index()
+        sel = AS.select(problem, [{"id": k, "rel": v["rel"], "fields": v["fields"]} for k, v in idx["files"].items()],
+                        lambda f, x: describe_any(f["id"], f["rel"], x), I.file_info)
+        cands = build_candidates(sel)
+        pub = [cand_public(c) for c in cands]
+        if not cands:
+            return {"ok": False, "candidates": [], "nothing": True}
+        res = ai.enqueue("settings", "settings", "Game-instellingen: " + problem[:80],
+                         {"problem": problem, "cands": cands}, wait=bool(body.get("wait")))
+        return {**res, "candidates": pub}
+
+    def advice_rows(adv, cands):
+        by_ref = {c["ref"]: c for c in cands}
+        rows, plans = [], {}
+        for ch in adv.get("changes") or []:
+            c = by_ref.get(ch["ref"])
+            if not c:
+                continue
+            info = {"min": c.get("min"), "max": c.get("max")}
+            rule = {"op": "set" if ch["mode"] == "to" else "mul", "value": ch["value"]}
+            for key, old in c["olds"].items():
+                nv = PR.new_value({"value": old, "kind": c["kind"]}, rule, info)
+                if nv is None:
+                    continue
+                p = plans.setdefault(c["fid"], {"id": c["fid"], "sha": c["sha"], "edits": {}})
+                p["edits"][key] = nv
+                rows.append({"ref": c["ref"], "fid": c["fid"], "file": c["rel"], "key": key, "name": c["name"],
+                             "nl": c["nl"], "en": c["en"], "old": old, "new": nv, "target": c["target"],
+                             "origin": c["origin"], "why_nl": ch.get("why_nl", ""), "why_en": ch.get("why_en", ""),
+                             "mode": ch["mode"], "value": ch["value"]})
+        return rows, list(plans.values())
+
+    @app.get("/api/settings/ai/result")
+    def ai_result(job: str):
+        ai = need_ai()
+        j = ai.queue.get(job)
+        if not j or j.get("kind") != "settings":
+            raise HTTPException(404, "AI-taak niet gevonden")
+        out = {"job": ai.queue.public(j), "candidates": [cand_public(c) for c in j["params"].get("cands", [])],
+               "problem": j["params"].get("problem", "")}
+        if j["status"] == "done" and isinstance(j.get("result"), dict):
+            rows, plan = advice_rows(j["result"], j["params"].get("cands", []))
+            out.update(advice=j["result"], rows=rows, plan=plan, game_running=running())
+        return out
+
+    @app.get("/api/settings/ai/history")
+    def ai_history():
+        ai = getattr(C, "ai", None)
+        if not ai:
+            return []
+        return [{"id": j["id"], "status": j["status"], "label": j["label"], "created": j["created"]}
+                for j in ai.queue.list() if j.get("kind") == "settings"][:20]
