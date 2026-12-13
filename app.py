@@ -240,6 +240,28 @@ def artifact(jid: str, path: str, request: Request):
     return C.stream(f, request, mime)
 
 
+@app.get("/api/jobs/{jid}/mediapc.zip")
+def job_mediapc_zip(jid: str):
+    """Alles wat de build voor de game maakt in één zip, met de mediapc-mapstructuur, klaar om te kopiëren."""
+    import io
+    d = C.job_dir(jid)
+    roots = sorted(p for p in d.rglob("mediapc") if p.is_dir() and "raw" not in p.relative_to(d).parts)
+    if not roots:
+        raise HTTPException(404, "Deze job heeft geen mediapc-bestanden.")
+    base = roots[0]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        for f in sorted(base.rglob("*")):
+            if f.is_file():
+                z.write(f, "mediapc/" + f.relative_to(base).as_posix())
+        snip = base.parent / "zipmanifest_snippet.txt"
+        if snip.is_file():
+            z.write(snip, "zipmanifest_snippet.txt")
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", jid)
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="modlab_{name}_mediapc.zip"'})
+
+
 for _mod in (fh6_audio, audio_workbench, reshade):
     _mod.register(app, C)
     C.plugins.append(_mod)
