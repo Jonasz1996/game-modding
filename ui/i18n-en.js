@@ -1161,6 +1161,8 @@ I18N.phrases({
 "Nieuw: zoekt het lijnenpatroon dat bij het aantal cilinders hoort; het best bij rustige sweeps (optrekken, uitrollen). Snel gas geven: zelfde patroon, afgesteld op korte tikken in vrij. Oud: de vroegere autocorrelatie, om te vergelijken": "New: looks for the line pattern that matches the number of cylinders; best for smooth sweeps (pulling, coasting). Fast revving: same pattern, tuned for short blips in neutral. Old: the former autocorrelation, for comparison",
 "Nieuw, snel gas geven (tikken)": "New, fast revving (blips)",
 "nieuwe herkenning (snel gas geven)": "new detection (fast revving)",
+"als extra stuk voor laag toerental": "as an extra piece for low rpm",
+"Voor een rustige optrekker (laag toerental) naast een volgas-opname die pas hoger bruikbaar is: het Acc-knipsel van deze opname gaat in de build mee als extra Acc-stuk en vult het lage toerental aan. Het gewone Acc-stuk blijft uit de andere opname komen": "For a gentle pull (low rpm) next to a full-throttle recording that only becomes usable higher up: this recording's Acc cut goes into the build as an extra Acc piece and fills in the low rpm range. The regular Acc piece keeps coming from the other recording",
 "knipt": "cuts",
 "Bouw naar eigen kopie": "Build to own copy",
 "De build krijgt de naam van de eigen kopie van deze auto (Geluid per auto → Eigen kopie per auto): autocode + letter van het eerste level (Stock/Street geen letter, Sport S, Race R). Een bestaande eigen kopie met die naam krijgt de nieuwe inhoud (met back-up)": "The build gets the name of this car's own copy (Sound per car → Own copy per car): car code + letter of the first level (Stock/Street no letter, Sport S, Race R). An existing own copy with that name gets the new content (with backup)",
