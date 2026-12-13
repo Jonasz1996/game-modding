@@ -1082,5 +1082,16 @@ I18N.phrases({
 "tot # rpm": "up to # rpm",
 "vaag = onzeker stuk": "faint = uncertain part",
 "van # onderdelen": "of # parts",
-"volledige auto": "full car"
+"volledige auto": "full car",
+"bruikbaarheid volgt na de RPM-curve": "usability follows after the RPM curve",
+"Beste bron per rol": "Best source per role",
+"geen geschikte opname": "no suitable recording",
+"geen stationair stuk": "no idle part",
+"geen Acc-stuk herkend": "no Acc part recognised",
+"geen Dec-stuk herkend": "no Dec part recognised",
+"alleen korte gasstoten": "only short throttle blips",
+"te kort": "too short",
+"langste # s, nodig # s": "longest # s, needed # s",
+"RPM-schaal onzeker": "RPM scale uncertain",
+"sweep verlengd met de extra": "sweep extended with the extra"
 });

@@ -176,5 +176,27 @@ check("R3-8: queued-job na herstart -> onderbroken", "0123456789ab" in got and j
 check("R3-8: afgeronde job blijft klaar", js["ba9876543210"]["status"] == "done")
 check("R3-8: log meldt de herstart", "onderbroken" in (TMP / "data" / "jobs" / "0123456789ab" / "log.txt").read_text())
 
+# ---------------------------------------------------------------- K6: Dec-sweep tot het redline uit meerdere stukken
+sys.path.insert(0, str(TOOL))
+import ingame  # noqa: E402
+import numpy as np  # noqa: E402
+lo, hi = ingame.extend_range(np.r_[np.geomspace(4000, 7200, 80)], 1600, 4300)
+check("K6: aansluitend stuk verlengt het bereik", (lo, round(hi)) == (1600, 7200), f"{lo}-{hi}")
+lo, hi = ingame.extend_range(np.r_[np.geomspace(5000, 7200, 80)], 1600, 4300)
+check("K6: gat (4300 -> 5000) houdt de verlenging tegen", (lo, hi) == (1600, 4300), f"{lo}-{hi}")
+src = json.loads((work / "config.json").read_text())
+dec = src["channels"]["Exh"]["Dec"]
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(work / dec["sweep"]), "-ss", "5.3", "-c", "copy", str(work / "dec_lo.wav")], check=True)
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(work / dec["sweep"]), "-t", "6.0", "-c", "copy", str(work / "dec_hi.wav")], check=True)
+k6 = {**src, "channels": {"Exh": src["channels"]["Exh"]}}
+k6["channels"]["Exh"]["Dec"] = {**dec, "sweep": "dec_lo.wav", "rpm_start": 4500, "rpm_end": 1300,
+                                "extra_sweeps": [{"sweep": "dec_hi.wav", "rpm_start": 7200, "rpm_end": 4000}]}
+(work / "k6.json").write_text(json.dumps(k6))
+r = run_tool("build", "k6.json", "--out", "k6", cwd=work)
+import re as _re  # noqa: E402
+m = _re.search(r"\[Exh Dec\].*sweep \d+ granules (\d+)->(\d+) rpm", r.stdout)
+check("K6: build met extra Dec-stuk", r.returncode == 0 and "Dec-sweep verlengd" in r.stdout, (r.stdout + r.stderr)[-300:])
+check("K6: Dec-sweep loopt tot ~7000 rpm (hoofdstuk alleen tot ~4500)", bool(m) and int(m.group(2)) > 6800, m and m.group(0))
+
 print("\n" + ("Alles OK" if not fails else f"{len(fails)} FOUT: {fails}"))
 sys.exit(1 if fails else 0)
