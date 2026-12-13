@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · FH6 Handling</title>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b;--blue:#5db0ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1500px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 6px}h3{font-size:14px;margin:12px 0 6px;color:var(--ac)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.tabs button.on{background:var(--ac);color:#1a1010;border-color:var(--ac);font-weight:700}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:7px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}button.danger:hover{border-color:var(--bad);color:var(--bad)}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-weight:600}
+td input{width:110px}.chg{color:var(--ac);font-weight:700}
+.big{font-size:30px;font-weight:700;line-height:1.1}.lbl{font-size:12px;color:var(--muted)}
+.card{background:#211e2b;border:1px solid var(--line);border-radius:9px;padding:12px}
+.bar{height:10px;background:#0d0b12;border-radius:5px;overflow:hidden;margin:3px 0 7px}.bar i{display:block;height:100%;background:var(--ac)}
+.wheels{display:grid;grid-template-columns:1fr 1fr;gap:10px}.wheel{background:#211e2b;border:1px solid var(--line);border-radius:9px;padding:10px;font-size:12px}
+.wheel b{font-size:13px}.state{font-size:20px;font-weight:700}
+canvas{width:100%;height:170px;background:#0d0b12;border:1px solid var(--line);border-radius:8px;display:block}
+.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}.tip ul{margin:4px 0 0 18px;padding:0}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:280px;overflow:auto;font-size:12px}
+.hidden{display:none}.status{min-height:20px;margin:8px 0}
+</style></head><body><main>
+<div class="top"><div><h1>🏎️ FH6 Handling</h1><div class="muted">Telemetrie en tuning-advies, ondergrond-grip en force feedback</div></div>
+<a href="/">← ModLab</a></div>
+<div class="tabs"><button data-tab="tel" class="on">Telemetrie</button><button data-tab="surf">Ondergrond</button><button data-tab="ffb">Force feedback</button><button data-tab="pack">Auto inpakken</button><button data-tab="bak">Back-ups</button></div>
+
+<!-- ================================================================ TELEMETRIE -->
+<section id="tab-tel">
+ <div class="section">
+  <h2>Verbinding</h2>
+  <div id="telStatus" class="status muted">laden…</div>
+  <details><summary>Zo zet je het aan in FH6</summary>
+   <ol>
+    <li>In FH6: <b>Settings → HUD and Gameplay → Data Out = On</b>.</li>
+    <li><b>Data Out IP Address</b>: het IP-adres van de machine waar ModLab draait (niet 127.0.0.1, tenzij ModLab op de game-pc zelf draait).</li>
+    <li><b>Data Out IP Port</b>: <b id="telPort">5685</b> (de game gebruikt zelf 5200–5300, kies die niet).</li>
+    <li>Gegevens komen pas binnen als je rijdt (niet in menu's, pauze of replays).</li>
+   </ol>
+   <small>Dit is de officiële telemetrie van Forza: er wordt niets aan de game veranderd.</small>
+  </details>
+ </div>
+ <div class="grid">
+  <div class="section"><div class="lbl">Auto</div><div id="telCar" class="muted">nog geen data</div>
+   <div class="row" style="margin-top:10px;gap:28px"><div><div class="lbl">km/u</div><div class="big" id="telSpeed">–</div></div>
+   <div><div class="lbl">versnelling</div><div class="big" id="telGear">–</div></div>
+   <div><div class="lbl">toeren</div><div class="big" id="telRpm">–</div></div></div>
+   <div class="row muted" id="telPower" style="margin-top:6px"></div>
+  </div>
+  <div class="section"><div class="lbl">Invoer</div>
+   <div class="lbl">gas</div><div class="bar"><i id="inAcc" style="width:0"></i></div>
+   <div class="lbl">rem</div><div class="bar"><i id="inBrk" style="width:0;background:var(--bad)"></i></div>
+   <div class="lbl">stuur</div><div class="bar" style="position:relative"><i id="inSteer" style="width:0;margin-left:50%;background:var(--blue)"></i></div>
+   <div class="lbl">g-krachten: <span id="telG">–</span></div>
+  </div>
+  <div class="section"><div class="lbl">Balans nu</div><div class="state" id="telState">–</div>
+   <small>Vergelijkt de sliphoek van de voor- en achterbanden in bochten. Heuristiek, geen exacte meting.</small>
+   <div id="telBal" class="muted"></div>
+  </div>
+ </div>
+ <div class="section"><h2>Banden en vering</h2><div class="wheels" id="telWheels"></div></div>
+ <div class="section"><h2>Balans in de tijd</h2>
+  <small>Boven de middenlijn: voorkant slipt meer (onderstuur). Onder: achterkant slipt meer (overstuur). Laatste ±30 s.</small>
+  <canvas id="telChart" width="1200" height="170"></canvas>
+ </div>
+ <div class="section"><h2>Analyse en tuning-advies</h2>
+  <div class="row"><select id="telCarSel"></select><button onclick="loadAnalysis()">Ververs</button>
+   <button class="danger" onclick="telReset()">Sessie wissen</button>
+   <button id="recBtn" onclick="toggleRec()">● Rit opnemen (CSV)</button></div>
+  <div id="telSummary" class="muted" style="margin-top:8px">Rijd een paar minuten, dan verschijnt hier advies voor het tuningmenu.</div>
+  <div id="telAdvice"></div>
+  <h3>Opnames</h3><div id="telRecs" class="muted">geen</div>
+ </div>
+</section>
+
+<!-- ================================================================ ONDERGROND -->
+<section id="tab-surf" class="hidden">
+ <div class="section">
+  <h2>Grip en stuurgevoel per ondergrond</h2>
+  <p class="muted">Past <code>media/Physics/NatalSurfaceTypes.xml</code> aan en zet het resultaat in <code>mediapc/Physics/</code>. Dit geldt voor <b>alle auto's</b>. De game-bron stel je in bij <a href="/fh6-audio.html">FH6 Audio → Bron</a>.</p>
+  <div id="surfStatus" class="status muted">laden…</div>
+  <div class="row">
+   <label class="muted"><input type="checkbox" id="surfAll"> ook niet-rijbare ondergronden (vangrails, kegels…)</label>
+  </div>
+  <h3>Snel aanpassen</h3>
+  <div class="row">
+   <span class="muted">Grip wegen ×</span><input id="mulRoad" type="number" step="0.01" value="1" style="width:80px">
+   <span class="muted">Grip off-road ×</span><input id="mulOff" type="number" step="0.01" value="1" style="width:80px">
+   <span class="muted">Stuurgevoel ondergrond ×</span><input id="mulFfb" type="number" step="0.05" value="1" style="width:80px">
+   <button onclick="applyMul()">Toepassen</button>
+   <button onclick="preset('offroad')">Preset: meer grip off-road</button>
+   <button onclick="preset('feel')">Preset: meer stuurgevoel</button>
+   <button onclick="preset('orig')">Alles terug naar origineel</button>
+  </div>
+  <div id="surfTable" style="overflow:auto;margin-top:10px"></div>
+  <div class="row" style="margin-top:12px">
+   <button onclick="surfPreview()">Wijzigingen bekijken</button>
+   <button onclick="surfDownload()">Download als zip</button>
+   <button class="pri" onclick="surfInstall()">Installeren in de game</button>
+   <button class="danger" onclick="surfRemove()">Eigen versie uit mediapc verwijderen</button>
+  </div>
+  <div id="surfOut" class="status"></div>
+ </div>
+</section>
+
+<!-- ================================================================ FFB -->
+<section id="tab-ffb" class="hidden">
+ <div class="section">
+  <h2>Force feedback</h2>
+  <p class="muted">Per stuurmodel staat een profiel in <code>media/wheeltunablesettingspc.zip</code>; controllers en onbekende sturen gebruiken <code>media/ControllerFFB.ini</code>. Een aangepast profiel komt in <code>mediapc/</code>. <span class="warn">Nog niet in-game getest of de game de mediapc-versie van deze bestanden laadt.</span></p>
+  <div class="row"><select id="ffbSel" onchange="ffbLoad()"></select><span id="ffbState" class="muted"></span></div>
+  <div id="ffbTable" style="overflow:auto;margin-top:10px"></div>
+  <div class="row" style="margin-top:12px">
+   <button onclick="ffbPreview()">Wijzigingen bekijken</button>
+   <button onclick="ffbDownload()">Download als zip</button>
+   <button class="pri" onclick="ffbInstall()">Installeren in de game</button>
+   <button class="danger" onclick="ffbRemove()">Eigen versie verwijderen</button>
+  </div>
+  <div id="ffbOut" class="status"></div>
+ </div>
+</section>
+
+<!-- ================================================================ INPAKKEN -->
+<section id="tab-pack" class="hidden">
+ <div class="section">
+  <h2>Inpakken en installeren</h2>
+  <p class="muted">Pakt een automap (bijvoorbeeld je werkmap uit ForzaTechStudio) in als <code>&lt;mapnaam&gt;.zip</code> en zet die in <code>mediapc/Cars</code> van de game. Een bestaande zip wordt eerst hernoemd naar <code>.bak</code> (daarna <code>.bak.1</code>, <code>.bak.2</code>…), dus er gaat niets verloren. Zolang FH6 draait, is de knop geblokkeerd.</p>
+  <div class="row"><input id="packSrc" placeholder="map op de share, bv. Users/Jonas/Desktop/_MODS/BMW_E46M3_05" style="flex:1;min-width:320px"><button onclick="packBrowse($('packSrc').value)">Bladeren</button><button onclick="packCheck()">Controleren</button></div>
+  <div id="packBrowse"></div>
+  <div style="text-align:center;margin:18px 0">
+   <div id="packName" style="font-size:26px;font-weight:700;color:var(--blue);min-height:34px"></div>
+   <button id="packGo" class="pri" style="width:130px;height:130px;border-radius:50%;font-size:30px;background:#d93838;border-color:#d93838;color:#fff" onclick="packGo()">GO</button>
+   <div id="packLock" class="warn" style="margin-top:6px"></div>
+  </div>
+  <div id="packOut" class="status"></div>
+  <small>De game starten kan ModLab niet: die draait op een andere pc. Start hem na GO zelf.</small>
+ </div>
+</section>
+
+<!-- ================================================================ BACK-UPS -->
+<section id="tab-bak" class="hidden">
+ <div class="section"><h2>Back-ups</h2>
+  <p class="muted">Elk bestand dat ModLab in de game overschrijft of verwijdert, wordt eerst op de server bewaard.</p>
+  <button onclick="loadBackups()">Ververs</button><div id="bakList" style="margin-top:10px"></div><div id="bakOut" class="status"></div>
+ </div>
+</section>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error((j&&j.detail)||t||r.status);return j}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+function say(id,msg,cls){const e=$(id);e.className='status '+(cls||'');e.innerHTML=msg}
+async function dl(u,b,name){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});if(!r.ok){throw new Error((await r.json()).detail)}const bl=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=name;a.click()}
+let tab='tel';
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+ ['tel','surf','ffb','pack','bak'].forEach(t=>$('tab-'+t).classList.toggle('hidden',t!==tab));
+ if(tab==='surf'&&!SURF)loadSurf();if(tab==='ffb'&&!FFBL)loadFfbList();if(tab==='bak')loadBackups()});
+
+/* ------------------------------------------------------------------ telemetrie */
+let recOn=false;
+async function telTick(){
+ if(tab!=='tel')return;
+ try{const d=await api('/api/handling/telemetry/live');const s=d.status;
+  $('telPort').textContent=s.port;
+  let st=s.error?`<span class="bad">${esc(s.error)}</span>`:!s.listening?'<span class="warn">Telemetrie staat uit (MODLAB_TELEMETRY_PORT=0).</span>':
+   s.last_age_s===null?`Luistert op UDP-poort <b>${s.port}</b>, nog geen data ontvangen.`:
+   (s.last_age_s<2?`<span class="ok">● Data binnen</span> van ${esc(s.from)} · ${s.packets} pakketten`:`Laatste data ${s.last_age_s}s geleden van ${esc(s.from)} (${s.packets} pakketten)`);
+  if(s.bad_packets)st+=` · <span class="warn">${s.bad_packets} onbekende pakketten</span>`;
+  $('telStatus').innerHTML=st;recOn=!!s.recording;$('recBtn').textContent=recOn?'■ Opname stoppen':'● Rit opnemen (CSV)';
+  if(!d.car)return;
+  const c=d.car;$('telCar').innerHTML=`auto-ID <b>${c.ordinal}</b> · PI ${c.pi} (klasse ${c.class}) · ${c.drivetrain} · ${c.cylinders} cil.`;
+  $('telSpeed').textContent=Math.round(d.speed_kmh);$('telGear').textContent=d.gear===0?'R':d.gear;$('telRpm').textContent=Math.round(d.rpm);
+  $('telPower').textContent=`${d.power_kw} kW · ${d.torque_nm} Nm · boost ${d.boost_psi} psi`;
+  const i=d.inputs;$('inAcc').style.width=(i.accel/2.55)+'%';$('inBrk').style.width=(i.brake/2.55)+'%';
+  const sv=i.steer/127*50;$('inSteer').style.width=Math.abs(sv)+'%';$('inSteer').style.marginLeft=(sv<0?50+sv:50)+'%';
+  $('telG').textContent=`zijwaarts ${d.g_lat} g, lengte ${d.g_long} g`;
+  const dv=d.derived;$('telState').textContent=dv.cornering?dv.state:'rechtdoor';$('telState').className='state '+(dv.state==='onderstuur'?'warn':dv.state==='overstuur'?'bad':'ok');
+  $('telBal').textContent=`sliphoek voor ${dv.slip_front} · achter ${dv.slip_rear} · fase ${({entry:'insturen',mid:'midden',exit:'uitaccelereren'})[dv.phase]}`;
+  const names={FL:'Linksvoor',FR:'Rechtsvoor',RL:'Linksachter',RR:'Rechtsachter'};
+  $('telWheels').innerHTML=['FL','FR','RL','RR'].map(w=>{const x=d.wheels[w];const lim=Math.abs(x.combined)>1;
+   return `<div class="wheel"><b>${names[w]}</b> ${lim?'<span class="bad">over de grens</span>':''}<br>
+   slip-ratio ${x.slip_ratio} · sliphoek ${x.slip_angle} · gecombineerd <span class="${lim?'bad':''}">${x.combined}</span><br>
+   veerweg <div class="bar"><i style="width:${Math.min(100,x.susp*100)}%;background:${x.susp>=.99?'var(--bad)':'var(--blue)'}"></i></div>
+   band ${x.temp_c} °C ${x.rumble?'· rumble strip':''} ${x.puddle?'· plas':''}</div>`}).join('');
+  draw(d.history);
+ }catch(e){$('telStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}
+}
+function draw(h){const cv=$('telChart'),g=cv.getContext('2d'),W=cv.width,H=cv.height;g.clearRect(0,0,W,H);
+ g.strokeStyle='#393447';g.beginPath();g.moveTo(0,H/2);g.lineTo(W,H/2);g.stroke();if(!h||h.length<2)return;
+ const n=Math.min(h.length,600),pts=h.slice(-n);
+ pts.forEach((p,k)=>{const x=k/(600-1)*W,y=H/2-Math.max(-1,Math.min(1,p.balance))*H/2*0.95;
+  g.fillStyle=p.state==='onderstuur'?'#ffc45e':p.state==='overstuur'?'#ff6b6b':'#5db0ff';g.fillRect(x,y,2,2)});
+ g.fillStyle='#a9a2b6';g.font='12px system-ui';g.fillText('onderstuur',6,14);g.fillText('overstuur',6,H-6)}
+async function loadAnalysis(){try{const sel=$('telCarSel').value;const d=await api('/api/handling/telemetry/analysis'+(sel?'?ordinal='+sel:''));
+ $('telCarSel').innerHTML=d.cars.map(c=>`<option value="${c.ordinal}" ${c.ordinal==(sel||d.current)?'selected':''}>auto ${c.ordinal} · PI ${c.pi} · ${c.drivetrain} (${c.samples} samples)</option>`).join('');
+ const s=d.summary;if(!s){$('telSummary').textContent='Nog geen rijdata.';$('telAdvice').innerHTML='';return}
+ const p=x=>Math.round(x*100)+'%';
+ $('telSummary').innerHTML=`<table><tr><th></th><th>insturen</th><th>midden</th><th>uitaccelereren</th></tr>
+  <tr><td>onderstuur</td><td>${p(s.understeer.entry)}</td><td>${p(s.understeer.mid)}</td><td>${p(s.understeer.exit)}</td></tr>
+  <tr><td>overstuur</td><td>${p(s.oversteer.entry)}</td><td>${p(s.oversteer.mid)}</td><td>${p(s.oversteer.exit)}</td></tr>
+  <tr><td>bocht-samples</td><td>${s.corner_samples.entry}</td><td>${s.corner_samples.mid}</td><td>${s.corner_samples.exit}</td></tr></table>
+  <div class="muted" style="margin-top:6px">wielspin ${p(s.wheelspin)} · blokkeren voor ${p(s.lockup_front)} / achter ${p(s.lockup_rear)} · doorslaan voor ${p(s.bottoming_front)} / achter ${p(s.bottoming_rear)} · in de lucht ${p(s.airborne)} · topsnelheid ${s.top_speed_kmh} km/u · max ${s.max_power_kw} kW${s.tire_temp_avg_c?' · banden gem. '+s.tire_temp_avg_c.join(' / ')+' °C':''}</div>`;
+ $('telAdvice').innerHTML='<h3>Advies voor het tuningmenu</h3>'+s.advice.map(t=>`<div class="tip"><b>${esc(t.title)}</b><br><small>${esc(t.why)}</small>${t.steps.length?'<ul>'+t.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':''}</div>`).join('');
+ const r=await api('/api/handling/telemetry/recordings');$('telRecs').innerHTML=r.length?r.map(x=>`<a href="/api/handling/telemetry/recordings/${x.name}">${x.name}</a> <small>${Math.round(x.size/1024)} kB</small>`).join('<br>'):'geen';
+}catch(e){$('telSummary').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}
+async function telReset(){await post('/api/handling/telemetry/reset',{});loadAnalysis()}
+async function toggleRec(){await post('/api/handling/telemetry/record',{on:!recOn});telTick();loadAnalysis()}
+setInterval(telTick,250);setInterval(()=>{if(tab==='tel')loadAnalysis()},5000);telTick();loadAnalysis();
+
+/* ------------------------------------------------------------------ ondergrond */
+let SURF=null,PARAMS=[],EDIT={};
+async function loadSurf(){try{say('surfStatus','Game-map lezen…','muted');const d=await api('/api/handling/surfaces');SURF=d.surfaces;PARAMS=d.params;EDIT={};
+ const m=d.mediapc;let st=`Bron: ${esc(d.source)} · ${SURF.length} ondergronden. `;
+ if(!m.exists)st+='<span class="ok">Geen eigen versie in mediapc: de game gebruikt het origineel.</span>';
+ else if(m.valid)st+=`<span class="warn">Er staat al een eigen versie in <code>${esc(m.path)}</code>; die waarden zie je in de kolom "nu".</span>`;
+ else st+=`<span class="bad">De versie in <code>${esc(m.path)}</code> is kapot (${esc(m.error)}). Installeren vervangt hem door een geldige versie; "Eigen versie verwijderen" zet het origineel terug.</span>`;
+ say('surfStatus',st,'');renderSurf()}catch(e){say('surfStatus',esc(e.message),'bad')}}
+$('surfAll').onchange=()=>renderSurf();
+function renderSurf(){if(!SURF)return;const all=$('surfAll').checked;const list=SURF.filter(s=>all||s.driving);
+ $('surfTable').innerHTML=`<table><thead><tr><th>ondergrond</th>${PARAMS.map(p=>`<th title="${esc(p.hint)}">${esc(p.label)}</th>`).join('')}</tr></thead><tbody>`+
+ list.map(s=>`<tr><td><b>${esc(s.name)}</b><br><small>${esc(s.category)}</small></td>`+PARAMS.map(p=>{const o=s.params[p.key];if(o===undefined||o===null)return '<td><small>–</small></td>';
+  const v=(EDIT[s.name]||{})[p.key];const cur=s.current?s.current[p.key]:null;
+  return `<td><input type="number" step="any" min="${p.min}" max="${p.max}" value="${v??o}" class="${v!==undefined&&v!==o?'chg':''}" data-s="${esc(s.name)}" data-k="${p.key}" data-o="${o}">
+  <br><small>orig ${o}${cur!==null&&cur!==undefined&&cur!==o?' · nu '+cur:''}</small></td>`}).join('')+'</tr>').join('')+'</tbody></table>';
+ $('surfTable').querySelectorAll('input').forEach(i=>i.onchange=()=>{const v=parseFloat(i.value),o=parseFloat(i.dataset.o);EDIT[i.dataset.s]=EDIT[i.dataset.s]||{};
+  if(isNaN(v)||v===o)delete EDIT[i.dataset.s][i.dataset.k];else EDIT[i.dataset.s][i.dataset.k]=v;i.classList.toggle('chg',!isNaN(v)&&v!==o)})}
+function setVal(s,k,v){const o=s.params[k];if(o===undefined||o===null)return;v=Math.round(v*10000)/10000;EDIT[s.name]=EDIT[s.name]||{};if(v===o)delete EDIT[s.name][k];else EDIT[s.name][k]=v}
+function applyMul(){const r=+$('mulRoad').value||1,o=+$('mulOff').value||1,f=+$('mulFfb').value||1;
+ SURF.filter(s=>s.driving&&!/invisible/i.test(s.name)).forEach(s=>{const off=(s.params.OffRoadness||0)>0.5||s.category==='SoftWorld';const base=k=>((EDIT[s.name]||{})[k]??s.params[k]);
+  if(s.params.FrictionScale!=null)setVal(s,'FrictionScale',base('FrictionScale')*(off?o:r));
+  ['FrictionTorqueScale','SurfaceNoiseTorqueScale'].forEach(k=>{if(s.params[k]!=null)setVal(s,k,base(k)*f)})});renderSurf()}
+function preset(n){if(n==='orig'){EDIT={};renderSurf();return}
+ if(n==='offroad'){$('mulRoad').value=1;$('mulOff').value=1.1;$('mulFfb').value=1}
+ if(n==='feel'){$('mulRoad').value=1;$('mulOff').value=1;$('mulFfb').value=1.25}
+ applyMul()}
+function clean(e){const o={};for(const[s,p]of Object.entries(e))if(Object.keys(p).length)o[s]=p;return o}
+function changesHtml(files){return files.map(f=>`<b>${esc(f.target)}</b> (${f.size} bytes)${f.exists!==undefined?(f.exists?' · overschrijft bestaand bestand':' · nieuw bestand'):''}<br>`+(f.changes.length?'<pre>'+f.changes.map(c=>`${c.surface?c.surface+'.':''}${c.param}: ${c.old} → ${c.new}`).join('\n')+'</pre>':'<small>geen wijzigingen t.o.v. origineel</small>')).join('')}
+async function surfPreview(){try{const d=await post('/api/handling/preview',{kind:'surfaces',edits:clean(EDIT)});say('surfOut',changesHtml(d.files))}catch(e){say('surfOut',esc(e.message),'bad')}}
+async function surfDownload(){try{await dl('/api/handling/download',{kind:'surfaces',edits:clean(EDIT)},'modlab_handling_ondergrond.zip')}catch(e){say('surfOut',esc(e.message),'bad')}}
+async function surfInstall(){try{const b={kind:'surfaces',edits:clean(EDIT)};const d=await post('/api/handling/install',{...b,dry_run:true});
+ if(!confirm('Dit schrijft naar de game-map:\n'+d.files.map(f=>f.target+' ('+f.changes.length+' wijzigingen)').join('\n')+'\n\nEen bestaand bestand gaat eerst naar de back-ups. Doorgaan?'))return;
+ const r=await post('/api/handling/install',{...b,dry_run:false});say('surfOut',`<span class="ok">Geïnstalleerd.</span> Back-up: ${esc(r.backup)}. Herstart de game om het te testen.`);loadSurf()}catch(e){say('surfOut',esc(e.message),'bad')}}
+async function surfRemove(){if(!confirm('De eigen versie in mediapc/Physics verwijderen (met back-up)? De game gebruikt dan het origineel.'))return;
+ try{const r=await post('/api/handling/remove',{kind:'surfaces'});say('surfOut',r.removed?`<span class="ok">Verwijderd.</span> Back-up: ${esc(r.backup)}`:esc(r.note));loadSurf()}catch(e){say('surfOut',esc(e.message),'bad')}}
+
+/* ------------------------------------------------------------------ FFB */
+let FFBL=null,FFB=null,FEDIT={};
+async function loadFfbList(){try{const d=await api('/api/handling/ffb');FFBL=d.profiles;
+ $('ffbSel').innerHTML=FFBL.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}${p.override?' (aangepast)':''}</option>`).join('');ffbLoad()}catch(e){say('ffbOut',esc(e.message),'bad')}}
+async function ffbLoad(){try{FEDIT={};FFB=await api('/api/handling/ffb/'+encodeURIComponent($('ffbSel').value));
+ $('ffbState').innerHTML=`${esc(FFB.src)} → ${esc(FFB.target)}`+(FFB.override?' · <span class="warn">eigen versie aanwezig</span>':'');
+ $('ffbTable').innerHTML='<table><thead><tr><th>parameter</th><th>origineel</th><th>nu</th><th>nieuw</th><th>uitleg</th></tr></thead><tbody>'+
+ FFB.params.map(p=>{const ro=['VendorProduct','FirwareVersion','FriendlyName'].includes(p.key);
+  return `<tr><td>${esc(p.key)}</td><td>${esc(p.value)}</td><td>${p.current!==null&&p.current!==p.value?'<b>'+esc(p.current)+'</b>':'<small>=</small>'}</td>
+  <td>${ro?'<small>vast</small>':`<input data-k="${esc(p.key)}" data-o="${esc(p.value)}" value="${esc(p.value)}">`}</td><td><small>${esc(p.hint||'')}</small></td></tr>`}).join('')+'</tbody></table>';
+ $('ffbTable').querySelectorAll('input').forEach(i=>i.onchange=()=>{if(i.value.trim()===i.dataset.o)delete FEDIT[i.dataset.k];else FEDIT[i.dataset.k]=i.value.trim();i.classList.toggle('chg',i.value.trim()!==i.dataset.o)})}catch(e){say('ffbOut',esc(e.message),'bad')}}
+const fb=()=>({kind:'ffb',profile:$('ffbSel').value,edits:FEDIT});
+async function ffbPreview(){try{const d=await post('/api/handling/preview',fb());say('ffbOut',changesHtml(d.files))}catch(e){say('ffbOut',esc(e.message),'bad')}}
+async function ffbDownload(){try{await dl('/api/handling/download',fb(),'modlab_handling_ffb.zip')}catch(e){say('ffbOut',esc(e.message),'bad')}}
+async function ffbInstall(){try{const d=await post('/api/handling/install',{...fb(),dry_run:true});
+ if(!confirm('Dit schrijft naar de game-map:\n'+d.files.map(f=>f.target+' ('+f.changes.length+' wijzigingen)').join('\n')+'\n\nDoorgaan?'))return;
+ const r=await post('/api/handling/install',{...fb(),dry_run:false});say('ffbOut',`<span class="ok">Geïnstalleerd.</span> Back-up: ${esc(r.backup)}`);loadFfbList()}catch(e){say('ffbOut',esc(e.message),'bad')}}
+async function ffbRemove(){if(!confirm('Eigen versie van dit profiel verwijderen (met back-up)?'))return;
+ try{const r=await post('/api/handling/remove',{kind:'ffb',profile:$('ffbSel').value});say('ffbOut',r.removed?`<span class="ok">Verwijderd.</span> Back-up: ${esc(r.backup)}`:esc(r.note));loadFfbList()}catch(e){say('ffbOut',esc(e.message),'bad')}}
+
+/* ------------------------------------------------------------------ inpakken */
+$('packSrc').value=localStorage.getItem('packSrc')||'';
+$('packSrc').oninput=()=>{localStorage.setItem('packSrc',$('packSrc').value);$('packName').textContent=$('packSrc').value.split(/[\\/]/).filter(Boolean).pop()||''};
+$('packSrc').oninput();
+async function packBrowse(path){try{const d=await post('/api/handling/pack/browse',{path:path||''});
+ $('packBrowse').innerHTML='<div class="card" style="margin-top:8px"><b>/'+esc(d.path)+'</b> · '+d.files+' bestanden'+(d.looks_like_car?' <span class="ok">✓ bevat een .carbin</span>':'')+
+ (d.path?' <button onclick="packPick(\''+esc(d.path).replace(/'/g,"\\'")+'\')">Kies deze map</button>':'')+'<br>'+
+ (d.parent!==null?'<a href="#" data-p="'+esc(d.parent)+'">⬆ ..</a><br>':'')+d.dirs.map(x=>'<a href="#" data-p="'+esc(d.path?d.path+'/'+x:x)+'">📁 '+esc(x)+'</a>').join('<br>')+'</div>';
+ $('packBrowse').querySelectorAll('a[data-p]').forEach(a=>a.onclick=e=>{e.preventDefault();packBrowse(a.dataset.p)})}catch(e){say('packOut',esc(e.message),'bad')}}
+function packPick(p){$('packSrc').value=p;$('packSrc').oninput();$('packBrowse').innerHTML='';packCheck()}
+async function packCheck(){try{say('packOut','Controleren…','muted');const d=await post('/api/handling/pack',{source:$('packSrc').value,dry_run:true});
+ $('packGo').disabled=!!d.running||!!d.target_locked;$('packGo').style.background=$('packGo').disabled?'#555':'#d93838';
+ $('packLock').textContent=d.running?'FH6 draait: sluit de game eerst.':d.target_locked?'De zip is in gebruik door een ander programma.':(d.running===null?'Kon niet controleren of FH6 draait.':'');
+ say('packOut',`${d.files} bestanden in ${d.dirs} submappen (${(d.bytes/1e6).toFixed(1)} MB) → <code>${esc(d.target)}</code>`+(d.exists?` · bestaande zip wordt <code>${esc(d.bak.split('/').pop())}</code>`:' · nieuw bestand')+(d.carbin?'':' · <span class="warn">geen .carbin gevonden: is dit wel een automap?</span>'));return d}catch(e){say('packOut',esc(e.message),'bad')}}
+async function packGo(){const d=await packCheck();if(!d||d.running||d.target_locked)return;
+ if(!confirm(`${d.name}.zip maken en in ${d.target} zetten?`))return;
+ try{say('packOut','Inpakken en schrijven…','muted');const r=await post('/api/handling/pack',{source:$('packSrc').value,dry_run:false});
+ say('packOut','<span class="ok">Klaar.</span><pre>'+esc(r.log.join('\n'))+'</pre>')}catch(e){say('packOut',esc(e.message),'bad')}}
+setInterval(()=>{if(tab==='pack'&&$('packSrc').value)packCheck()},10000);
+
+/* ------------------------------------------------------------------ back-ups */
+async function loadBackups(){try{const d=await api('/api/handling/backups');
+ $('bakList').innerHTML=d.length?'<table><tr><th>id</th><th>wat</th><th>overschreven</th><th>nieuw</th><th></th></tr>'+d.map(b=>`<tr><td>${esc(b.id)}</td><td>${esc(b.label)}${b.error?' <span class="bad">'+esc(b.error)+'</span>':''}</td><td>${b.overwritten}</td><td>${b.added}</td>
+ <td>${b.restored?'<small>teruggezet</small>':`<button onclick="restore('${esc(b.id)}')">Terugzetten</button>`}</td></tr>`).join('')+'</table>':'<span class="muted">nog geen back-ups</span>'}catch(e){say('bakOut',esc(e.message),'bad')}}
+async function restore(id){if(!confirm('Back-up '+id+' terugzetten?'))return;try{const r=await post('/api/handling/restore',{id});say('bakOut','<span class="ok">Teruggezet.</span><pre>'+esc(r.actions.join('\n'))+'</pre>');loadBackups()}catch(e){say('bakOut',esc(e.message),'bad')}}
+</script></body></html>

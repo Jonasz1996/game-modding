@@ -11,8 +11,16 @@ ModLab bundelt Jonas' modding-tools achter één webpagina:
   analyseren, Idle/Acc/Dec-stukken knippen, loops en granules bouwen, MS-ADPCM-zip + EngineSynth-xml maken,
   vergelijken met het origineel en (met back-up) in de game-map zetten inclusief `zipmanifest.user.xml`.
   Onder de motorkap draait de CLI-tool `vendor/fh6synth`.
+- **FH6 Handling** (`plugins/fh6_handling.py`): live telemetrie via de officiële Data Out (UDP) met
+  tuning-advies, editor voor grip/stuurgevoel per ondergrond (`NatalSurfaceTypes.xml`) en force feedback per
+  stuur, en "Inpakken en installeren" van een automap naar `mediapc/Cars` (zoals FTS Zipper). Versleutelde
+  game-bestanden (o.a. `gamedbRC.slt`) worden bewust niet ontsleuteld. Test: `python tests/test_fh6_handling.py`.
 - **ReShade** (`plugins/reshade.py`): preset-builder met INI-editor en bestandsbeheer.
 - **Audio-bibliotheek**: originele en gemodde bestanden naast elkaar bewaren en vergelijken.
+
+### FH6 telemetrie aanzetten
+
+In FH6: Settings → HUD and Gameplay → Data Out = On, IP = de machine waar ModLab draait, poort 5685 (`MODLAB_TELEMETRY_PORT`, 0 = uit). `docker-compose.yaml` zet UDP 5685 open; staat er een firewall op de server, laat UDP 5685 vanaf de game-pc toe.
 
 ## Zip-methode 22 (originele game-zips)
 
@@ -34,6 +42,7 @@ Gewone zip-methodes (Stored, Deflate, Deflate64, BZip2, LZMA, Zstandard) worden 
 │   ├── fh6_audio.py        # audio-analyse, review-banks, Freesound, YouTube, automod
 │   ├── audio_workbench.py  # stap-voor-stap werkbank (importeren, bouwen, vergelijken)
 │   ├── fh6_cars.py         # game-koppeling (SMB/lokaal), autolijst, installeren met back-up
+│   ├── fh6_handling.py     # telemetrie + tuning-advies, ondergrond/FFB-editor, auto inpakken
 │   └── reshade.py
 ├── ui/                 # statische frontend (fh6-audio.html is de hoofdpagina voor audio)
 ├── vendor/fh6synth/    # CLI-tool, in de container gekopieerd naar /app/tools/fh6synth
