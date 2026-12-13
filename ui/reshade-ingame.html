@@ -135,7 +135,7 @@ I18N.add({
  sSource:{nl:'Game-bron',en:'Game source'}, sRunning:{nl:'FH6 draait',en:'FH6 running'},
  sIni:{nl:'ReShade.ini',en:'ReShade.ini'}, sPair:{nl:'Screenshotpaar (before/after)',en:'Screenshot pair (before/after)'},
  sPresetFile:{nl:'Preset bij screenshot',en:'Preset with screenshot'}, sShots:{nl:'Screenshotmap',en:'Screenshot folder'},
- sActive:{nl:'Actieve preset',en:'Active preset'}, sKeys:{nl:'Toetsen',en:'Keys'},
+ sActive:{nl:'Actieve preset',en:'Active preset'},sNoActive:{nl:'geen (PresetPath ontbreekt in ReShade.ini; kies een preset in de overlay)',en:'none (PresetPath missing in ReShade.ini; pick a preset in the overlay)'}, sKeys:{nl:'Toetsen',en:'Keys'},
  sSkip:{nl:'SkipLoadingDisabledEffects',en:'SkipLoadingDisabledEffects'},
  yes:{nl:'ja',en:'yes'}, no:{nl:'nee',en:'no'}, unknown:{nl:'onbekend (lokale bron)',en:'unknown (local source)'},
  notFound:{nl:'niet gevonden: controleer de ReShade-map',en:'not found: check the ReShade folder'},
@@ -249,7 +249,7 @@ function renderStatus(){const s=ST,sc=s.screenshot||{},yn=v=>v==='1'?`<span clas
  if(s.reshade_ini){
   h+=`<b>${T('sPair')}</b><span>${yn(sc.SaveBeforeShot)}</span><b>${T('sPresetFile')}</b><span>${yn(sc.SavePresetFile)}</span>`+
    `<b>${T('sShots')}</b><span>${s.shots_dir==null?`<span class="bad">${esc(s.shots_raw)}: ${T('absPath')}</span>`:esc(s.shots_dir||'.')+(s.shots_in_root?` <span class="warn">${T('inRoot')}</span>`:'')}</span>`+
-   `<b>${T('sActive')}</b><span>${esc(s.preset_path||'-')}</span>`+
+   `<b>${T('sActive')}</b><span>${esc(s.preset_path?s.preset_path.split('/').pop():(s.preset_external||s.preset_raw||T('sNoActive')))}</span>`+
    `<b>${T('sKeys')}</b><span>${T('keysTxt',{s:key(s.keys.KeyScreenshot,'kPrint'),o:key(s.keys.KeyOverlay,'kHome'),e:key(s.keys.KeyEffects),r:key(s.keys.KeyReload)})}</span>`+
    `<b>${T('sSkip')}</b><span>${s.skip_disabled?`<span class="ok">1</span>`:`<span class="warn">0</span>`}</span>`;
  }

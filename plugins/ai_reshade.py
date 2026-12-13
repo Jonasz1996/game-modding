@@ -103,11 +103,14 @@ def _key_lookup(name: str) -> str | None:
     return None
 
 
-def catalog_prompt(effects=None) -> str:
+def catalog_prompt(effects=None, defaults=True) -> str:
+    """Catalogus voor het model. Bij het bewerken zonder standaardwaarden: anders kopieert het model die terug
+    (zo werd MaxFogFactor 0.22 -> 0.8 en FogColor grijs bij 'warmer')."""
     out = {}
     for k in effects or ORDER:
         c = CATALOG[k]
-        out[k] = {"what": c["what"], "params": {p: {"min": v[1], "max": v[2], "default": v[3], "about": v[4]}
+        out[k] = {"what": c["what"], "params": {p: ({"min": v[1], "max": v[2], "default": v[3], "about": v[4]} if defaults
+                                                    else {"min": v[1], "max": v[2], "about": v[4]})
                                                 for p, v in c["params"].items()}}
     return json.dumps(out, separators=(",", ":"))
 
@@ -122,7 +125,11 @@ COLOUR_GUIDE = (
     "'iets warmer' -> {\"technique\": \"Lightroom@qUINT_lightroom.fx\", \"params\": "
     "{\"LIGHTROOM_GLOBAL_TEMPERATURE\": 0.15}}; "
     "'warme zonsondergang' -> Lightroom TEMPERATURE 0.25 + LiftGammaGain RGB_Gain [1.06,1.0,0.9], RGB_Lift [1.02,1.0,0.97]; "
-    "'koel en helder' -> Lightroom TEMPERATURE -0.15, EXPOSURE 0.1.")
+    "'koel en helder' -> Lightroom TEMPERATURE -0.15, EXPOSURE 0.1. "
+    "'zachter' / 'softer' means LESS contrast and LESS sharpening (lower Curves Contrast, LIGHTROOM_GLOBAL_CONTRAST, "
+    "CAS Sharpening), never more. 'contrastrijker' / 'more contrast' means raising contrast; it is NOT a reason to "
+    "remove effects. Do not touch fog (AdaptiveFog), ambient occlusion (MXAO) or bloom unless the description is "
+    "about haze/fog/mist, shadows/depth or glow/lights. Only remove an effect when the description asks for it.")
 
 
 def build_prompt(description: str, instruction: str, base_text: str | None, max_effects: int) -> tuple[str, str]:
@@ -131,13 +138,15 @@ def build_prompt(description: str, instruction: str, base_text: str | None, max_
         "\"summary_en\": English 1-2 sentences, \"effects\": [{\"technique\": key from the catalogue, "
         "\"params\": {param: value}}], \"remove\": [catalogue keys or technique names to switch off]}. "
         f"Use at most {max_effects} effects, only keys and params from this catalogue, values within min/max. "
-        "List effects in the order they should run. Catalogue: " + catalog_prompt())
+        "List effects in the order they should run. Catalogue: " + catalog_prompt(defaults=not base_text))
     if base_text:
         secs = RI.ini_sections(base_text)
         techs = RI.split_list(secs.get("", {}).get("Techniques", ""))
         cur = {t: secs.get(RI.tech_file(t)[1], {}) for t in techs}
-        user = ("Change this existing preset. Keep what fits, tune values, add or remove effects as needed. "
-                "Only list effects you add or change in 'effects'; list effects to switch off in 'remove'.\n"
+        user = ("Change this existing preset. Keep everything that the wanted look does not mention. "
+                "Only list effects you add or change in 'effects', and in 'params' ONLY the parameters you change "
+                "(never repeat unchanged values). Effects that are not in the catalogue stay as they are: do not "
+                "list them. Put an effect in 'remove' only if the wanted look asks to switch it off.\n"
                 f"Current effects and values: {json.dumps(cur)}\n\nWanted look: {description}")
     else:
         user = f"Create a new preset. Wanted look: {description}"
@@ -161,7 +170,7 @@ def _fmt(typ, v):
     return f"{v:.6f}"
 
 
-def normalize(plan: dict, max_effects: int, shader_info: dict | None = None) -> tuple[dict, list]:
+def normalize(plan: dict, max_effects: int, shader_info: dict | None = None, base_techs=None) -> tuple[dict, list]:
     """Model-antwoord -> {effects: [(key, {param: value})], remove: [key], name, summaries}; plus waarschuwingen.
     Onbekende effecten/parameters vallen weg, waarden worden binnen de grenzen gezet."""
     warn = []
@@ -171,9 +180,13 @@ def normalize(plan: dict, max_effects: int, shader_info: dict | None = None) -> 
     for e in plan.get("effects") or []:
         if not isinstance(e, dict):
             continue
-        k = _key_lookup(str(e.get("technique") or e.get("file") or ""))
+        name = str(e.get("technique") or e.get("file") or "").strip()
+        k = _key_lookup(name)
         if not k:
-            warn.append(f"onbekend effect overgeslagen: {str(e.get('technique'))[:60]}")
+            low = name.lower()
+            in_base = any(low in (t.lower(), t.split("@")[0].lower(), RI.tech_file(t)[1].lower()) for t in base_techs or [])
+            if name and low not in ("none", "null") and not in_base:  # effect uit de basis: blijft gewoon staan
+                warn.append(f"onbekend effect overgeslagen: {name[:60]}")
             continue
         if k in seen:
             continue
@@ -283,6 +296,93 @@ def render_edit(base_text: str, norm: dict) -> str:
     return text
 
 
+SOFT_RE = re.compile(r"zacht|softer|\bsoft\b|minder contrast|less contrast|minder scherp|less sharp|dromerig|dreamy", re.I)
+CONTRAST_RE = re.compile(r"contrastrijk|meer contrast|more contrast|punchy|krachtiger", re.I)
+WARM_RE = re.compile(r"warm", re.I)
+COOL_RE = re.compile(r"koel|koud|\bcool|\bcold|kouder", re.I)
+FOG_RE = re.compile(r"mist|fog|haze|nevel|waas|atmosf|diepte|depth", re.I)
+AO_RE = re.compile(r"schaduw|shadow|\bao\b|occlusion|diepte|depth", re.I)
+BLOOM_RE = re.compile(r"bloom|gloed|glow|licht|light|verblind|blinding|tunnel", re.I)
+REMOVE_RE = re.compile(r"zonder|geen|\bweg\b|verwijder|uitzetten|\buit\b|remove|without|\bno\b|minder effecten|fewer effects",
+                       re.I)
+CONTRAST_P = {("Curves@Curves.fx", "Contrast"), ("Lightroom@qUINT_lightroom.fx", "LIGHTROOM_GLOBAL_CONTRAST")}
+SHARP_P = {("ContrastAdaptiveSharpen@CAS.fx", "Sharpening"), ("Clarity2@Clarity2.fx", "ClarityStrengthTwo")}
+TEMP_P = ("Lightroom@qUINT_lightroom.fx", "LIGHTROOM_GLOBAL_TEMPERATURE")
+MAX_REMOVE_UNASKED = 0
+
+
+def _base_val(base_secs, k, p):
+    v = (base_secs.get(k.split("@")[1]) or {}).get(p)
+    if v is None:
+        return None
+    try:
+        nums = [float(x) for x in v.split(",")]
+    except ValueError:
+        return None
+    return nums if len(nums) > 1 else nums[0]
+
+
+def guard(norm: dict, base_text: str | None, description: str) -> list:
+    """Houd het model bij de beschrijving: geen teruggekopieerde standaardwaarden, geen effecten die de beschrijving
+    niet noemt (mist/AO/bloom), richting van contrast/scherpte/temperatuur, geen ongevraagd schrappen.
+    Past norm ter plaatse aan en geeft waarschuwingen terug."""
+    warn = []
+    d = description or ""
+    base_secs = RI.ini_sections(base_text) if base_text else {}
+    base_techs = RI.split_list(base_secs.get("", {}).get("Techniques", "")) if base_text else []
+    in_base = {_key_lookup(t) for t in base_techs} - {None}
+    untouched = []
+    if not FOG_RE.search(d):
+        untouched.append("AdaptiveFog@AdaptiveFog.fx")
+    if not AO_RE.search(d):
+        untouched.append("MXAO@qUINT_mxao.fx")
+    if not BLOOM_RE.search(d):
+        untouched.append("Bloom@qUINT_bloom.fx")
+    out = []
+    for k, vals in norm["effects"]:
+        spec = CATALOG[k]["params"]
+        if k in untouched and (k in in_base or base_text):
+            if vals:
+                warn.append(f"{k.split('@')[0]}: niet aangepast (de beschrijving gaat niet over "
+                            f"{'mist' if 'Fog' in k else 'schaduw/diepte' if 'MXAO' in k else 'gloed/licht'})")
+            continue
+        keep = {}
+        for p, v in vals.items():
+            bv = _base_val(base_secs, k, p) if k in in_base else None
+            dflt = spec[p][3]
+            if bv is not None and v == dflt and bv != dflt:
+                continue  # standaardwaarde teruggekopieerd i.p.v. een echte wijziging
+            ref = bv if bv is not None else dflt
+            if not isinstance(ref, list) and not isinstance(v, list):
+                up, down = v > ref + 1e-6, v < ref - 1e-6
+                if SOFT_RE.search(d) and up and ((k, p) in CONTRAST_P or (k, p) in SHARP_P):
+                    warn.append(f"{p}: niet verhoogd ({ref:g} -> {v:g}), want 'zachter' = minder contrast/scherpte")
+                    continue
+                if CONTRAST_RE.search(d) and down and (k, p) in CONTRAST_P:
+                    warn.append(f"{p}: niet verlaagd ({ref:g} -> {v:g}), want 'contrastrijker'")
+                    continue
+                if (k, p) == TEMP_P and ((WARM_RE.search(d) and down) or (COOL_RE.search(d) and up)):
+                    warn.append(f"{p}: verkeerde richting ({ref:g} -> {v:g}) genegeerd")
+                    continue
+            keep[p] = v
+        if k in in_base and not keep:
+            continue
+        out.append((k, keep))
+    norm["effects"] = out
+    if base_text and norm["remove"]:
+        present = [r for r in norm["remove"] if any(r.lower() in (t.lower(), t.split("@")[0].lower()) for t in base_techs)]
+        if not REMOVE_RE.search(d) and len(present) > MAX_REMOVE_UNASKED:
+            warn.append(f"het model wilde {len(present)} effect(en) uitzetten zonder dat de beschrijving daarom vraagt; "
+                        "die blijven staan: " + ", ".join(p.split("@")[0] for p in present[:12]))
+            norm["remove"] = []
+        elif present:
+            warn.append("uitgezet: " + ", ".join(p.split("@")[0] for p in present))
+            norm["remove"] = present
+        else:
+            norm["remove"] = []
+    return warn
+
+
 def unified(a: str, b: str, name_a="origineel", name_b="AI-kopie") -> str:
     return "".join(difflib.unified_diff(a.replace("\r\n", "\n").splitlines(True),
                                         b.replace("\r\n", "\n").splitlines(True), name_a, name_b, n=2))
@@ -296,7 +396,9 @@ def generate(llm, description: str, instruction: str, base_text: str | None = No
     system, user = build_prompt(description, instruction, base_text, max_effects)
     from plugins.ai_core import extract_json
     raw = llm(system, user)
-    norm, warn = normalize(extract_json(raw), max_effects, shader_info)
+    base_techs = RI.split_list(RI.ini_sections(base_text).get("", {}).get("Techniques", "")) if base_text else None
+    norm, warn = normalize(extract_json(raw), max_effects, shader_info, base_techs)
+    warn += guard(norm, base_text, description)
     if not norm["effects"] and not norm["remove"]:
         raise ValueError("het model stelde geen bruikbare effecten voor; probeer een andere beschrijving of model")
     ini = render_edit(base_text, norm) if base_text else render_new(norm, description)

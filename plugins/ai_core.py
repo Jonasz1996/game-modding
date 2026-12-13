@@ -20,7 +20,8 @@ from pathlib import Path
 
 CONNECT_TIMEOUT = float(os.environ.get("MODLAB_AI_CONNECT_S", "1.5"))
 DEFAULT_NUM_CTX = 8192
-LLM_TIMEOUT = float(os.environ.get("MODLAB_AI_LLM_S", "300"))
+LLM_TIMEOUT = float(os.environ.get("MODLAB_AI_LLM_S", "180"))
+DEFAULT_NUM_PREDICT = 1500
 HEALTH_TTL = 10.0
 
 DEFAULT_OLLAMA = os.environ.get("MODLAB_OLLAMA_URL", "http://192.168.10.151:11434")
@@ -32,6 +33,10 @@ URL_RE = re.compile(r"https?://[A-Za-z0-9._:\[\]-]+(/[A-Za-z0-9._/-]*)?")
 
 class AIUnavailable(Exception):
     """De gekozen AI (Ollama, cloud of worker) is nu niet bereikbaar."""
+
+
+class AITimeout(RuntimeError):
+    """De AI is bereikbaar maar antwoordde niet op tijd: de taak mislukt zichtbaar (niet stil herhalen)."""
 
 
 class AIBusy(Exception):
@@ -195,8 +200,11 @@ def _req():
 def http_json(method, url, *, timeout=None, **kw):
     """HTTP met korte connect-timeout. Gooit AIUnavailable als de host niet antwoordt."""
     rq = _req()
+    read_s = timeout or 10
     try:
-        r = rq.request(method, url, timeout=(CONNECT_TIMEOUT, timeout or 10), **kw)
+        r = rq.request(method, url, timeout=(CONNECT_TIMEOUT, read_s), **kw)
+    except rq.ReadTimeout:  # wel verbonden, maar geen antwoord op tijd: geen 'niet bereikbaar'
+        raise AITimeout(f"geen antwoord binnen {int(read_s)} s") from None
     except (rq.ConnectionError, rq.Timeout) as e:
         raise AIUnavailable(f"{type(e).__name__}") from None
     return r
@@ -270,16 +278,23 @@ def chat(provider: dict, model: str, system: str, user: str, *, key: str = "", w
     if typ == "ollama":
         # num_ctx: Ollama knipt anders af op 2048 tokens (dan valt het JSON-schema weg);
         # think: false: denkmodellen (qwen3.x) zetten hun antwoord anders in message.thinking
+        # num_predict: bovengrens op de antwoordlengte, zodat een taak niet minutenlang blijft doorschrijven
         body = {"model": model, "stream": False, "keep_alive": provider.get("keep_alive", "5m"), "think": False,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                 "options": {"temperature": temperature,
-                            "num_ctx": int(provider.get("num_ctx") or DEFAULT_NUM_CTX)}}
+                            "num_ctx": int(provider.get("num_ctx") or DEFAULT_NUM_CTX),
+                            "num_predict": int(provider.get("num_predict") or DEFAULT_NUM_PREDICT)}}
         if want_json:
             body["format"] = "json"
-        r = http_json("POST", url + "/api/chat", json=body, timeout=LLM_TIMEOUT)
-        if r.status_code == 400 and "think" in r.text.lower():  # oudere Ollama of model zonder denkmodus
-            body.pop("think", None)
-            r = http_json("POST", url + "/api/chat", json=body, timeout=LLM_TIMEOUT)
+        tmo = float(provider.get("timeout_s") or LLM_TIMEOUT)
+        try:
+            r = http_json("POST", url + "/api/chat", json=body, timeout=tmo)
+            if r.status_code == 400 and "think" in r.text.lower():  # oudere Ollama of model zonder denkmodus
+                body.pop("think", None)
+                r = http_json("POST", url + "/api/chat", json=body, timeout=tmo)
+        except AITimeout:
+            raise AITimeout(f"Ollama ({model}) antwoordde niet binnen {int(tmo)} s; de taak is afgebroken. "
+                            "Probeer een kleiner model, of verhoog de time-out op de AI-pagina.") from None
         if r.status_code != 200:
             raise RuntimeError(f"Ollama gaf {r.status_code}: {r.text[:200]}")
         msg = r.json().get("message") or {}

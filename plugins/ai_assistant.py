@@ -38,10 +38,11 @@ HERE = Path(__file__).resolve().parent.parent
 BUILTIN_RESHADE = HERE / "reshade"
 
 DEFAULT_CFG = {
-    "ollama": {"url": A.DEFAULT_OLLAMA, "keep_alive": "5m", "num_ctx": A.DEFAULT_NUM_CTX},
+    "ollama": {"url": A.DEFAULT_OLLAMA, "keep_alive": "5m", "num_ctx": A.DEFAULT_NUM_CTX,
+               "num_predict": A.DEFAULT_NUM_PREDICT, "timeout_s": int(A.LLM_TIMEOUT), "share": "wait"},
     "cloud": {"type": "anthropic", "url": "", "model": "", "key_enc": ""},
     "worker": {"url": A.DEFAULT_WORKER, "min_free_mb": 2500},
-    "window": {"mode": "always", "start": "01:00", "end": "17:00", "minutes": "15-20,35-45", "paused": False},
+    "window": {"mode": "minutes", "start": "01:00", "end": "17:00", "minutes": "15-20,35-45", "paused": False},
     "free_vram": True,
     "plugins": {
         "reshade": {"enabled": True, "provider": "ollama", "model": "", "instruction": "", "max_effects": 8},
@@ -141,10 +142,36 @@ def register(app, C):
                 return True, ""
         return False, f"te weinig vrij VRAM ({free} MB vrij, {need_mb} MB nodig)"
 
+    def ollama_gpu_check(plugin):
+        """(mag het?, reden). De GPU (8 GB) past maar één model. Zit er een model van een andere dienst in het VRAM
+        en is ons model nog niet geladen, dan zou Ollama dat andere model verdringen: dan wachten (instelling
+        'share' = 'wait'). ModLab laadt zelf nooit modellen van andere diensten uit."""
+        cfg = load()
+        if cfg["ollama"].get("share", "wait") != "wait":
+            return True, ""
+        url = cfg["ollama"]["url"]
+        model = ollama_model(plugin)
+        try:
+            loaded = A.ollama_ps(url)
+        except A.AIUnavailable:
+            return False, "AI niet bereikbaar"
+        if any(_same(m["name"], model) for m in loaded):
+            return True, ""
+        mine = own_models() | {model}
+        others = [m for m in loaded if not any(_same(m["name"], o) for o in mine) and (m.get("vram") or 0) > 0]
+        if not others:
+            return True, ""
+        names = ", ".join(m["name"] for m in others)
+        return False, f"GPU in gebruik door een andere dienst ({names})"
+
     def ready(job):
         prov = job.get("target") or "ollama"
         if prov == "ollama":
             h = h_ollama()
+            if h.get("ok") and job.get("kind") in ("reshade", "audio"):
+                ok, why = ollama_gpu_check(job["kind"])
+                if not ok:
+                    return False, why
         elif prov == "worker":
             h = h_worker()
             if h.get("ok") and job.get("kind") == "upscale":
@@ -171,14 +198,16 @@ def register(app, C):
         used |= {p.get("model") for p in cfg["plugins"].values() if p.get("provider") == "ollama" and p.get("model")}
         return {m for m in used if m}
 
-    def mark_used(model):
-        if model and model not in own_models():
-            with lock:
-                try:
-                    used = json.loads(used_file.read_text())
-                except (OSError, ValueError):
-                    used = []
-                used_file.write_text(json.dumps(sorted(set(used) | {model})))
+    def mark_used(*models):
+        """Onthoud elk model dat ModLab gebruikt of instelt, ook nadat de instelling weer verandert."""
+        with lock:
+            try:
+                used = set(json.loads(used_file.read_text()))
+            except (OSError, ValueError):
+                used = set()
+            new = used | {m for m in models if m}
+            if new != used:
+                used_file.write_text(json.dumps(sorted(new)))
 
     def _same(a, b):  # 'qwen2.5' en 'qwen2.5:latest' zijn hetzelfde model
         n = lambda x: x if ":" in x else x + ":latest"  # noqa: E731
@@ -205,6 +234,13 @@ def register(app, C):
                 pass
 
     # ---------------------------------------------------------------- LLM
+    def ollama_model(plugin):
+        model = load()["plugins"][plugin].get("model")
+        if not model:
+            models = (h_ollama().get("models") or [])
+            model = models[0] if models else ""
+        return model
+
     def llm_for(plugin):
         cfg = load()
         p = cfg["plugins"][plugin]
@@ -213,16 +249,15 @@ def register(app, C):
             c = cfg["cloud"]
             model = p.get("model") or c.get("model")
             return lambda s, u: A.chat({"type": c["type"], "url": c.get("url", "")}, model, s, u, key=key())
-        model = p.get("model")
-        if not model:
-            models = (h_ollama().get("models") or [])
-            model = models[0] if models else ""
+        model = ollama_model(plugin)
         if cfg.get("free_vram"):
             free_worker()
         mark_used(model)
         o = cfg["ollama"]
         return lambda s, u: A.chat({"type": "ollama", "url": o["url"], "keep_alive": o.get("keep_alive", "5m"),
-                                    "num_ctx": o.get("num_ctx") or A.DEFAULT_NUM_CTX}, model, s, u)
+                                    "num_ctx": o.get("num_ctx") or A.DEFAULT_NUM_CTX,
+                                    "num_predict": o.get("num_predict") or A.DEFAULT_NUM_PREDICT,
+                                    "timeout_s": o.get("timeout_s") or A.LLM_TIMEOUT}, model, s, u)
 
     # ---------------------------------------------------------------- taken
     def t_reshade(job):
@@ -244,7 +279,7 @@ def register(app, C):
         cfg = load()["plugins"]["audio"]
         recs = session_recs()
         res = ai_audio.generate(llm_for("audio"), prm["description"], cfg.get("instruction", ""), recs,
-                                prm.get("vehicle", ""), prm.get("engine", ""))
+                                prm.get("vehicle", ""), prm.get("engine", ""), car=car_info(prm.get("vehicle")))
         res.update({"description": prm["description"], "vehicle": prm.get("vehicle", ""), "created": time.time(),
                     "id": job["id"]})
         (root / "audio" / f"{job['id']}.json").write_text(json.dumps(res, indent=1, ensure_ascii=False))
@@ -361,7 +396,29 @@ def register(app, C):
         except (OSError, ValueError):
             return []
         return [{"path": r.get("path"), "label": r.get("label", ""), "origin": r.get("origin") or {},
-                 "unused": bool(r.get("unused"))} for r in (d.get("recs") or []) if isinstance(r, dict) and r.get("path")]
+                 "unused": bool(r.get("unused")), "vehicle": str(r.get("vehicle") or "")}
+                for r in (d.get("recs") or []) if isinstance(r, dict) and r.get("path")]
+
+    def car_info(code):
+        """Autocode (FER_458Speciale_15) -> {code, name: 'Ferrari 458 Speciale 2015', layout, aspiration, family}."""
+        code = str(code or "").strip()
+        if not code:
+            return {}
+        from plugins.fh6_cars import MAKES
+        parts = code.split("_")
+        make = MAKES.get(parts[0].upper(), parts[0])
+        model = " ".join(re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Za-z])(?=\d{3,})", " ", p) for p in parts[1:-1] or parts[1:])
+        year = parts[-1] if len(parts) > 2 and re.fullmatch(r"\d{2}", parts[-1]) else ""
+        yr = ("20" if year and int(year) < 50 else "19") + year if year else ""
+        info = {"code": code, "name": " ".join(x for x in (make, model, yr) if x)}
+        try:
+            idx = json.loads((C.DATA / "cars" / "index.json").read_text())
+            c = next((c for c in idx.get("cars", []) if c.get("code", "").lower() == code.lower()), None)
+            if c:
+                info.update({k: c.get(k, "") for k in ("layout", "aspiration", "family", "fuel")})
+        except (OSError, ValueError):
+            pass
+        return info
 
     # ---------------------------------------------------------------- endpoints: status & beheer
     @app.get("/api/ai/status")
@@ -407,6 +464,20 @@ def register(app, C):
                     if not 1024 <= n <= 131072:
                         raise HTTPException(400, "contextlengte (num_ctx) tussen 1024 en 131072")
                     cfg[sec]["num_ctx"] = n
+                for k, lo, hi, label in (("num_predict", 64, 16384, "max. antwoordlengte (num_predict)"),
+                                         ("timeout_s", 20, 1800, "time-out (s)")):
+                    if sec == "ollama" and body[sec].get(k) not in (None, ""):
+                        try:
+                            n = int(body[sec][k])
+                        except (TypeError, ValueError):
+                            raise HTTPException(400, f"{label} moet een getal zijn")
+                        if not lo <= n <= hi:
+                            raise HTTPException(400, f"{label} tussen {lo} en {hi}")
+                        cfg[sec][k] = n
+                if sec == "ollama" and body[sec].get("share"):
+                    if body[sec]["share"] not in ("wait", "allow"):
+                        raise HTTPException(400, "share: wait of allow")
+                    cfg[sec]["share"] = body[sec]["share"]
         if body.get("worker") and body["worker"].get("min_free_mb") not in (None, ""):
             try:
                 mf = int(body["worker"]["min_free_mb"])
@@ -469,6 +540,7 @@ def register(app, C):
                     raise HTTPException(400, "schaal 2 of 4")
                 cur["scale"] = int(p["scale"])
         save(cfg)
+        mark_used(*[p.get("model") for p in cfg["plugins"].values() if p.get("provider") == "ollama"])
         Q.wake.set()
         return public_cfg(cfg)
 

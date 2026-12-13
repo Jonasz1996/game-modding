@@ -7,6 +7,7 @@ Het voorstel is alleen een plan: het wordt als kopie bewaard en verandert de wer
 from __future__ import annotations
 
 import json
+import re
 
 PARTS = ("Exh", "Eng", "Int")
 ROLES = ("Idle", "Acc", "Dec")
@@ -21,7 +22,18 @@ DEFAULT_INSTRUCTION = (
     "prefer clean onboard or exhaust recordings without music or talking, and keep the mix natural.")
 
 
-def build_prompt(description: str, instruction: str, recs: list, vehicle: str = "", engine: str = "") -> tuple[str, str]:
+GLOSSARY = ("Terms: 'Acc' = on throttle / accelerating; 'Dec' = off throttle / lift-off / engine braking "
+            "(Dutch: 'gas loslaten', 'gas los', 'uitrollen'); 'Idle' = stationary idle (Dutch: 'stationair'); "
+            "'knetters'/'ploffen' = crackles/pops (backfire on lift-off). notes_en must be a faithful English "
+            "translation of notes_nl.")
+
+
+def same_car(a: str, b: str) -> bool:
+    return bool(a) and bool(b) and a.strip().lower() == b.strip().lower()
+
+
+def build_prompt(description: str, instruction: str, recs: list, vehicle: str = "", engine: str = "",
+                 car: dict | None = None) -> tuple[str, str]:
     system = (instruction or DEFAULT_INSTRUCTION) + "\n\n" + (
         "Answer ONLY with JSON: {\"queries\": {\"youtube\": [up to 4 search strings], \"freesound\": [up to 3]}, "
         "\"assign\": [{\"part\": one of " + "/".join(PARTS) + ", \"role\": one of " + "/".join(ROLES) +
@@ -29,16 +41,24 @@ def build_prompt(description: str, instruction: str, recs: list, vehicle: str = 
         "\"mix\": {" + ", ".join(f"\"{k}\": {v[0]}..{v[1]} ({v[3]})" for k, v in MIX.items()) + "}, "
         "\"notes_nl\": Dutch 1-3 sentences, \"notes_en\": English 1-3 sentences}. "
         "Only assign recordings that fit; leave a role out if nothing fits and add a search query instead. "
-        "Search strings: car make, model, engine, and words like 'exhaust', 'revving', 'onboard', 'cold start'.")
+        "Search strings: car make, model, engine, and words like 'exhaust', 'revving', 'onboard', 'cold start'. "
+        "The search strings MUST be about the chosen car (make and model), never about another car. "
+        "Recordings marked other_car=true are of a different car: never assign them. " + GLOSSARY)
     lst = [{"rec": i + 1, "label": r.get("label", ""), "source": (r.get("origin") or {}).get("kind", ""),
             "title": (r.get("origin") or {}).get("title", ""), "channel": (r.get("origin") or {}).get("channel", ""),
-            "unused": bool(r.get("unused"))} for i, r in enumerate(recs[:40])]
-    user = (f"Car: {vehicle or 'unknown'}. Engine: {engine or 'unknown'}.\n"
+            "unused": bool(r.get("unused")), "car": r.get("vehicle") or "unknown",
+            "other_car": bool(vehicle and r.get("vehicle") and not same_car(vehicle, r.get("vehicle")))}
+           for i, r in enumerate(recs[:40])]
+    car = car or {}
+    carline = car.get("name") or vehicle or "unknown"
+    extra = ", ".join(f"{k}: {car[k]}" for k in ("layout", "aspiration", "family", "fuel") if car.get(k))
+    user = (f"Chosen car: {carline}" + (f" (code {vehicle})" if vehicle else "") + (f"; {extra}" if extra else "") +
+            f". Engine: {engine or 'unknown'}.\n"
             f"Recordings in the current session: {json.dumps(lst, ensure_ascii=False)}\n\nWanted sound: {description}")
     return system, user
 
 
-def normalize(plan: dict, recs: list) -> tuple[dict, list]:
+def normalize(plan: dict, recs: list, vehicle: str = "", car: dict | None = None) -> tuple[dict, list]:
     warn = []
     if not isinstance(plan, dict):
         raise ValueError("antwoord is geen JSON-object")
@@ -65,10 +85,31 @@ def normalize(plan: dict, recs: list) -> tuple[dict, list]:
             continue
         if (part, role) in seen:
             continue
-        seen.add((part, role))
         r = recs[idx]
+        if vehicle and r.get("vehicle") and not same_car(vehicle, r["vehicle"]):
+            warn.append(f"{part} {role}: '{r.get('label', '')}' is een opname van {r['vehicle']}, niet van {vehicle}: "
+                        "overgeslagen")
+            continue
+        seen.add((part, role))
         assign.append({"part": part, "role": role, "path": r.get("path"), "label": r.get("label", ""),
                        "why": str(a.get("why") or "")[:200]})
+    name = (car or {}).get("name") or ""
+    toks = name.split()
+    words = [w.lower() for w in toks[:1] + [t for t in toks[1:] if not re.fullmatch(r"(19|20)\d\d", t)]] if name else []
+    if name and len(words) > 1:  # merk + minstens één modelwoord bekend
+        def about_car(q):
+            ql = q.lower().replace("-", " ")
+            return any(w in ql for w in words)
+        dropped = [q for k in queries for q in queries[k] if not about_car(q)]
+        for k in queries:
+            queries[k] = [q for q in queries[k] if about_car(q)]
+        if dropped:
+            warn.append("zoekopdrachten over een andere auto weggelaten: " + "; ".join(dropped[:4]))
+        base = " ".join(t for t in toks if not re.fullmatch(r"(19|20)\d\d", t))
+        if not queries["youtube"]:
+            queries["youtube"] = [f"{base} exhaust sound onboard", f"{base} revving cold start"]
+        if not queries["freesound"]:
+            queries["freesound"] = [f"{base} engine"]
     mix = {}
     for k, (lo, hi, dflt, _) in MIX.items():
         v = (plan.get("mix") or {}).get(k, dflt)
@@ -87,9 +128,10 @@ def normalize(plan: dict, recs: list) -> tuple[dict, list]:
             "notes_nl": str(plan.get("notes_nl") or "")[:800], "notes_en": str(plan.get("notes_en") or "")[:800]}, warn
 
 
-def generate(llm, description, instruction, recs, vehicle="", engine="") -> dict:
+def generate(llm, description, instruction, recs, vehicle="", engine="", car=None) -> dict:
     from plugins.ai_core import extract_json
-    system, user = build_prompt(description, instruction, recs, vehicle, engine)
-    norm, warn = normalize(extract_json(llm(system, user)), recs)
+    system, user = build_prompt(description, instruction, recs, vehicle, engine, car)
+    norm, warn = normalize(extract_json(llm(system, user)), recs, vehicle, car)
+    norm["car"] = (car or {}).get("name", "")
     norm["warnings"] = warn
     return norm
