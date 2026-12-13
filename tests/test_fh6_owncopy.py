@@ -5,6 +5,7 @@ Deel 2: hele app met een nep-game-map: preview, dry-run, toepassen, idempotent o
 zipmanifest, terugzetten."""
 import hashlib
 import io
+import json
 import os
 import struct
 import sys
@@ -120,7 +121,17 @@ def test_pure():
     assert O.is_encrypted_zip(enc_zip("G_C_1")) and not O.is_encrypted_zip(rst_zip("G_R_1"))
     path, line = O.manifest_entry(rst_zip("G_R_1"), "mediapc/audio/enginesynth/BMW_M3_21_Exh.zip")
     assert path == "game:\\mediapc\\audio\\enginesynth\\bmw_m3_21_exh.zip" and 'direntries="5"' in line, line
-    print("OK   pure functies (naam, plan, botsing, hergebruik, idempotent, versleuteling, manifest)")
+    # bouw naar eigen kopie: basisnaam per eerste level, herkennen, parts opnieuw opbouwen
+    assert O.own_base("MER_AMGGTR_17", ["Stock", "Street", "Sport"]) == "MER_AMGGTR_17"
+    assert O.own_base("MER_AMGGTR_17", ["Race"]) == "MER_AMGGTR_17R"
+    assert O.own_base("MER_AMGGTR_17", ["Race", "Sport"]) == "MER_AMGGTR_17S", "eerste level in spelvolgorde"
+    assert O.is_own_name("MER_AMGGTR_17", "MER_AMGGTR_17R_Exh") and O.is_own_name("MER_AMGGTR_17", "mer_amggtr_17_int")
+    assert not O.is_own_name("MER_AMGGTR_17", "G_V8TTM_MER_AMGGTR_17_Mod_1_Exh")
+    assert not O.is_own_name("MER_AMGGTR_1", "MER_AMGGTR_17_Exh")
+    parts = O.rebuild_parts({"Exhaust_Stock": "A_Exh", "Exhaust_Race": "B_Exh", "Engine_Stock": "A_Exh"})
+    assert parts == [{"name": "A_Exh", "channels": ["Engine", "Exhaust"], "levels": ["Stock"]},
+                     {"name": "B_Exh", "channels": ["Exhaust"], "levels": ["Race"]}], parts
+    print("OK   pure functies (naam, plan, botsing, hergebruik, idempotent, versleuteling, manifest, eigen-kopienaam)")
 
 
 # ============================================================================== deel 2
@@ -209,6 +220,46 @@ def test_app():
     assert (game / "mediapc/Audio/ModularCars/CAR_B-Engine.xml").read_bytes() == raw_a
     man = (game / "zipmanifest.user.xml").read_text(encoding="utf-8-sig")
     assert man.count("<Zip ") == 8 and "car_ar_eng.zip" in man and man.startswith("<ZipFiles>"), man
+
+    # R4-1: FH6 Audio (auto kiezen) leest 'parts' uit de autolijst: die moet de eigen kopieën al tonen
+    idx = json.loads((tmp / "data" / "cars" / "index.json").read_text())
+    car_a = next(x for x in idx["cars"] if x["code"] == "CAR_A")
+    assert {p["name"] for p in car_a["parts"]} == {"CAR_A_Eng", "CAR_AR_Eng", "CAR_A_Exh", "CAR_A_Int"}, car_a["parts"]
+
+    # bouw naar eigen kopie: naamcontrole in FH6 Audio
+    nc = c.get("/api/workbench/name-check", params={"name": "CAR_A", "vehicle": "CAR_A", "part": "Exh", "parts": "Exh,Eng",
+                                                    "own": 1, "levels": "Stock,Street,Sport"}).json()
+    assert nc["valid"] and nc["own_name"] == "CAR_A" and nc["suggestion"] == "CAR_A", nc
+    assert any("vervangt de inhoud van eigen kopie CAR_A_Exh" in w for w in nc["warnings"]), nc
+    assert nc["files"][:2] == ["CAR_A_Exh.zip", "CAR_A_Exh.xml"], nc["files"]
+    nc = c.get("/api/workbench/name-check", params={"name": "CAR_A", "vehicle": "CAR_A", "own": 1, "levels": "Race"}).json()
+    assert not nc["valid"] and nc["own_name"] == "CAR_AR", nc
+    nc = c.get("/api/workbench/name-check", params={"name": "CAR_B", "vehicle": "CAR_B", "own": 1, "levels": "Stock"}).json()
+    assert not nc["valid"] and any("niet door ModLab gemaakt" in x for x in nc["problems"]), nc
+    nc = c.get("/api/workbench/name-check", params={"name": "CAR_A", "vehicle": "CAR_A"}).json()
+    assert not nc["valid"], "zonder 'eigen kopie' blijft de G_<indeling>-vorm verplicht"
+    assert c.post("/api/workbench/build", json={"name": "CAR_A", "vehicle": "CAR_A", "own_copy": True,
+                                                "levels": ["Race"]}).status_code == 400
+
+    # R4-2: installatieplan meldt wat er met eigen kopieën gebeurt (alleen controleren, niets geschreven)
+    def fake_job(jid, name, parts, levels, own):
+        jc = tmp / "data" / "jobs" / jid / "cfg"
+        (jc / "out" / "mediapc" / "Audio" / "EngineSynth").mkdir(parents=True)
+        for p_ in parts:
+            (jc / "out" / "mediapc" / "Audio" / "EngineSynth" / f"{name}_{p_}.zip").write_bytes(rst_zip(name, p_))
+        (jc / "config.json").write_text(json.dumps({"name": name, "channels": {p_: {} for p_ in parts}, "vehicle": "CAR_A",
+                                                    "own_copy": own, "car": {"engine_xml": "CAR_A-Engine.xml", "levels": levels}}))
+    fake_job("aaaaaaaaaaa1", "CAR_A", ["Exh", "Eng"], ["Stock", "Street", "Sport"], True)
+    eff = c.post("/api/game/install", json={"job_id": "aaaaaaaaaaa1", "dry_run": True, "manifest": False}).json()["effect"]
+    w = eff["own_copy_warnings"]
+    assert eff["own_copy"] and any(x.startswith("vervangt de inhoud van eigen kopie CAR_A_Exh (Stock, Street, Sport)") for x in w), eff
+    assert any(x.startswith("vervangt de inhoud van eigen kopie CAR_A_Eng (Stock, Street, Sport)") for x in w), w
+    assert not any("CAR_AR_Eng" in x for x in w), "Race is niet gekozen: daar verandert niets"
+    fake_job("aaaaaaaaaaa2", "G_I6TM_Test_Mod_1", ["Eng"], ["Stock", "Street", "Sport", "Race"], False)
+    eff = c.post("/api/game/install", json={"job_id": "aaaaaaaaaaa2", "dry_run": True, "manifest": False}).json()["effect"]
+    assert any("eigen kopie CAR_AR_Eng (Race) wordt vervangen door G_I6TM_Test_Mod_1_Eng" in x for x in eff["own_copy_warnings"]), eff
+    assert "Eigen kopie:" in eff["text"]
+    assert not (pe / "G_I6TM_Test_Mod_1_Eng.zip").exists(), "dry run schrijft niets"
 
     # idempotent: opnieuw toepassen maakt niets dubbel
     pv3 = c.post("/api/owncopy/preview", json={"scope": "all", "include_encrypted": True}).json()["summary"]
