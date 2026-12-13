@@ -31,7 +31,7 @@ for p in (DATA, JOBS, UPLOAD):
 
 sys.path.insert(0, str(HERE))
 from plugins import fh6_audio, reshade, audio_workbench, fh6_handling, fh6_backup, fh6_sounds, fh6_owncopy  # noqa: E402
-from plugins import fh6_handling_overview, fh6_tuning, fh6_livery, fh6_settings, fh6_textures, fh6_addon  # noqa: E402
+from plugins import fh6_handling_overview, fh6_tuning, fh6_livery, fh6_settings, fh6_textures, fh6_addon, fh6_parts  # noqa: E402
 
 SAFE = re.compile(r"[^A-Za-z0-9._-]")
 
@@ -315,7 +315,7 @@ def job_mediapc_zip(jid: str):
 
 # fh6_backup en fh6_sounds na fh6_audio: zij gebruiken de game-bron (C.game_fs) die fh6_audio/fh6_cars zet
 for _mod in (fh6_audio, audio_workbench, reshade, fh6_handling, fh6_backup, fh6_sounds, fh6_owncopy, fh6_handling_overview,
-             fh6_tuning, fh6_livery, fh6_settings, fh6_textures, fh6_addon):
+             fh6_tuning, fh6_livery, fh6_settings, fh6_textures, fh6_addon, fh6_parts):
     _mod.register(app, C)
     C.plugins.append(_mod)
 

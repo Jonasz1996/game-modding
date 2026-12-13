@@ -1093,5 +1093,18 @@ I18N.phrases({
 "te kort": "too short",
 "langste # s, nodig # s": "longest # s, needed # s",
 "RPM-schaal onzeker": "RPM scale uncertain",
-"sweep verlengd met de extra": "sweep extended with the extra"
+"sweep verlengd met de extra": "sweep extended with the extra",
+"ongeldige velgnaam": "invalid wheel name",
+"bron en doel zijn dezelfde velg": "source and target are the same wheel",
+"is geen geldige zip": "is not a valid zip",
+"bevat geen model (.modelbin)": "contains no model (.modelbin)",
+"ongeldige naam": "invalid name",
+"heeft geen Manifest.xml": "has no Manifest.xml",
+"Manifest.xml is geen geldige XML": "Manifest.xml is not valid XML",
+"gewicht moet tussen # en # kg liggen": "weight must be between # and # kg",
+"gewichtsverdeling voor moet tussen # en #% liggen": "front weight distribution must be between # and #%",
+"aandrijving moet FWD, RWD of AWD zijn": "drivetrain must be FWD, RWD or AWD",
+"onbekend doel": "unknown purpose",
+"velg": "wheel",
+"auto": "car"
 });
