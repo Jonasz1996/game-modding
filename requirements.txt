@@ -8,3 +8,4 @@ smbprotocol
 yt-dlp
 pillow
 etcpak
+cryptography

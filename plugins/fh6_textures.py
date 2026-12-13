@@ -731,3 +731,19 @@ def register(app, C):
             inst.pop(src, None)
         save_json(installed_file, inst)
         return {"dry_run": False, **plan, "log": log or ["niets te verwijderen"]}
+
+    # voor fh6_branding (logo's/laadschermen): zelfde lees-lock, klaarzetten, installeren en terugzetten
+    C.textures_read = read_member
+    C.textures_stage = stage_one
+    C.textures_install = install
+    C.textures_uninstall = uninstall
+    C.textures_staged_meta = staged_meta
+    C.textures_installed = installed
+    C.textures_unstage = unstage
+
+    def list_names(src, high=True):
+        """Alleen de inhoudsopgave (naam, grootte) van een zip: één leesactie, geen headers per texture."""
+        src = check_src(src)
+        with Src(src, high) as s:
+            return [(i.filename, i.file_size) for i in s.z.infolist() if i.filename.lower().endswith(".swatchbin")]
+    C.textures_names = list_names
