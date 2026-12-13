@@ -104,13 +104,25 @@ def _viterbi(S, lags, Pmin, Pmax, rpm_start, rpm_end, max_step, nbins, centers):
     return centers, lags[path]
 
 
-def segment(x, rpm_start, rpm_end=None, cylinders=None, tol=0.04, verbose=False):
+def segment(x, rpm_start, rpm_end=None, cylinders=None, tol=0.04, verbose=False, guide=None):
     """Granule-grenzen voor een sweep/opname. offsets[0]=0, offsets[-1]=einde laatste volledige cyclus.
 
     Probeert twee volgmethodes (alleen cyclus-periode, en cyclus+vuurperiode met `cylinders`) en kiest
     de variant waarvan begin/eind-rpm het best klopt met de opgegeven waarden, daarna de hoogste NCC.
-    """
+
+    guide=(tijden_s, rpms): een toerentalcurve voor dit stuk (bv. van rpmtrack.curve2, tijden vanaf het begin
+    van x). Dan wordt die curve gevolgd en per cyclus met NCC verfijnd, in plaats van de eigen tracker. Die
+    eigen tracker mag maar ~0,6 per seconde (log) veranderen en kan snel gas geven niet volgen."""
     y = _prep(x)
+    if guide is not None:
+        gt, gr = (np.asarray(v, dtype=float) for v in guide)
+        centers = np.clip(gt * SR, 0, len(y) - 1)
+        offs, sc, weak = _segment_with(y, rpm_start, rpm_end, None, tol, curve=(centers, K / np.maximum(gr, 100.0)))
+        segment.weak, segment.mode = weak, 'curve'
+        if verbose:
+            L = np.diff(offs)
+            print(f'   modus curve: {len(L)} granules, ncc {np.mean(sc):.2f}, zwak {weak}')
+        return offs, sc
     cands = []
     modes = [None, cylinders] if cylinders else [None]
     curves = rpm_curve_multi(y, rpm_start, rpm_end, cylinders_list=modes)  # één FFT-ronde voor beide modi

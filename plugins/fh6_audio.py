@@ -283,24 +283,61 @@ def apply_fix(x, sr, op, amount, info):
 # ---------------------------------------------------------------- rpm-curve / regio's
 # De toerentalcurve en de segment-analyse delen één tracker (vendor/fh6synth/rpmtrack.py), zodat stap 03 en
 # "Analyseer Idle/Acc/Dec" dezelfde getallen geven. De curve wordt per bestand + instellingen onthouden.
+# method "new" (standaard) = rpmtrack.curve2 (lijnenpatroon per cilinderaantal, volgt ook snel gas geven) met
+# detect_regions2; "old" = de vroegere autocorrelatie (curve + detect_regions), voor vergelijking.
 _CURVES = {}
+METHODS = ("new", "old")
 
 
-def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=12000, octave="auto"):
+def rpm_max_arg(v):
+    """'Max RPM analyse': leeg of 0 = automatisch per motortype (rpmtrack.DEFAULT_MAX), anders 2000-16000."""
+    try:
+        v = int(float(v or 0))
+    except (TypeError, ValueError):
+        raise ValueError("max. toerental moet een getal zijn")
+    return 0 if v <= 0 else max(2000, min(v, 16000))
+
+
+def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=0, octave="auto", method="new"):
     p = Path(path)
     st = p.stat()
-    key = (str(p), st.st_mtime_ns, st.st_size, int(cyl), engine, int(rpm_max), str(octave))
+    method = method if method in METHODS else "new"
+    key = (str(p), st.st_mtime_ns, st.st_size, int(cyl), engine, int(rpm_max or 0), str(octave), method)
     hit = _CURVES.get(key)
     if hit:
         return hit
     x = core.load_audio(str(p))
-    c = rt.curve(x, int(cyl), engine, int(rpm_max), octave)
+    if method == "old":
+        c = rt.curve(x, int(cyl), engine, int(rpm_max or 12000), octave)
+        c["regions"] = rt.detect_regions(c["times"], c["rpms"])
+        c["rpm_max"] = int(rpm_max or 12000)
+    else:
+        c = rt.curve2(x, int(cyl), engine, int(rpm_max or 0) or None, octave)
+        c["regions"] = rt.detect_regions2(c["times"], c["rpms"], c["conf"], c.get("level_db"), engine)
+        c["rpm_max"] = int(rpm_max or rt.DEFAULT_MAX.get(engine, 9000))
+    c["method"] = method
     c["dur"] = round(len(x) / SR, 3)
-    c["regions"] = rt.detect_regions(c["times"], c["rpms"])
     if len(_CURVES) >= 6:
         _CURVES.pop(next(iter(_CURVES)))
     _CURVES[key] = c
     return c
+
+
+def curve_json(c, engine):
+    """Curve voor de webinterface: afgeronde getallen, plus zekerheid per punt (new) en de schaalcontrole."""
+    out = {"times": [round(float(v), 2) for v in c["times"]], "rpms": [round(float(v)) for v in c["rpms"]],
+           "regions": c["regions"], "octave": c["octave"], "octave_confidence": c["octave_confidence"],
+           "octave_note": c["octave_note"], "engine": engine, "method": c.get("method", "old"),
+           "rpm_max": c.get("rpm_max")}
+    if c.get("conf") is not None:
+        out["conf"] = [round(float(v), 2) for v in np.nan_to_num(c["conf"])]
+        out["alternatives"] = c.get("alternatives") or []
+        out["margin"] = c.get("margin")
+    sc = c.get("scale_check")
+    if sc:
+        out["scale_check"] = {"factor": sc.get("factor"), "margin": sc.get("margin"),
+                              "scores": {str(k): v for k, v in (sc.get("scores") or {}).items()}}
+    return out
 
 
 # ---------------------------------------------------------------- install-hook
@@ -320,6 +357,7 @@ def register(app, C):
     core, an, msadpcm, carindex, zipmanifest, fsmod = _import_tool(C)
     import ziputil  # staat in C.TOOL
     import rpmtrack as rt  # staat in C.TOOL (sys.path via _import_tool)
+    import buildsrc
     BANKS = C.DATA / "banks"
     BANKS.mkdir(parents=True, exist_ok=True)
 
@@ -510,18 +548,19 @@ def register(app, C):
         return {"path": p, "dur": round(dur, 3), "sr": sr, "waveform": env}
 
     @app.get("/api/audio/rpm-curve")
-    def audio_rpm_curve(path: str, cyl: int = 8, rpm_max: int = 12000, engine: str = "petrol", octave: str = "auto"):
+    def audio_rpm_curve(path: str, cyl: int = 8, rpm_max: str = "", engine: str = "petrol", octave: str = "auto",
+                        method: str = "new"):
         if engine not in rt.ENGINE_TYPES:
             raise HTTPException(400, "motortype moet petrol, diesel of highrev zijn")
         if not 1 <= int(cyl) <= 16:
             raise HTTPException(400, "cilinders moet tussen 1 en 16 liggen")
+        if method not in METHODS:
+            raise HTTPException(400, "methode moet new of old zijn")
         try:
-            c = get_curve(core, rt, C.safe_path(path), cyl, engine, rpm_max, octave)
+            c = get_curve(core, rt, C.safe_path(path), cyl, engine, rpm_max_arg(rpm_max), octave, method)
         except ValueError as e:
             raise HTTPException(400, str(e))
-        return {"times": [round(float(v), 2) for v in c["times"]], "rpms": [round(float(v)) for v in c["rpms"]],
-                "regions": c["regions"], "octave": c["octave"], "octave_confidence": c["octave_confidence"],
-                "octave_note": c["octave_note"], "engine": engine}
+        return curve_json(c, engine)
 
     @app.post("/api/audio/analyze-region")
     def analyze_region(body: dict):
@@ -534,17 +573,21 @@ def register(app, C):
             if end is not None and (start is None or end <= start):
                 raise ValueError("eindtijd moet na de starttijd liggen")
             cyl = int(body.get("cyl", 8))
-            rpm_max = max(2000, min(int(body.get("rpm_max") or 12000), 16000))
+            rpm_max = rpm_max_arg(body.get("rpm_max"))
             engine = body.get("engine") or "petrol"
+            method = body.get("method") or "new"
             if engine not in rt.ENGINE_TYPES:
                 raise ValueError("motortype moet petrol, diesel of highrev zijn")
+            if method not in METHODS:
+                raise ValueError("methode moet new of old zijn")
             if not 1 <= cyl <= 16:
                 raise ValueError("cilinders moet tussen 1 en 16 liggen")
             x = core.load_audio(path, start, end)
-            if x.size < SR:
-                raise ValueError("selectie is te kort: selecteer minstens 1 seconde audio")
+            min_s = 0.3 if method == "new" else 1.0
+            if x.size < SR * min_s:
+                raise ValueError(f"selectie is te kort: selecteer minstens {min_s:g} seconde audio")
             # toerental uit dezelfde curve als stap 03 (hele opname, dus met context), niet opnieuw op het stuk
-            c = get_curve(core, rt, path, cyl, engine, rpm_max, body.get("octave") or "auto")
+            c = get_curve(core, rt, path, cyl, engine, rpm_max, body.get("octave") or "auto", method)
             a = start or 0.0
             b = end if end is not None else c["dur"]
             seg = rt.segment_rpm(c["times"], c["rpms"], a, b)
@@ -555,16 +598,27 @@ def register(app, C):
             if mm.sum() >= 5:
                 lo_, hi_ = np.percentile(cr[mm], [10, 90])
                 spread = round(float((hi_ - lo_) / max(float(np.median(cr[mm])), 1.0)), 3)
-            offs, sc = an.segment(x, r0, r1, cylinders=cyl)  # nu met bekende begin/eind-rpm als anker
+            if method == "new":
+                # cycli langs dezelfde curve (ook bij snel gas geven), vergeleken met de oude methode
+                gm = (ct >= a - 0.2) & (ct <= b + 0.2)
+                offs, sc, inf = rt.segment_auto(x, cyl, r0, r1, engine, rpm_max or None, guide=(ct[gm] - a, cr[gm]))
+                weak, mode = inf["weak"], inf["mode"]
+            else:
+                offs, sc = an.segment(x, r0, r1, cylinders=cyl)  # met bekende begin/eind-rpm als anker
+                weak, mode = an.segment.weak, an.segment.mode
             L = np.diff(offs)
             if not len(L):
                 raise ValueError("geen volledige motorcycli gevonden; controleer selectie en cilinder-aantal")
+            conf = None
+            if c.get("conf") is not None and mm.sum():
+                conf = round(float(np.mean(np.asarray(c["conf"], float)[mm])), 2)
             return {"rpm_start": r0, "rpm_end": r1, "rpm_median": seg["rpm_median"],
                     "granule_rpm_start": round(an.len_to_rpm(L[0])), "granule_rpm_end": round(an.len_to_rpm(L[-1])),
                     "granules": int(len(L)), "ncc": round(float(np.mean(sc)), 2),
-                    "weak": int(an.segment.weak), "dur": round(len(x) / SR, 2), "mode": an.segment.mode,
+                    "weak": int(weak), "dur": round(len(x) / SR, 2), "mode": mode, "method": c.get("method"),
                     "octave": c["octave"], "octave_confidence": c["octave_confidence"],
-                    "rpm_spread": spread}
+                    "rpm_spread": spread, "conf": conf,
+                    "guide": {"t": [round(float(v), 3) for v in ct[mm] - a], "r": [round(float(v)) for v in cr[mm]]}}
         except HTTPException:
             raise
         except Exception as e:
@@ -586,8 +640,8 @@ def register(app, C):
             engine = body.get("engine") or "petrol"
             if engine not in rt.ENGINE_TYPES:
                 raise ValueError("motortype moet petrol, diesel of highrev zijn")
-            c = get_curve(core, rt, path, cyl, engine, max(2000, min(int(body.get("rpm_max") or 12000), 16000)),
-                          body.get("octave") or "auto")
+            c = get_curve(core, rt, path, cyl, engine, rpm_max_arg(body.get("rpm_max")),
+                          body.get("octave") or "auto", body.get("method") or "new")
             b = end if end is not None else c["dur"]
             if b - start < length + 0.5:
                 length = max(1.0, b - start - 0.2)
@@ -963,6 +1017,15 @@ def register(app, C):
             chan[role] = {"sweep": dst.name, "rpm_start": s["rpm_start"],
                           "rpm_end": s["rpm_end"],
                           "num_loops": int(s.get("num_loops") or 13)}
+            g = buildsrc.guide_cfg(s.get("guide"))
+            if g:
+                chan[role]["guide"] = g  # dezelfde curve als in stap 03: cycli knippen langs die curve
+            try:
+                ex = buildsrc.extra_sweeps(s.get("extra"), cfg, role.lower(), C.safe_path)
+            except ValueError as e:
+                raise HTTPException(400, f"{role}: {e}")
+            if ex:
+                chan[role]["extra_sweeps"] = ex
         if srcs.get("Idle") and srcs["Idle"].get("path"):
             s = srcs["Idle"]
             shutil.copyfile(C.safe_path(s["path"]), cfg / "idle.wav")

@@ -215,7 +215,7 @@ def _prep16(x):
     return y / (np.std(y) + 1e-9)
 
 
-def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=0.5, Bn=0.3, P=0.5, low_gap=6.0,
+def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=0.8, Bn=0.6, P=0.5, low_gap=6.0,
                    clip=(-15.0, 30.0), local_floor=True, rate=None):
     """Past-score per frame en toerental, berekend in het ordedomein.
 
@@ -346,16 +346,181 @@ def _viterbi2(E, dmax, cost):
     return path
 
 
+def _smooth_path(r, t, win_s=0.1):
+    """Curve zonder losse uitschieters (mediaan in log) en licht gladgestreken."""
+    from scipy.ndimage import median_filter
+    dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.02
+    lr = np.log(np.maximum(np.asarray(r, dtype=float), 1.0))
+    lr = median_filter(lr, size=max(3, int(win_s / dt) | 1), mode="nearest")
+    return np.exp(uniform_filter1d(lr, max(1, int(0.06 / dt)), mode="nearest"))
+
+
+SC_FACTORS = (0.25, 1 / 3, 0.5, 1.0, 2.0, 3.0, 4.0)
+
+
+def order_spectrum(y, t, rpms, conf=None, B_seg=16, S=1024, o_max=48.0, min_w=0.15):
+    """Gemiddeld ordespectrum langs de gevolgde curve ("computed order tracking").
+
+    Het signaal (16 kHz, zoals _prep16) wordt per stuk van B_seg motorcycli herbemonsterd op vaste krukashoek:
+    S punten per cyclus van de curve. Elke lijn die met het toerental meeschuift valt dan op een vaste orde, ook
+    tijdens optrekken. Per stuk: spectrum in dB min de lokale mediaan (+-1,5 orde), dus hoe ver een lijn boven
+    zijn omgeving uitsteekt; daarna gewogen gemiddeld over alle stukken (gewicht = zekerheid van de curve daar).
+    Zo telt de hele opname mee, met veel minder ruis dan in een los venster van een paar cycli.
+
+    Geeft (D, B_seg, gewicht): D[b] is de orde b / B_seg. Orde 1 = de cyclusfrequentie van de curve (rpm/120).
+    Klopt de curve, dan liggen de lijnen op hele ordes en is het halverwege stil."""
+    from scipy.ndimage import median_filter
+    y = np.asarray(y, dtype=float)
+    n = len(y)
+    t = np.asarray(t, dtype=float)
+    r = _smooth_path(rpms, t)
+    c = np.ones_like(r) if conf is None else np.clip(np.nan_to_num(np.asarray(conf, dtype=float)), 0, 1)
+    y = _sosfiltfilt(_butter(4, 4000.0, btype="low", fs=FS2, output="sos"), y)
+    rs = np.interp(np.arange(n) / FS2, t, r)
+    theta = np.concatenate([[0.0], np.cumsum(rs[:-1])]) / 120.0 / FS2  # cycli sinds het begin
+    dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.02
+    cc = np.concatenate([[0.0], np.cumsum(c)]) * dt  # integraal van de zekerheid, voor het gemiddelde per stuk
+    tc = np.concatenate([t, [t[-1] + dt]])
+    starts = np.arange(0.0, theta[-1] - B_seg, B_seg / 2)
+    if not len(starts):
+        return None, B_seg, 0.0
+    L = int(B_seg * S)
+    win = np.hanning(L)
+    nb = int(o_max * B_seg) + 3
+    acc = np.zeros(nb)
+    wsum = 0.0
+    th_off = np.arange(L) / S
+    samples = np.arange(n, dtype=float)
+    for s0 in range(0, len(starts), 32):
+        st = starts[s0:s0 + 32]
+        pos = np.interp(st[:, None] + th_off[None, :], theta, samples)
+        ta, tb = pos[:, 0] / FS2, pos[:, -1] / FS2
+        w = (np.interp(tb, tc, cc) - np.interp(ta, tc, cc)) / np.maximum(tb - ta, 1e-3)
+        keep = w >= min_w
+        if not keep.any():
+            continue
+        pos, w = pos[keep], w[keep]
+        i0 = np.minimum(pos.astype(int), n - 2)
+        f = pos - i0
+        seg = y[i0] * (1 - f) + y[i0 + 1] * f
+        X = np.abs(np.fft.rfft(seg * win, axis=1))[:, :nb] ** 2
+        dB = 10 * np.log10(X + 1e-12)
+        D = np.clip(dB - median_filter(dB, size=(1, 3 * B_seg + 1), mode="nearest"), -10.0, 25.0)
+        acc += (w[:, None] * D).sum(axis=0)
+        wsum += float(w.sum())
+    if wsum <= 0:
+        return None, B_seg, 0.0
+    return acc / wsum, B_seg, wsum
+
+
+def _at(D, B_seg, orders):
+    """Hoogste waarde binnen +-1 bin rond elke orde (een lijn is door kleine curvefouten iets uitgesmeerd)."""
+    b = np.clip(np.round(np.asarray(orders, dtype=float) * B_seg).astype(int), 1, len(D) - 2)
+    return np.maximum(np.maximum(D[b - 1], D[b]), D[b + 1])
+
+
+def _prim(c, o_lo, o_hi):
+    """Veelvouden k x c met k niet deelbaar door 2 of 3: posities die alleen rooster c verklaart (niet 2c of 3c)."""
+    k = np.arange(1, int(o_hi / c) + 2)
+    k = k[(k % 2 != 0) & (k % 3 != 0)]
+    v = k * c
+    return v[(v >= o_lo) & (v <= o_hi)]
+
+
+def lattice_scores(D, B_seg, cyl, factors=SC_FACTORS, o_lo=0.75, o_hi=40.0, wF=1.0, wP=1.0, wR=1.5, wL=0.5):
+    """Hoe goed past 'echt toerental = c x curve' bij het ordespectrum, voor elke factor c (alles in dB).
+
+    Natuurkunde: een viertakt heeft alleen lijnen op veelvouden van zijn cyclusfrequentie, nooit ertussen.
+      P  (eigen lijnen): gemiddelde op k x c met k niet deelbaar door 2 of 3. Is c te fijn (toerental te laag),
+         dan zijn dat posities tussen de echte lijnen: leeg.
+      R  (lijnen eronder): gemiddelde halverwege (k + 1/2) x c of op een derde (k +- 1/3) x c, het hoogste van
+         de twee. Is c te grof (toerental te hoog), dan staan daar echte lijnen.
+      FC (ontsteking): lijnen op N x c x h sterker dan halverwege N x c x (h - 1/2). Met het aantal cilinders:
+         een te hoog toerental mist de oneven ontstekingslijnen.
+      LC (rooster): alle veelvouden van c min halverwege (de oude maat).
+    G = wF x FC + wP x P - wR x R + wL x LC. Alle factoren over hetzelfde ordebereik."""
+    N = max(1, int(cyl))
+    out = {}
+    for c in factors:
+        kmax = int(o_hi / c) + 1
+        lines = np.arange(1, kmax + 1) * c
+        mids = (np.arange(0, kmax + 1) + 0.5) * c
+        thirds = np.concatenate([(np.arange(0, kmax + 1) + 1 / 3) * c, (np.arange(0, kmax + 1) + 2 / 3) * c])
+        lines = lines[(lines >= o_lo) & (lines <= o_hi)]
+        mids = mids[(mids >= o_lo) & (mids <= o_hi)]
+        thirds = thirds[(thirds >= o_lo) & (thirds <= o_hi)]
+        prim = _prim(c, o_lo, o_hi)
+        if len(lines) < 2 or len(mids) < 2 or len(prim) < 1:
+            continue
+        lc = float(np.mean(_at(D, B_seg, lines)) - np.mean(_at(D, B_seg, mids)))
+        pp = float(np.mean(_at(D, B_seg, prim)))
+        r2 = float(np.mean(_at(D, B_seg, mids)))
+        r3 = float(np.mean(_at(D, B_seg, thirds))) if len(thirds) else 0.0
+        rr = max(r2, r3)
+        h = np.arange(1, int(o_hi / (N * c)) + 2)
+        fl = N * c * h
+        fm = N * c * (h - 0.5)
+        fl = fl[(fl >= o_lo) & (fl <= o_hi)]
+        fm = fm[(fm >= o_lo) & (fm <= o_hi)]
+        fc = float(np.mean(_at(D, B_seg, fl)) - np.mean(_at(D, B_seg, fm))) if len(fl) and len(fm) else 0.0
+        out[c] = {"G": wF * fc + wP * pp - wR * rr + wL * lc, "FC": fc, "P": pp, "R": rr, "LC": lc}
+    return out
+
+
+def _wpct(v, w, q):
+    o = np.argsort(v)
+    cw = np.cumsum(w[o])
+    return float(v[o][min(len(v) - 1, int(np.searchsorted(cw, q / 100.0 * cw[-1])))])
+
+
+def scale_check(y, t, rpms, conf, cyl, engine="petrol", rpm_max=9000, factors=SC_FACTORS, delta=0.5, **kw):
+    """Kies de schaal van de hele curve met het ordespectrum langs de curve (zie order_spectrum en
+    lattice_scores), plus een zachte grens voor wat bij het motortype past (laagste toerental niet onder
+    ~0,75 x idle-ondergrens, hoogste niet ver boven het maximum). Geeft een dict met factor, marge (dB) en de
+    scores per factor; factor 1 = curve klopt. Alleen wisselen als dat minstens `delta` dB beter past."""
+    D, B_seg, wsum = order_spectrum(y, t, rpms, conf)
+    if D is None:
+        return {"factor": 1.0, "margin": 0.0, "scores": {}, "weight": 0.0}
+    sc = lattice_scores(D, B_seg, cyl, factors, **kw)
+    r = np.asarray(rpms, dtype=float)
+    w = np.clip(np.nan_to_num(np.asarray(conf, dtype=float)), 0, 1) + 1e-3
+    p5, p95 = _wpct(r, w, 5), _wpct(r, w, 95)
+    idle_lo = ENGINE_TYPES.get(engine, ENGINE_TYPES["petrol"])["idle"][0]
+    tot = {}
+    for c, d in sc.items():
+        pen = 6.0 * max(0.0, math.log2(p95 * c / (rpm_max * 1.1))) + 6.0 * max(0.0, math.log2(idle_lo * 0.75 / (p5 * c)))
+        d["pen"] = round(pen, 2)
+        tot[c] = d["G"] - pen
+    if not tot:
+        return {"factor": 1.0, "margin": 0.0, "scores": {}, "weight": wsum}
+    best = max(tot, key=tot.get)
+    if best != 1.0 and 1.0 in tot and tot[best] - tot[1.0] < delta:
+        best = 1.0
+    others = [v for c, v in tot.items() if c != best]
+    margin = tot[best] - max(others) if others else 9.9
+    return {"factor": best, "margin": round(float(margin), 2), "weight": round(wsum, 1),
+            "scores": {round(c, 3): {k: round(float(v), 2) for k, v in d.items()} for c, d in sc.items()}}
+
+
 def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, move_cost=3.0, prior_w=1.5,
-           hop_s=0.02, dechirp=True, return_debug=False, **sal_kw):
+           hop_s=0.02, dechirp=2, scale="check", return_debug=False, **sal_kw):
     """Toerentalcurve volgens het lijnenmodel (zie order_salience). Zelfde uitvoer als curve() plus 'conf'
-    (0..1 per punt), 'alternatives' (hoe goed dezelfde curve x factor zou passen) en 'margin' (dB)."""
+    (0..1 per punt), 'alternatives' (hoe goed dezelfde curve x factor zou passen) en 'margin' (dB).
+
+    dechirp: aantal extra rondes waarin elk venster langs de toerentalsnelheid van de vorige ronde wordt
+    rechtgetrokken. Standaard 2 en vensters van 4 cycli (B): bij snel gas geven in vrij ging het aandeel goed
+    van 69 % (geen extra ronde) naar 93 %; bij rustige sweeps maakt het weinig uit.
+
+    scale: "check" = na het volgen de schaal van de hele curve nog eens nagaan met het ordespectrum langs de
+    curve (scale_check) en alleen 'zeker' melden als dat het eens is; "apply" = bovendien de voorgestelde factor
+    toepassen; "off" = niet nakijken. De uitkomst staat in 'scale_check'."""
+    sal_kw.setdefault("B", 4.0)
     rpm_max = int(rpm_max or DEFAULT_MAX.get(engine, 9000))
     rpm_max = max(2000, min(rpm_max, 16000))
     idle_lo, idle_hi = ENGINE_TYPES.get(engine, ENGINE_TYPES["petrol"])["idle"]
     y = _prep16(x)
-    if len(y) < FS2 * 0.5:
-        raise ValueError("opname te kort voor analyse (minstens 0,5 s nodig)")
+    if len(y) < FS2 * 0.3:
+        raise ValueError("opname te kort voor analyse (minstens 0,3 s nodig)")
     r_lo, r_hi = max(200.0, idle_lo * 0.6), rpm_max * 1.12
     g_lo, g_hi = r_lo / 2.05, r_hi * 2.05  # ruimer rooster om x2 en /2 te kunnen beoordelen
     def track_once(rate):
@@ -370,11 +535,11 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
         return t, grid, S, a, b, med, pi
 
     t, grid, S, a, b, med, pi = track_once(None)
-    if dechirp:
-        from scipy.ndimage import median_filter
+    from scipy.ndimage import median_filter
+    for _ in range(int(dechirp)):
         lg = np.log(g_lo) + pi * np.log(2) / BPO
-        lg = uniform_filter1d(median_filter(lg, size=max(3, int(0.15 / hop_s) | 1), mode="nearest"),
-                              max(1, int(0.2 / hop_s)), mode="nearest")
+        lg = uniform_filter1d(median_filter(lg, size=max(3, int(0.1 / hop_s) | 1), mode="nearest"),
+                              max(1, int(0.1 / hop_s)), mode="nearest")
         rate = np.clip(np.gradient(lg, t), -6.0, 6.0)
         t, grid, S, a, b, med, pi = track_once(rate)
     T = len(t)
@@ -386,7 +551,7 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
     rpms = g_lo * 2.0 ** ((pc + np.clip(off, -0.5, 0.5)) / BPO)
     # zekerheid per punt: score boven het mediaan van het frame, en alleen waar geluid is
     n = len(y)
-    env = np.sqrt(uniform_filter1d(y * y, int(0.04 * FS2), mode="nearest"))[np.minimum((t * FS2).astype(int), n - 1)]
+    env = np.sqrt(np.maximum(uniform_filter1d(y * y, int(0.04 * FS2), mode="nearest"), 0.0))[np.minimum((t * FS2).astype(int), n - 1)]
     lvl = 20 * np.log10(env + 1e-6)
     contrast = S[rows, pc] - med[:, 0]
     conf = np.clip(contrast / 6.0, 0, 1) * (lvl > np.percentile(lvl, 95) - 45)
@@ -405,22 +570,47 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
     alts.sort(key=lambda d: -d["score"])
     best_alt = alts[0] if alts else None
     margin = -best_alt["score"] if best_alt else 9.9
+    sc = None
+    if scale in ("check", "apply") and octave in (None, "", "auto"):
+        try:
+            sc = scale_check(y, t, rpms, conf, cyl, engine, rpm_max)
+        except Exception as e:  # de controle mag de curve zelf nooit tegenhouden
+            sc = {"factor": 1.0, "margin": 0.0, "scores": {}, "error": f"{type(e).__name__}: {e}"}
     k = 0
     if octave not in (None, "", "auto"):
         k = int(octave)
         rpms = rpms * 2.0 ** k
         sure, note = "handmatig", "schaal handmatig gekozen"
-    elif margin >= 1.5:
-        sure = "zeker"
-        note = f"lijnenpatroon van {int(cyl)} cilinders past duidelijk het best (marge {margin:.1f} dB)"
     else:
-        sure = "onzeker"
-        f = best_alt["factor"]
-        inside = best_alt["rpm_max"] <= rpm_max * 1.05 and best_alt["rpm_min"] >= idle_lo * 0.7
-        note = (f"lijnenpatroon past bijna even goed bij x{f:g} ({best_alt['rpm_min']}-{best_alt['rpm_max']} rpm"
-                + ("" if inside else ", buiten het toerentalbereik") + "); controleer cilinders, motortype en max. toerental")
+        f_sc = float(sc["factor"]) if sc else 1.0
+        lo_r, hi_r = float(np.percentile(rpms, 3)), float(np.percentile(rpms, 99))
+        if sc and f_sc != 1.0:
+            sure = "onzeker"
+            if scale == "apply":
+                rpms = rpms * f_sc
+                note = (f"schaal x{f_sc:g} toegepast: het ordespectrum over de hele opname past daar beter bij "
+                        f"(marge {sc['margin']:.1f} dB); de lijnen per venster wezen op {lo_r:.0f}-{hi_r:.0f} rpm")
+            else:
+                note = (f"het ordespectrum over de hele opname past beter bij x{f_sc:g} ({lo_r * f_sc:.0f}-{hi_r * f_sc:.0f} rpm, "
+                        f"marge {sc['margin']:.1f} dB); controleer cilinders en kies de schaal zelf als dat klopt")
+        elif margin >= 1.5 and (sc is None or sc.get("margin", 0.0) >= 3.0):
+            sure = "zeker"
+            note = f"lijnenpatroon van {int(cyl)} cilinders past duidelijk het best (marge {margin:.1f} dB)"
+            if sc:
+                note += f" en het ordespectrum over de hele opname bevestigt de schaal (marge {sc['margin']:.1f} dB)"
+        else:
+            sure = "onzeker"
+            f = best_alt["factor"] if best_alt else 2.0
+            if margin < 1.5 and best_alt:
+                inside = best_alt["rpm_max"] <= rpm_max * 1.05 and best_alt["rpm_min"] >= idle_lo * 0.7
+                note = (f"lijnenpatroon past bijna even goed bij x{f:g} ({best_alt['rpm_min']}-{best_alt['rpm_max']} rpm"
+                        + ("" if inside else ", buiten het toerentalbereik") + "); controleer cilinders, motortype en max. toerental")
+            else:
+                note = ("de lijnen per venster wijzen op deze schaal, maar over de hele opname is het verschil met een "
+                        "andere schaal klein; luister of het toerental klopt en kies anders de schaal zelf")
     out = {"times": t, "rpms": rpms, "octave": k, "octave_confidence": sure, "octave_note": note,
-           "conf": conf, "alternatives": alts, "margin": round(float(margin), 2), "level_db": lvl}
+           "conf": conf, "alternatives": alts, "margin": round(float(margin), 2), "level_db": lvl,
+           "scale_check": sc}
     if return_debug:
         out.update({"grid": grid, "S": S, "path_bins": pc, "search": (a, b)})
     return out
@@ -497,3 +687,87 @@ def detect_regions2(times, rpms, conf=None, level_db=None, engine="petrol", max_
     out["acc"] = out["acc_all"][0] if out["acc_all"] else None
     out["dec"] = out["dec_all"][0] if out["dec_all"] else None
     return out
+
+
+def segment_auto(x, cyl, rpm_start=None, rpm_end=None, engine="petrol", rpm_max=None, guide=None, compare=True):
+    """Granule-grenzen (motorcycli) voor een stuk opname, met de curve van curve2 als gids.
+
+    analysis.segment volgt zelf een curve tussen rpm_start en rpm_end, maar die mag maar ~0,6 per seconde (log)
+    veranderen en weigert stukken korter dan 1,1 s: snel gas geven of een korte terugval lukt dan niet. Hier
+    volgt de cyclusdetectie de curve van curve2 (of `guide` = (tijden_s vanaf het begin van x, rpms)) en
+    verfijnt elke cyclus met NCC. Zijn rpm_start/rpm_end gegeven (bv. nagekeken in stap 03), dan bepalen die
+    de schaal: zit de gids er een factor 2, 3 of 4 naast, dan wordt die factor gecorrigeerd.
+    compare=True: ook de oude methode proberen (als het stuk lang genoeg is) en de beste nemen: de eerste en
+    laatste cycli moeten binnen 25 % van rpm_start/rpm_end liggen, daarna telt de gemiddelde NCC min het aandeel
+    zwakke cycli.
+
+    Geeft (offs, ncc, info) met info = {mode, weak, ncc, scale, candidates, note}."""
+    x = np.asarray(x, dtype=float)
+    info = {"mode": None, "weak": 0, "ncc": 0.0, "scale": 1.0, "candidates": [], "note": ""}
+    if guide is None:
+        rmax = rpm_max
+        if rpm_start:
+            rmax = max(int(rpm_max or 0), int(max(rpm_start, rpm_end or rpm_start) * 1.2))
+        try:
+            c = curve2(x, cyl, engine, rmax, scale="off")
+            gt, gr = np.asarray(c["times"], float), np.asarray(c["rpms"], float)
+        except ValueError as e:
+            gt = gr = None
+            info["note"] = f"geen curve: {e}"
+    else:
+        gt, gr = (np.asarray(v, dtype=float) for v in guide)
+    if gt is not None and rpm_start:
+        dt = float(np.median(np.diff(gt))) if len(gt) > 1 else 0.02
+        e = max(1, int(round(0.2 / dt)))
+        refs = [(float(np.median(gr[:e])), float(rpm_start))]
+        if rpm_end:
+            refs.append((float(np.median(gr[-e:])), float(rpm_end)))
+        err = lambda f: max(abs(math.log(max(g, 1.0) * f / r)) for g, r in refs)  # noqa: E731
+        f = min((1.0, 2.0, 0.5, 3.0, 1 / 3, 4.0, 0.25), key=err)
+        info["scale"] = round(f, 3)
+        info["guide_err"] = round(err(f), 3)
+        gr = gr * f
+    cands = []
+
+    def ends(offs):
+        L = np.diff(offs)
+        if len(L) < 2:
+            return None
+        k = 2 if len(L) >= 6 else 1  # de randen zelf: bij snel gas geven verschilt 5 cycli verder al veel
+        return float(np.median(K / L[:k])), float(np.median(K / L[-k:]))
+
+    def add(mode, offs, sc, weak):
+        L = np.diff(offs)
+        if len(L) < 2:
+            return
+        e2 = ends(offs)
+        bad = 0.0
+        if rpm_start and e2:
+            bad = abs(math.log(e2[0] / float(rpm_start)))
+            if rpm_end:
+                bad = max(bad, abs(math.log(e2[1] / float(rpm_end))))
+        score = float(np.mean(sc)) - 0.5 * weak / len(L)
+        cands.append({"mode": mode, "offs": offs, "sc": sc, "weak": int(weak), "ncc": round(float(np.mean(sc)), 3),
+                      "score": round(score, 3), "end_err": round(bad, 3), "granules": int(len(L)),
+                      "rpm": [round(v) for v in e2] if e2 else None})
+
+    if gt is not None and len(gt) >= 2:
+        try:
+            offs, sc = an.segment(x, float(rpm_start or np.median(gr[:5])), rpm_end, cylinders=cyl, guide=(gt, gr))
+            add("curve", offs, sc, an.segment.weak)
+        except Exception as e:
+            info["note"] = f"cyclusdetectie langs de curve mislukt: {e}"
+    if compare and rpm_start:
+        try:
+            offs, sc = an.segment(x, float(rpm_start), rpm_end, cylinders=cyl)
+            add(an.segment.mode, offs, sc, an.segment.weak)
+        except Exception as e:
+            info["note"] = (info["note"] + "; " if info["note"] else "") + f"oude cyclusdetectie: {e}"
+    if not cands:
+        raise ValueError("geen volledige motorcycli gevonden; controleer selectie, toerental en cilinder-aantal"
+                         + (f" ({info['note']})" if info["note"] else ""))
+    ok = [c for c in cands if c["end_err"] <= math.log(1.25)] or cands
+    best = max(ok, key=lambda c: c["score"])
+    info.update({"mode": best["mode"], "weak": best["weak"], "ncc": best["ncc"],
+                 "candidates": [{k: v for k, v in c.items() if k not in ("offs", "sc")} for c in cands]})
+    return best["offs"], best["sc"], info

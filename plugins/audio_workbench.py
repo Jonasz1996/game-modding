@@ -26,6 +26,7 @@ def register(app, C):
     from plugins import fh6_audio as audio
     core, an, msadpcm, carindex, zipmanifest, _ = audio._import_tool(C)
     import ziputil  # staat in C.TOOL (sys.path via _import_tool)
+    import buildsrc
     ROOT = C.DATA / "audio-workbench"
     BANKS, ASSETS = ROOT / "banks", ROOT / "assets"
     BANKS.mkdir(parents=True, exist_ok=True)
@@ -1293,6 +1294,15 @@ def register(app, C):
                 shutil.copyfile(s_["path"], target)
                 channel[role] = {"sweep": target.name, "rpm_start": s_["rpm_start"],
                                  "rpm_end": s_["rpm_end"], "num_loops": s_["num_loops"]}
+                g = buildsrc.guide_cfg(s_.get("guide"))
+                if g:
+                    channel[role]["guide"] = g  # cycli knippen langs dezelfde curve als in stap 03
+                try:
+                    ex = buildsrc.extra_sweeps(s_.get("extra"), cfg, f"{tag}_{role.lower()}", C.safe_path)
+                except ValueError as e:
+                    raise HTTPException(400, f"{sp['part']} {role}: {e}")
+                if ex:
+                    channel[role]["extra_sweeps"] = ex
                 pts = ref_pts(meta, role)
                 if len(pts) >= 2:
                     channel[role]["loops"] = sorted({int(r["rpm"]) for r in pts}, reverse=(role == "Dec"))
