@@ -955,6 +955,10 @@ def register(app, C, carindex, fsmod):
                     "game_running": running}
         G.refuse_if_running(fs)  # de game houdt zips open en leest de xml's bij het laden: eerst afsluiten
         stamp = time.strftime("%Y%m%d_%H%M%S")
+        n = 1
+        while (BACKUPS / stamp).exists():  # zelfde seconde als een andere back-up: niet overschrijven
+            n += 1
+            stamp = time.strftime("%Y%m%d_%H%M%S") + f"_{n}"
         bdir = BACKUPS / stamp
         (bdir / "files").mkdir(parents=True, exist_ok=True)
         manifest = {"id": stamp, "job": body.get("job_id"), "source": fs.desc, "created": time.time(),
@@ -995,7 +999,7 @@ def register(app, C, carindex, fsmod):
                 "written": len(manifest["written"]) + len(manifest["added"]), "effect": effect}
 
     def read_manifest(bid):
-        if not re.fullmatch(r"\d{8}_\d{6}", bid or ""):
+        if not re.fullmatch(r"\d{8}_\d{6}(_\d{1,3})?", bid or ""):
             raise HTTPException(400, "ongeldig back-up-id")
         try:
             return BACKUPS / bid, json.loads((BACKUPS / bid / "manifest.json").read_text())
