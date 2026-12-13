@@ -157,11 +157,42 @@ def register(app, C):
         write_json(tfs, G.join(base, "manifest.json"), man)
         return man
 
+    def do_paths_backup(rels, label, auto=False):
+        """Gerichte back-up van losse bestanden (bv. vóór een handling-install), zelfde map en manifest als
+        'Back-up alles'. Bestanden die nog niet bestaan komen in 'absent': bij herstel worden die weer verwijderd."""
+        g = game()
+        tfs, root, _ = target()
+        rels = list(dict.fromkeys("/".join(x for x in r.split("/") if x) for r in rels))
+        for r in rels:
+            if ".." in r.split("/") or not r.lower().startswith("mediapc/"):
+                raise HTTPException(400, f"gerichte back-up alleen voor bestanden in mediapc/: {r}")
+        bid = new_id(tfs, root)
+        base = G.join(root, bid)
+        man = {"id": bid, "kind": "partial", "label": label or "", "auto": auto, "created": time.time(),
+               "source": g.desc, "game_path": C.game_path() if getattr(C, "game_path", None) else "",
+               "sections": [], "paths": [], "files": [], "absent": [], "complete": False, "restores": []}
+        for r in rels:
+            real = g.find(r)
+            if real:
+                n, sha = G.copy(g, real, tfs, G.join(base, "files", real))
+                man["files"].append({"rel": real, "size": n, "sha256": sha, "section": "partial"})
+                man["paths"].append(real)
+            else:
+                man["absent"].append(r)
+                man["paths"].append(r)
+        man["total_size"] = sum(f["size"] for f in man["files"])
+        man["complete"], man["finished"] = True, time.time()
+        write_json(tfs, G.join(base, "manifest.json"), man)
+        return man
+
+    C.backup_to_game = do_paths_backup  # voor fh6_handling: back-up op de game-pc vóór elke schrijfactie
+
     def summary(m):
         return {"id": m["id"], "label": m.get("label", ""), "auto": m.get("auto", False), "created": m.get("created"),
                 "sections": m.get("sections", []), "files": len(m.get("files", [])),
                 "size": sum(f["size"] for f in m.get("files", [])), "complete": m.get("complete", False),
-                "restores": m.get("restores", [])}
+                "restores": m.get("restores", []), "kind": m.get("kind", "full"),
+                "paths": m.get("paths", [])[:20], "absent": len(m.get("absent", []))}
 
     def run(kind, fn):
         def go():
@@ -252,10 +283,28 @@ def register(app, C):
             raise HTTPException(400, "deze back-up is niet volledig (afgebroken); herstellen kan niet")
         return tfs, root, man
 
+    def partial(man):
+        return man.get("kind") == "partial"
+
+    def allowed(man, rel):
+        if partial(man):
+            return rel.lower() in {p.lower() for p in man.get("paths", [])} and rel.lower().startswith("mediapc/") \
+                and ".." not in rel.split("/")
+        return in_sections(rel, man.get("sections", []))
+
+    def current_files(g, man):
+        if partial(man):
+            out = []
+            for p in man.get("paths", []):
+                real = g.find(p)
+                if real:
+                    out.append((real, g.size(real) or 0))
+            return out
+        return [(rel, size) for rel, size, _ in section_files(g, man.get("sections", []))]
+
     def compare(g, man, current=None):
         """Vergelijk de back-up met de huidige game-staat. current = {rel.lower(): sha256} als bekend."""
-        keys = man.get("sections", [])
-        now = {rel.lower(): (rel, size) for rel, size, _ in section_files(g, keys)}
+        now = {rel.lower(): (rel, size) for rel, size in current_files(g, man)}
         changed, missing, same = [], [], 0
         for f in man["files"]:
             cur = now.get(f["rel"].lower())
@@ -274,6 +323,48 @@ def register(app, C):
         extra = [rel for low, (rel, _) in sorted(now.items()) if low not in known]
         return {"changed": changed, "missing": missing, "extra": extra, "same": same}
 
+    def do_restore(g, tfs, root, man, bid, delete_extra):
+        """Herstel uitvoeren (synchroon). Eerst een automatische back-up van de huidige staat."""
+        label = f"automatisch vóór herstel van {bid}"
+        pre = do_paths_backup(man["paths"], label, auto=True) if partial(man) else \
+            do_backup(man["sections"], label, auto=True)
+        current = {f["rel"].lower(): f["sha256"] for f in pre["files"]}
+        d = compare(g, man, current)
+        want = set(d["changed"]) | set(d["missing"])
+        todo = [f for f in man["files"] if f["rel"] in want]
+        set_job(id=bid, message="terugzetten", files_total=len(todo), files_done=0,
+                bytes_total=sum(f["size"] for f in todo), bytes_done=0)
+        written, removed = [], []
+        for i, f in enumerate(todo):
+            if not allowed(man, f["rel"]):
+                continue
+            dst = g.find(f["rel"]) or f["rel"]
+            n, sha = G.copy(tfs, G.join(root, bid, "files", f["rel"]), g, dst, progress=bump)
+            if sha != f["sha256"]:
+                raise HTTPException(502, f"{f['rel']}: sha256 van de back-up klopt niet (beschadigd?); gestopt. "
+                                         f"De staat van vóór het herstel staat in back-up {pre['id']}.")
+            written.append(f["rel"])
+            set_job(files_done=i + 1)
+        if delete_extra:
+            for rel in d["extra"]:
+                if allowed(man, rel):
+                    g.remove(rel)
+                    removed.append(rel)
+        rec = {"at": time.time(), "auto_backup": pre["id"], "written": len(written), "removed": len(removed)}
+        man.setdefault("restores", []).append(rec)
+        write_json(tfs, G.join(root, bid, "manifest.json"), man)
+        return {"id": bid, **rec, "unchanged": d["same"], "removed_files": removed[:50]}
+
+    def restore_now(bid):
+        """Voor andere plugins: een (kleine, gerichte) back-up meteen terugzetten. Weigert als de game draait."""
+        tfs, root, man = load_man(bid)
+        g = game()
+        G.refuse_if_running(g)
+        return do_restore(g, tfs, root, man, bid, True if partial(man) else False)
+
+    C.restore_game_backup = restore_now
+    C.list_game_backups = lambda: listing()
+
     @app.post("/api/backupall/restore")
     def restore(body: dict):
         """dry_run (standaard true): vergelijkt op grootte en toont wat er zou gebeuren. Echt herstellen loopt op
@@ -281,6 +372,8 @@ def register(app, C):
         bid = str(body.get("id") or "")
         delete_extra = bool(body.get("delete_extra", False))
         tfs, root, man = load_man(bid)
+        if partial(man):
+            delete_extra = True   # bestanden die er vóór de actie niet waren, horen weer weg
         g = game()
         if body.get("dry_run", True):
             d = compare(g, man)
@@ -290,34 +383,5 @@ def register(app, C):
                     "game_running": G.game_running(g),
                     "note": "vergeleken op bestandsgrootte; bij echt herstellen wordt op sha256 vergeleken"}
         G.refuse_if_running(g)
+        return run("herstel", lambda: do_restore(g, tfs, root, man, bid, delete_extra))
 
-        def go():
-            pre = do_backup(man["sections"], f"automatisch vóór herstel van {bid}", auto=True)
-            current = {f["rel"].lower(): f["sha256"] for f in pre["files"]}
-            d = compare(g, man, current)
-            want = set(d["changed"]) | set(d["missing"])
-            todo = [f for f in man["files"] if f["rel"] in want]
-            set_job(id=bid, message="terugzetten", files_total=len(todo), files_done=0,
-                    bytes_total=sum(f["size"] for f in todo), bytes_done=0)
-            written, removed = [], []
-            for i, f in enumerate(todo):
-                if not in_sections(f["rel"], man["sections"]):
-                    continue
-                dst = g.find(f["rel"]) or f["rel"]
-                n, sha = G.copy(tfs, G.join(root, bid, "files", f["rel"]), g, dst, progress=bump)
-                if sha != f["sha256"]:
-                    raise HTTPException(502, f"{f['rel']}: sha256 van de back-up klopt niet (beschadigd?); gestopt. "
-                                             f"De staat van vóór het herstel staat in back-up {pre['id']}.")
-                written.append(f["rel"])
-                set_job(files_done=i + 1)
-            if delete_extra:
-                for rel in d["extra"]:
-                    if in_sections(rel, man["sections"]):
-                        g.remove(rel)
-                        removed.append(rel)
-            rec = {"at": time.time(), "auto_backup": pre["id"], "written": len(written), "removed": len(removed)}
-            man.setdefault("restores", []).append(rec)
-            write_json(tfs, G.join(root, bid, "manifest.json"), man)
-            return {"id": bid, **rec, "unchanged": d["same"], "removed_files": removed[:50]}
-
-        return run("herstel", go)
