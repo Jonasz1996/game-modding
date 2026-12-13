@@ -13,7 +13,7 @@ a{color:var(--accent)}pre,textarea{width:100%;white-space:pre-wrap;overflow:auto
 audio{width:100%;margin-top:8px}.diff{max-height:420px;overflow:auto}.added{color:#8ee28e}.removed{color:#ff9292}
 </style>
 <h1>🎧 Audiobibliotheek</h1>
-<p><a href="/automod.html">← Terug naar Auto-mod</a> · Bewaar originele en gemodde bestanden per voertuig/motor-groep. Bestanden blijven op de server staan.</p>
+<p><a href="/fh6.html">← Forza Horizon 6</a> · <a href="/automod.html">Auto-mod</a> · Bewaar originele en gemodde bestanden per voertuig/motor-groep. Bestanden blijven op de server staan.</p>
 <div id="message"></div>
 <div class="panel">
  <h2>Bestanden uploaden vanaf je pc</h2>
@@ -23,7 +23,7 @@ audio{width:100%;margin-top:8px}.diff{max-height:420px;overflow:auto}.added{colo
   <div><label>Bestand</label><input id="file" type="file" accept=".wav,.mp3,.flac,.ogg,.m4a,.xml,.txt,.zip" style="width:100%"></div>
  </div>
  <p class="muted">Ondersteund: WAV, MP3, FLAC, OGG, M4A, XML, TXT en ZIP. Maximaal 500 MB per bestand. Geef origineel en gemod exact dezelfde bestandsnaam om ze te koppelen.</p>
- <button class="primary" onclick="uploadFile()">Upload bestand</button>
+ <button class="primary" onclick="uploadFile()">Bestand uploaden</button>
 </div>
 <div class="panel">
  <div class="row" style="justify-content:space-between"><h2>Volledige bestandslijst</h2><button onclick="loadLibrary()">Vernieuwen</button></div>
@@ -48,8 +48,8 @@ function say(t){$('message').textContent=t}
 async function api(url,opts){const r=await fetch(url,opts);const raw=await r.text();let j={};try{j=raw?JSON.parse(raw):{}}catch(_){j={detail:raw.slice(0,600)||'Lege serverresponse'}}if(!r.ok)throw Error(j.detail||('HTTP '+r.status));return j}
 async function uploadFile(){try{const file=$('file').files[0],group=$('group').value.trim();if(!file||!group)throw Error('Kies een bestand en vul een groepsnaam in.');const fd=new FormData();fd.append('file',file);fd.append('kind',$('kind').value);fd.append('group',group);say('Uploaden…');await api('/api/audio-library/upload',{method:'POST',body:fd});$('file').value='';say('Upload geslaagd.');await loadLibrary()}catch(e){say('Fout: '+e.message)}}
 async function loadLibrary(){try{const data=await api('/api/audio-library');$('list').innerHTML='';if(!data.groups.length){$('list').innerHTML='<p class="muted">Nog geen bestanden. Upload een origineel en/of gemodde versie hierboven.</p>';return}
-for(const g of data.groups){const box=document.createElement('section');box.className='panel';let rows=[...g.original.map(x=>({...x,kind:'original'})),...g.modded.map(x=>({...x,kind:'modded'}))];box.innerHTML='<h2>'+esc(g.group)+'</h2><table><thead><tr><th>Bestand</th><th>Versie</th><th>Grootte</th><th>Acties</th></tr></thead><tbody>'+rows.map(f=>'<tr><td>'+esc(f.name)+'</td><td>'+(f.kind==='original'?'Origineel':'Gemod')+'</td><td>'+size(f.size)+'</td><td><a href="'+fileUrl(f.kind,g.group,f.name)+'" target="_blank">Open/download</a></td></tr>').join('')+'</tbody></table>';
-const names=[...new Set(g.original.map(x=>x.name).filter(n=>g.modded.some(y=>y.name===n)))];const actions=document.createElement('p');actions.innerHTML=names.length?names.map(n=>'<button data-name="'+esc(n)+'">Vergelijk '+esc(n)+'</button>').join(' '):'<small>Upload beide versies met dezelfde bestandsnaam om te vergelijken.</small>';actions.querySelectorAll('button').forEach(b=>b.onclick=()=>compare(g.group,b.dataset.name));box.appendChild(actions);$('list').appendChild(box)}
+for(const g of data.groups){const box=document.createElement('section');box.className='panel';let rows=[...g.original.map(x=>({...x,kind:'original'})),...g.modded.map(x=>({...x,kind:'modded'}))];box.innerHTML='<h2>'+esc(g.group)+'</h2><table><thead><tr><th>Bestand</th><th>Versie</th><th>Grootte</th><th>Acties</th></tr></thead><tbody>'+rows.map(f=>'<tr><td>'+esc(f.name)+'</td><td>'+(f.kind==='original'?'Origineel':'Gemod')+'</td><td>'+size(f.size)+'</td><td><a href="'+fileUrl(f.kind,g.group,f.name)+'" target="_blank">Openen/downloaden</a></td></tr>').join('')+'</tbody></table>';
+const names=[...new Set(g.original.map(x=>x.name).filter(n=>g.modded.some(y=>y.name===n)))];const actions=document.createElement('p');actions.innerHTML=names.length?names.map(n=>'<button data-name="'+esc(n)+'"><span>Vergelijk</span> '+esc(n)+'</button>').join(' '):'<small>Upload beide versies met dezelfde bestandsnaam om te vergelijken.</small>';actions.querySelectorAll('button').forEach(b=>b.onclick=()=>compare(g.group,b.dataset.name));box.appendChild(actions);$('list').appendChild(box)}
 }catch(e){say('Laden mislukt: '+e.message)}}
 function size(n){return n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB'}
 function fileUrl(kind,group,name){return '/api/audio-library/file?'+new URLSearchParams({kind,group,name})}

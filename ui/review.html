@@ -1,5 +1,5 @@
 <!doctype html><html lang="nl"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Bank review</title><script src="/i18n.js" data-auto></script>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ModLab · Bank nakijken</title><script src="/i18n.js" data-auto></script>
 <style>
 :root{--bg:#14121a;--pnl:#1d1a26;--ln:#332f40;--ac:#ff7a3c;--ok:#6cc24a;--bad:#ff5d5d;--warn:#ffc04d}
 body{font:14px system-ui,sans-serif;background:var(--bg);color:#eee;margin:0;padding:1.2rem}
@@ -19,16 +19,16 @@ tr.tools td{background:#1a1723}.tin{display:flex;gap:.45rem;align-items:center;f
 small{color:#8d869c}#msg{color:var(--ac);margin:.4rem 0}.grp{background:#241f31;font-weight:600;color:var(--ac)}
 .hide{display:none}a{color:var(--ac)}
 </style>
-<h1>Bank review</h1>
+<h1>🔍 Bank nakijken</h1>
 <div class="bar">
  <select id="bank"></select>
  <label>cilinders <input type="number" id="cyl" value="8" style="width:60px"></label>
- <button onclick="load()">Open</button>
+ <button onclick="load()">Openen</button>
  <button onclick="newBank('zip')">+ zip</button>
  <input id="dirpath" placeholder="/data/ref/…  (losse bank-map)" style="width:260px">
  <button onclick="newBank('dir')">+ map</button>
  <input id="zipfile" type="file" class="hide">
- <a href="/automod.html">Auto-mod →</a><a href="/">← ModLab</a>
+ <a href="/automod.html">Auto-mod →</a><a href="/fh6.html">← Forza Horizon 6</a><a href="/">ModLab</a>
 </div>
 <div id="msg"></div>
 <div class="tabs">
@@ -37,24 +37,24 @@ small{color:#8d869c}#msg{color:var(--ac);margin:.4rem 0}.grp{background:#241f31;
 </div>
 <div id="p1">
 <div class="bar">
- <button class="pri" onclick="ramp('Acc')">▶ Ramp Acc</button>
- <button onclick="ramp('Dec')">▶ Ramp Dec</button>
- <button onclick="stopAll()">■ Stop</button>
+ <button class="pri" onclick="ramp('Acc')" title="alle Acc-loops na elkaar, van laag naar hoog toerental">▶ Acc-loops na elkaar</button>
+ <button onclick="ramp('Dec')" title="alle Dec-loops na elkaar, van laag naar hoog toerental">▶ Dec-loops na elkaar</button>
+ <button onclick="stopAll()">■ Stoppen</button>
  <label><input type="checkbox" id="loop"> loop</label>
- <label><input type="checkbox" id="usepatch" checked> patch afspelen</label>
- <button onclick="batch('loop')">Batch loop-fix</button>
- <button onclick="batch('all')">Batch loop+declick</button>
+ <label><input type="checkbox" id="usepatch" checked> gefixte versie afspelen</label>
+ <button onclick="batch('loop')">Alle loops fixen</button>
+ <button onclick="batch('all')">Alle loops fixen + declick</button>
  <label>drempel <input type="number" id="thr" value="1.5" step="0.1" style="width:62px"></label>
 </div>
 <table><thead><tr><th onclick="srt('group')">groep</th><th onclick="srt('rpm')">rpm</th>
-<th onclick="srt('name')">naam</th><th onclick="srt('dur')">duur</th><th onclick="srt('peak')">peak</th>
-<th onclick="srt('loop_click')">loop-click</th><th>stilte k/s</th><th>wave</th><th>play</th><th>fix</th></tr></thead>
+<th onclick="srt('name')">naam</th><th onclick="srt('dur')">duur</th><th onclick="srt('peak')">piek</th>
+<th onclick="srt('loop_click')">loop-klik</th><th>stilte begin/eind</th><th>golfvorm</th><th>afspelen</th><th>fixen</th></tr></thead>
 <tbody id="tb"></tbody></table>
 </div>
 <div id="p2" class="hide">
-<div class="bar"><label>flag vanaf dev <input type="number" id="devthr" value="15" style="width:62px"></label>
-<button onclick="drawCompare()">Herteken</button><button onclick="stopAll()">■ Stop</button>
-<small>dev = uitbijter t.o.v. RPM-buren; peak_hz hoort geleidelijk op te lopen</small></div>
+<div class="bar"><label>markeer vanaf afwijking <input type="number" id="devthr" value="15" style="width:62px"></label>
+<button onclick="drawCompare()">Herteken</button><button onclick="stopAll()">■ Stoppen</button>
+<small>afwijking = uitbijter t.o.v. de RPM-buren; de piekfrequentie hoort geleidelijk op te lopen</small></div>
 <div id="cmp"></div>
 </div>
 <script>
@@ -65,7 +65,7 @@ const aud=(r,s)=>`/api/banks/${B.id}/audio?src=${s||src(r)}&name=${encodeURIComp
 function tab(n){for(const k of[1,2]){$('p'+k).classList.toggle('hide',k!==n);$('t'+k).classList.toggle('on',k===n)}if(n===2)drawCompare()}
 async function banks(){const l=await (await fetch('/api/banks')).json();
  $('bank').innerHTML=l.map(b=>`<option value="${b.id}">${String(b.name).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';')} (${b.wavs} wav${b.patches?', '+b.patches+' patch':''})</option>`).join('');
- const q=new URLSearchParams(location.search).get('open');if(q)$('msg').textContent='job '+q+' — maak er een bank van via + zip'}
+ const q=new URLSearchParams(location.search).get('open');if(q)$('msg').textContent='Build '+q+': maak er een bank van via + zip'}
 $('zipfile').onchange=async e=>{const fd=new FormData();fd.append('file',e.target.files[0]);
  e.target.value='';say('uploaden en uitpakken …');
  try{const u=await jfetch('/api/uploads',{method:'POST',body:fd});
@@ -102,13 +102,13 @@ function draw(){let h='',last=null;
    <b>loop:</b><button onclick="fx(${i},[{op:'dc'}])">DC weg</button>
    <label>xfade ms <input type="number" id="lx${i}" value="15"></label>
    <button onclick="fx(${i},[{op:'loop',amount:+$('lx${i}').value}])">Loop-fix</button>
-   <label>trim <input type="number" id="tr${i}" value="0.01" step="0.01"></label>
-   <button onclick="fx(${i},[{op:'trim',amount:+$('tr${i}').value}])">Trim</button>
-   <label>norm dB <input type="number" id="no${i}" value="-1" step="0.5"></label>
-   <button onclick="fx(${i},[{op:'norm',amount:+$('no${i}').value}])">Norm</button>
+   <label>inkorten <input type="number" id="tr${i}" value="0.01" step="0.01"></label>
+   <button onclick="fx(${i},[{op:'trim',amount:+$('tr${i}').value}])">Inkorten</button>
+   <label>normaliseer dB <input type="number" id="no${i}" value="-1" step="0.5"></label>
+   <button onclick="fx(${i},[{op:'norm',amount:+$('no${i}').value}])">Normaliseren</button>
    <button onclick="fx(${i},[{op:'dc'},{op:'declick',amount:6},{op:'trim',amount:0.01},{op:'loop',amount:+$('lx${i}').value},{op:'norm',amount:-1}])">Alles</button>
    <span>|</span><label>eigen audio <input type="file" onchange="replNote()"></label>
-   ${r.has_patch?`<button onclick="del(${i})">Patch weg</button>`:''}</div></td></tr>`});
+   ${r.has_patch?`<button onclick="del(${i})">Fix weghalen</button>`:''}</div></td></tr>`});
  $('tb').innerHTML=h;R.forEach((r,i)=>{if(r.playable)wave(i)})}
 function replNote(){say('eigen audio vervangen: gebruik Auto-mod of de CLI; patches zijn hier alleen DSP-fixes')}
 function tog(i){open[i]=!open[i];draw()}
@@ -133,7 +133,7 @@ async function fx(i,ops){const r=R[i];
  const res=await fetch(`/api/banks/${B.id}/fix`,{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({name:r.name,src:r.has_patch?'patch':'orig',ops})});
  const j=await res.json();if(!res.ok){say('✗ '+(j.detail||'fout'));return}
- say(`✓ ${j.name} loop-click ${j.before.loop_click}→${j.after.loop_click}`+(j.info&&j.info.repaired_ms?` | declick ${j.info.repaired_ms} ms`:''));load()}
+ say(`✓ ${j.name} · loop-klik van ${j.before.loop_click} naar ${j.after.loop_click}`+(j.info&&j.info.repaired_ms?` | declick ${j.info.repaired_ms} ms`:''));load()}
 async function del(i){await fetch(`/api/banks/${B.id}/patch?name=${encodeURIComponent(R[i].name)}`,{method:'DELETE'});load()}
 async function batch(mode){const res=await fetch(`/api/banks/${B.id}/fixbatch`,{method:'POST',
  headers:{'Content-Type':'application/json'},body:JSON.stringify({threshold:+$('thr').value,mode})});
@@ -141,8 +141,8 @@ async function batch(mode){const res=await fetch(`/api/banks/${B.id}/fixbatch`,{
 function drawCompare(){if(!B)return;const thr=+$('devthr').value;const groups={};
  R.forEach(r=>{if(r.kind==='loop'&&r.rpm)(groups[r.group]=groups[r.group]||[]).push(r)});
  let h='';for(const g in groups){const rs=groups[g].sort((a,b)=>a.rpm-b.rpm);
-  h+=`<h2>${g} (${rs.length})</h2><table><thead><tr><th>rpm</th><th>naam</th><th>dB</th><th>peak Hz</th>
-  <th>verwacht Hz</th><th>cents af</th><th>d_prev</th><th>d_next</th><th>dev</th><th>spectrum</th><th>play</th></tr></thead><tbody>`;
+  h+=`<h2>${g} (${rs.length})</h2><table><thead><tr><th>rpm</th><th>naam</th><th>dB</th><th>piek Hz</th>
+  <th>verwacht Hz</th><th>cents ernaast</th><th>t.o.v. vorige</th><th>t.o.v. volgende</th><th>afwijking</th><th>spectrum</th><th>afspelen</th></tr></thead><tbody>`;
   rs.forEach((r,i)=>{const flag=r.dev>thr&&!r.edge;
    h+=`<tr><td>${r.rpm}</td><td>${r.name}${r.has_patch?' <span class="ok">●</span>':''}</td><td>${r.db}</td>
    <td>${r.peak_hz}</td><td>${r.fire_hz??'—'}</td><td class="${Math.abs(r.cents||0)>200?'warn':''}">${r.cents??'—'}</td>
