@@ -1,0 +1,18 @@
+# Aparte container voor AI-opschaling van FH6-texturen. Start op een machine met NVIDIA-GPU:
+#   docker compose up -d --build
+# en zet in ModLab (FH6 Textures -> AI-opschaling) het adres http://<deze-host>:7860
+services:
+  upscaler:
+    build: .
+    image: modlab-upscaler:latest
+    restart: unless-stopped
+    ports: ["7860:7860"]
+    environment:
+      UPSCALE_TILE: "512"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
