@@ -53,6 +53,8 @@ def register(app, C):
 
     CHANNEL_SUFFIX = re.compile(r"_(Exh|Eng|Int|InL|InR)$", re.I)
     PART_CODES = ("Exh", "Eng", "Int")  # onderdelen die fh6synth kan bouwen (channels.CHANNEL_TYPES[..]['build'])
+    DERIVED_LABEL = {"Eng": "motorruimte", "Int": "inlaat", "Exh": "uitlaat"}
+    DERIVED_HINT = {"Eng": "uit de motorruimte", "Int": "bij de luchtinlaat", "Exh": "achter de auto"}
 
     def bank_part(meta):
         """Onderdeelcode (Exh/Eng/Int/...) van een bank, uit de zipnaam; standaard Exh."""
@@ -62,6 +64,21 @@ def register(app, C):
     def engine_base(name):
         """G_I5NM_Foo_Stock_1_Exh -> G_I5NM_Foo_Stock_1"""
         return CHANNEL_SUFFIX.sub("", str(name or ""))
+
+    def bank_engine_xml(meta):
+        """EngineSynth-xml die bij een bank hoort: de eigen kopie, anders de xml die bij het importeren uit de game
+        in data/cars/<auto>/orig/EngineSynth bewaard is (ook voor XML-only banken van versleutelde Eng/Int-zips)."""
+        if not meta:
+            return None
+        p_ = BANKS / str(meta.get("id") or "") / "engine.xml"
+        if meta.get("id") and p_.is_file():
+            return p_
+        veh, nm = str(meta.get("vehicle") or ""), str(meta.get("name") or "")
+        if re.fullmatch(r"[A-Za-z0-9_.-]+", veh) and re.fullmatch(r"[A-Za-z0-9_.-]+", nm):
+            q = C.DATA / "cars" / veh / "orig" / "EngineSynth" / f"{nm}.xml"
+            if q.is_file():
+                return q
+        return None
 
     def guess_cyl(*names):
         """Cilinders uit motornamen als G_I5NM_..., D_V6TM_...; None als er niets herkenbaars is."""
@@ -739,7 +756,9 @@ def register(app, C):
         return problems, warnings, parsed
 
     @app.get("/api/workbench/name-check")
-    def wb_name_check(name: str = "", vehicle: str = "", bank_id: str = "", cyl: int = 0, part: str = ""):
+    def wb_name_check(name: str = "", vehicle: str = "", bank_id: str = "", cyl: int = 0, part: str = "",
+                      parts: str = ""):
+        """parts: alle aangevinkte onderdelen (komma's), zodat 'Maakt:' ook de Eng/Int-bestanden noemt."""
         exhaust, avoid, rcyl, code = "", [], cyl or None, part if part in PART_CODES else ""
         if re.fullmatch(r"[0-9a-f]{12}", bank_id or "") and (BANKS / bank_id / "meta.json").is_file():
             m = json.loads((BANKS / bank_id / "meta.json").read_text())
@@ -756,13 +775,15 @@ def register(app, C):
             avoid.append(name)
         problems, warnings, parsed = check_name(name, rcyl, avoid, code)
         base = (name or "").strip()
+        all_parts = [code] + [p_ for p_ in PART_CODES if p_ != code and p_ in str(parts or "").split(",")]
         # hoort de naam bij deze auto? (de webinterface vervangt een naam van een vorige auto door het voorstel)
         tail = re.sub(r"[^A-Za-z0-9]+", "_", str(vehicle or "")).strip("_").lower()
         for_vehicle = (tail in base.lower()) if (tail and base) else None
         return {"valid": not problems, "problems": problems, "warnings": warnings, "parsed": parsed,
                 "for_vehicle": for_vehicle,
                 "suggestion": suggest_engine_name(vehicle, exhaust),
-                "part": code, "files": [f"{base}_{code}.zip", f"{base}_{code}.xml"] if not problems else [],
+                "part": code, "parts": all_parts,
+                "files": [f"{base}_{p_}.{ext}" for p_ in all_parts for ext in ("zip", "xml")] if not problems else [],
                 "car_xml": (re.sub(r"[^A-Za-z0-9._-]+", "_", vehicle) + "-Engine.xml") if vehicle else None}
 
     def post_workbench(cfgdir: Path):
@@ -849,10 +870,11 @@ def register(app, C):
         except OSError:
             return ""
 
-    def make_advice(built, refs, sources, log_text="", cyl=None, extra=None, part="Exh"):
+    def make_advice(built, refs, sources, log_text="", cyl=None, extra=None, part="Exh", levels_ok=True):
         """Vertaal de vergelijking build <-> origineel naar concrete voorstellen.
         Elk voorstel: {severity: hoog|middel|laag, group, title, detail, fix}. part = het onderdeel waarvan de
-        samples vergeleken zijn (Exh/Eng/Int): voorstellen en herbouwknoppen gaan alleen over dat onderdeel."""
+        samples vergeleken zijn (Exh/Eng/Int): voorstellen en herbouwknoppen gaan alleen over dat onderdeel.
+        levels_ok=False: de referentie is een ander onderdeel, dus geen voorstellen over niveau/klankkleur."""
         part = part if part in ("Exh", "Eng", "Int") else "Exh"
         out = []
         def add(sev, grp, title, detail, fix=None):
@@ -867,9 +889,9 @@ def register(app, C):
                     f = {"param": "idle.gain", "factor": round(10 ** (-m / 20), 2)}
                     how = f"zet 'Idle luider' op ongeveer x{f['factor']} van de huidige waarde"
                 else:
-                    f = {"param": "volume"}
-                    how = ("kies een luidere bronopname of verhoog de volumecurve in de xml"
-                           if m < 0 else "kies een rustiger bronstuk of verlaag de volumecurve in de xml")
+                    f = {"param": grp.lower() + "_db", "value": round(-m, 1), "part": part}
+                    how = (f"herbouw met {grp}-niveau {-m:+.1f} dB op {part} (knop hieronder), of kies een "
+                           + ("luidere bronopname" if m < 0 else "rustiger bronstuk"))
                 add("hoog" if abs(m) >= 6 else "middel", grp,
                     f"{grp} is gemiddeld {abs(m):.1f} dB {'stiller' if m < 0 else 'luider'} dan het origineel",
                     f"Mediaan over {len(d)} punten. Voorstel: {how}.", f)
@@ -935,7 +957,7 @@ def register(app, C):
                 lo = float(np.median([r["centroid"] for r in rr[:n]])); hi = float(np.median([r["centroid"] for r in rr[-n:]]))
                 return hi / max(lo, 1.0), lo, hi
             sb = slope([r for r in built if r["group"] == grp]); sr0 = slope([r for r in refs if r["group"] == grp])
-            if sb and sr0 and sr0[0] > 1.5 and sb[0] < 0.6 * sr0[0]:
+            if levels_ok and sb and sr0 and sr0[0] > 1.5 and sb[0] < 0.6 * sr0[0]:
                 add("hoog", grp, f"{grp}: klankkleur stijgt nauwelijks mee met het toerental",
                     f"Zwaartepunt van het spectrum gaat in de build van {sb[1]:.0f} naar {sb[2]:.0f} Hz, in het origineel van {sr0[1]:.0f} naar {sr0[2]:.0f} Hz. "
                     "Er zit waarschijnlijk veel laag, niet-toerentalgebonden geluid (dreun, wind, achtergrond) in de bron; dat klinkt als idle op elk toerental. "
@@ -1001,10 +1023,40 @@ def register(app, C):
         pdirs = sorted((C.JOBS / jid / "cfg" / "out" / "preview").glob("*/"))
         if not pdirs:
             raise HTTPException(404, "Deze build heeft geen preview-samples (nog bezig of mislukt).")
-        ref_meta, refs = ref_rows(body.get("bank_id"), int(body.get("cyl") or 0) or 8)
+        # welk onderdeel: gevraagd, anders het hoofdonderdeel van de build (vroeger: alfabetisch het eerste = Eng)
+        by_part = {}
+        for d_ in pdirs:
+            mp_ = re.search(r"_(Exh|Eng|Int)$", d_.name.rstrip("/"), re.I)
+            by_part.setdefault(mp_.group(1).capitalize() if mp_ else "Exh", d_)
+        try:
+            jcfg = json.loads((C.JOBS / jid / "cfg" / "config.json").read_text())
+        except (OSError, ValueError):
+            jcfg = {}
+        main = jcfg.get("main_part") if jcfg.get("main_part") in by_part else ("Exh" if "Exh" in by_part else next(iter(by_part)))
+        want = str(body.get("part") or "")
+        if want and want not in by_part:
+            raise HTTPException(400, f"Deze build heeft geen onderdeel {want} (wel: {', '.join(by_part)}).")
+        part = want or main
+        pdir = by_part[part]
+        # referentie: de bank van hetzelfde onderdeel (zoals bij het bouwen gekozen), anders de gekozen basisbank
+        bank_id = str(body.get("bank_id") or "")
+        own_ref = ((jcfg.get("channels") or {}).get(part) or {}).get("ref_bank")
+        if own_ref and (BANKS / own_ref / "meta.json").is_file():
+            bank_id = own_ref
+        ref_meta, refs = ref_rows(bank_id, int(body.get("cyl") or 0) or 8)
+        ref_part = bank_part(ref_meta)
+        same_part = ref_part == part
+        ref_note = None if same_part else (
+            f"Er is geen leesbare {part}-bank met samples: vergeleken met de {ref_part}-bank '{ref_meta.get('name')}'. "
+            f"Niveau en klankkleur van {part} en {ref_part} verschillen van nature (bv. motorruimte vs uitlaat); "
+            "die vergelijking en de voorstellen daarover zijn weggelaten.")
+        ref_note_en = None if same_part else (
+            f"There is no readable {part} bank with samples: compared with the {ref_part} bank '{ref_meta.get('name')}'. "
+            f"Level and tone of {part} and {ref_part} differ by nature (e.g. engine bay vs exhaust); "
+            "that comparison and the suggestions about it are left out.")
         cyl = int(body.get("cyl") or ref_meta.get("cyl") or 8)
         built = []
-        for w in sorted(pdirs[0].glob("*.wav")):
+        for w in sorted(pdir.glob("*.wav")):
             m = PREVIEW_RE.match(w.name)
             if not m:
                 continue
@@ -1017,7 +1069,7 @@ def register(app, C):
         neighbor_table(built)
         idle_extra = {}
         try:
-            iw = sorted(pdirs[0].glob("Idle*.wav"))
+            iw = sorted(pdir.glob("Idle*.wav"))
             lows = sorted([r for r in built if r["group"] == "Acc"], key=lambda r: r["rpm"])[:3]
             if iw and lows:
                 xi, sri = audio.read_pcm16(iw[0])
@@ -1042,6 +1094,8 @@ def register(app, C):
                 lim = max(1.0, (near.get("loop_click") or 0) * 1.5)
                 if (r.get("loop_click") or 0) > max(1.5, lim):
                     flags.append("loop-click")
+                if not same_part:  # ander onderdeel: niveau/klank niet vergelijkbaar
+                    r["d_db"] = r["spec_vs_ref"] = None
                 if r["d_db"] is not None and abs(r["d_db"]) > 6:
                     flags.append("niveau wijkt af")
                 if r["spec_vs_ref"] is not None and r["spec_vs_ref"] > 0.25:
@@ -1079,10 +1133,15 @@ def register(app, C):
                                 "ref_centroid": round(float(np.mean([q["centroid"] for q in rr]))) if rr else None})
             except Exception as e:
                 sources.append({"role": s.get("role"), "error": str(e)[:120]})
-        mp = re.search(r"_(Exh|Eng|Int)$", pdirs[0].name.rstrip("/"), re.I)
-        part = mp.group(1).capitalize() if mp else "Exh"
-        return {"job": jid, "dir": pdirs[0].name, "part": part, "built": built, "reference": refs, "summary": summary,
-                "sources": sources, "advice": make_advice(built, refs, sources, _joblog(jid), cyl, idle_extra, part)}
+        if not same_part:
+            idle_extra.pop("idle_rel_ref", None)
+            for x_ in sources:
+                x_["ref_db"] = x_["ref_centroid"] = None
+        return {"job": jid, "dir": pdir.name, "part": part, "parts": list(by_part), "main_part": main,
+                "ref_bank": ref_meta.get("id"), "ref_name": ref_meta.get("name"), "ref_part": ref_part, "ref_note": ref_note,
+                "ref_note_en": ref_note_en,
+                "built": built, "reference": refs, "summary": summary, "sources": sources,
+                "advice": make_advice(built, refs, sources, _joblog(jid), cyl, idle_extra, part, levels_ok=same_part)}
 
     def save_raw(jid, raw):
         """Bewaar de ruwe bronopnames (bv. de YouTube-wav's) bij de build, zodat je ze later opnieuw kunt knippen."""
@@ -1237,6 +1296,24 @@ def register(app, C):
                         ch["eq"] = {**(ch.get("eq") or {}), "highpass": hz}
                     else:
                         (ch.get("eq") or {}).pop("highpass", None)
+        only_g = str(body.get("gain_part") or "")
+        if only_g and only_g not in config.get("channels", {}):
+            raise HTTPException(400, f"Deze build heeft geen onderdeel {only_g}")
+        for role, key in (("Acc", "acc_db"), ("Dec", "dec_db")):  # relatief t.o.v. deze build (bv. +6 = 6 dB luider)
+            if body.get(key) in (None, ""):
+                continue
+            try:
+                db = float(body[key])
+            except (TypeError, ValueError):
+                raise HTTPException(400, f"Ongeldig {role}-niveau")
+            if not -24 <= db <= 24:
+                raise HTTPException(400, f"{role}-niveau moet tussen -24 en +24 dB liggen")
+            for pc, ch in config.get("channels", {}).items():
+                if only_g and pc != only_g:
+                    continue
+                g_ = dict(ch.get("gain_db") or {})
+                g_[role] = round(float(g_.get(role, 0.0)) + db, 2)
+                ch["gain_db"] = g_
         if body.get("idle_scale") not in (None, ""):  # relatief t.o.v. de bewaarde waarde (bv. 2 = dubbel zo luid)
             try:
                 f_ = float(body["idle_scale"])
@@ -1305,10 +1382,10 @@ def register(app, C):
                     except (OSError, ValueError):
                         continue
                     if (m_.get("vehicle") == reference_meta.get("vehicle") or engine_base(m_.get("name")) == engine_base(reference_meta.get("name"))) \
-                            and bank_part(m_) == xp and m_.get("rows"):
+                            and bank_part(m_) == xp and (m_.get("rows") or (m_.get("xml_only") and bank_engine_xml(m_))):
                         cands.append(m_)
-                if cands:
-                    xm, auto = max(cands, key=lambda m_: m_.get("created", 0)), True
+                if cands:  # eerst banken met samples (eigen RPM-punten), dan XML-only; daarbinnen de nieuwste
+                    xm, auto = max(cands, key=lambda m_: (bool(m_.get("rows")), m_.get("created", 0))), True
             specs.append({"part": xp, "meta": xm or reference_meta, "own_bank": xm is not None, "auto": auto,
                           "sources": ex.get("sources") or {}})
 
@@ -1364,6 +1441,19 @@ def register(app, C):
                 if ex:
                     channel[role]["extra_sweeps"] = ex
                 pts = ref_pts(meta, role)
+                if len(pts) < 2 and meta.get("xml_only") and meta is not reference_meta:
+                    # versleutelde Eng/Int-zip: geen eigen samples, wel eigen xml. RPM-punten van het hoofdonderdeel
+                    # (zelfde motor), beperkt tot MinRPM..MaxRPM uit de eigen xml
+                    lim = {}
+                    bx_ = bank_engine_xml(meta)
+                    if bx_:
+                        try:
+                            lim = xml_info(bx_.read_bytes(), "engine_xml")
+                        except HTTPException:
+                            lim = {}
+                    lo_, hi_ = float(lim.get("minrpm") or 0) * 0.9, float(lim.get("maxrpm") or 1e9) * 1.02
+                    cand_ = [r for r in ref_pts(reference_meta, role) if lo_ <= float(r["rpm"]) <= hi_]
+                    pts = cand_ if len(cand_) >= 2 else ref_pts(reference_meta, role)
                 if len(pts) >= 2:
                     channel[role]["loops"] = sorted({int(r["rpm"]) for r in pts}, reverse=(role == "Dec"))
                     channel[role]["cycles"] = {str(int(r["rpm"])): int(r["cycles"]) for r in pts if r.get("cycles")}
@@ -1392,29 +1482,42 @@ def register(app, C):
             if hp not in (None, "") and sp["part"] != "Exh":
                 channel["eq"] = {"highpass": float(hp)}
             if sp["part"] != part:
-                bx = BANKS / str(meta.get("id") or "") / "engine.xml"
-                if sp["own_bank"] and bx.is_file():
+                bx = bank_engine_xml(meta) if sp["own_bank"] else None
+                if bx:
                     shutil.copyfile(bx, cfg / f"template_{tag}.xml")
                     channel["template_xml"] = f"template_{tag}.xml"
-                    build_notes.append(f"{sp['part']}: eigen bank '{meta.get('name')}' en eigen EngineSynth-xml gebruikt"
-                                       + (" (automatisch gekozen)" if sp["auto"] else ""))
+                    if meta.get("xml_only"):
+                        build_notes.append(f"{sp['part']}: eigen EngineSynth-xml uit '{meta.get('name')}' (MinRPM/MaxRPM, "
+                                           f"volumecurves); de {sp['part']}-zip is versleuteld, dus RPM-punten van {part}"
+                                           + (" (automatisch gekozen)" if sp["auto"] else ""))
+                    else:
+                        build_notes.append(f"{sp['part']}: eigen bank '{meta.get('name')}' en eigen EngineSynth-xml gebruikt"
+                                           + (" (automatisch gekozen)" if sp["auto"] else ""))
                 else:
                     build_notes.append(f"WAARSCHUWING {sp['part']}: geen eigen {sp['part']}-bank met xml gevonden; "
                                        f"RPM-punten en EngineSynth-xml van {part} gebruikt. Importeer de {sp['part']}-zip en -xml "
-                                       f"van deze auto in stap 02 voor een correcte {sp['part']}-mod.")
+                                       f"van deze auto in stap 02 (versleuteld mag: dan alleen XML) voor een correcte {sp['part']}-mod.")
+                main_src = specs[0]["sources"]
+                if all((sources.get(r_) or {}).get("path") == (main_src.get(r_) or {}).get("path") for r_ in ("Acc", "Dec")):
+                    # zelfde knipsels als het hoofdonderdeel: anders klinken de kanalen vrijwel gelijk
+                    channel["derive_from"] = part
+                    build_notes.append(f"{sp['part']}: dezelfde knipsels als {part}; klankprofiel '{DERIVED_LABEL.get(sp['part'], sp['part'])}' "
+                                       f"toegepast (benadering). Een eigen opname ({DERIVED_HINT.get(sp['part'], '')}) klinkt echter.")
+            if meta.get("id") and meta.get("rows") and (sp["own_bank"] or sp["part"] == part):
+                channel["ref_bank"] = meta["id"]  # voor 'vergelijk build met basis' per onderdeel
             channels_cfg[sp["part"]] = channel
         channel = channels_cfg[part]
         # Behoud MinRPM uit de gekozen EngineSynth XML-template; Idle-RPM is samplemetadata,
         # niet automatisch een reden om de bestaande XML-instelling te overschrijven.
         channel["min_rpm"] = None
         config = {"name": name, "cylinders": cyl, "peak_db": float(body.get("peak_db", -3)),
-                  "out": "out", "channels": channels_cfg}
+                  "out": "out", "channels": channels_cfg, "main_part": part}
         engine_template = asset_root / "engine_xml.xml"
         car_template = asset_root / "car_xml.xml"
         if not engine_template.is_file() or not car_template.is_file():
             raise HTTPException(400, "Upload eerst zowel de EngineSynthParameters XML als de ModularCar XML-template.")
-        own_xml = BANKS / str(reference_meta.get("id") or "") / "engine.xml"
-        if own_xml.is_file():  # xml die bij deze bank hoort (de autobrede xml kan door een import van een ander onderdeel vervangen zijn)
+        own_xml = bank_engine_xml(reference_meta)
+        if own_xml:  # xml die bij deze bank hoort (de autobrede xml kan door een import van een ander onderdeel vervangen zijn)
             engine_template = own_xml
         if engine_template.is_file():
             shutil.copyfile(engine_template, cfg / "template.xml")

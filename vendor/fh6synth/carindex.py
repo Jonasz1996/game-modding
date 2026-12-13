@@ -24,6 +24,24 @@ def parse_engine_name(name):
             'era': ERA.get(d['era'] or '', ''), 'family': d['rest']}
 
 
+def car_aspiration(parsed, bank_aspiration=''):
+    """Aanzuiging van de AUTO volgens de auto-xml, niet volgens de naam van de geluidsbank: FH6 gebruikt dezelfde
+    generieke banken voor veel auto's (bv. G_I6TM_... ook voor de atmosferische E36/E46 M3).
+    Turbo-kanaal met een Profile = turbo (biturbo als de bank dat zegt), SuperDSC/SuperCSC met een Profile =
+    compressor. Heeft de xml wel motor-/uitlaatkanalen maar geen turbo- of compressorprofiel, dan speelt de game
+    geen turbogeluid: atmosferisch (een compressor-bank blijft compressor, het gejank zit dan in de bank zelf).
+    Zonder bruikbare kanalen in de xml blijft de waarde uit de banknaam staan."""
+    ch = (parsed or {}).get('channels') or {}
+    prof = lambda n: str((ch.get(n) or {}).get('Profile') or '').strip()  # noqa: E731
+    if prof('SuperDSC') or prof('SuperCSC'):
+        return 'compressor'
+    if prof('Turbo'):
+        return bank_aspiration if bank_aspiration in ('turbo', 'biturbo') else 'turbo'
+    if bank_aspiration in ('turbo', 'biturbo', 'RST-mod') and any(n in ch for n in ('Engine', 'Exhaust', 'Turbo')):
+        return 'atmosferisch'
+    return bank_aspiration
+
+
 def _find_dir(root, *names):
     """Hoofdletterongevoelig pad zoeken (SMB/Linux)."""
     cur = root
@@ -72,6 +90,8 @@ def build_index(game_dir):
                 car[f'{ch}_{lv}'] = a.get(lv, '')
         info = parse_engine_name(car['Exhaust_Stock'] or car['Engine_Stock'])
         car.update({k: info.get(k, '') for k in ('fuel', 'layout', 'aspiration', 'era', 'family')})
+        car['bank_aspiration'] = car['aspiration']
+        car['aspiration'] = car_aspiration(p, car['aspiration'])
         cars.append(car)
     return cars
 

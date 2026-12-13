@@ -25,6 +25,28 @@ ENGINE_TYPES = {
     "highrev": {"label": "Hoogtoerig / race", "idle": (700, 1800)},
 }
 OCTAVES = (-2, -1, 0, 1, 2)
+# handmatige schaalkeuze in de webinterface: machten van 2 ('-2'..'2', zoals vroeger) en 'x<factor>' voor 1/3, 2/3,
+# 1,5 en 3 (een cyclus wordt soms voor 3 of 1,5 gehouden, bv. bij een I6 met sterke halve ontstekingsorde)
+SCALE_CHOICES = (0.25, 1 / 3, 0.5, 2 / 3, 1.0, 1.5, 2.0, 3.0, 4.0)
+
+
+def parse_scale(octave):
+    """'auto'/'' -> None; '-2'..'2' -> 2**k; 'x3', 'x0.333', 'x1.5' -> die factor (afgerond op SCALE_CHOICES)."""
+    if octave in (None, "", "auto"):
+        return None
+    o = str(octave).strip().lower()
+    if o.startswith("x") or o.startswith("*"):
+        f = float(o[1:].replace(",", "."))
+    else:
+        f = 2.0 ** int(float(o))
+    if not 0.2 <= f <= 5.0:
+        raise ValueError(f"RPM-schaal {octave} buiten bereik")
+    near = min(SCALE_CHOICES, key=lambda c: abs(math.log(f / c)))
+    return near if abs(math.log(f / near)) < 0.03 else f
+
+
+def scale_label(f):
+    return {0.25: "x1/4", 1 / 3: "x1/3", 0.5: "x1/2", 2 / 3: "x2/3"}.get(f, f"x{f:g}")
 
 
 def track(x, cyl, rpm_lo=300.0, rpm_hi=16000.0, hop_sec=0.05, nbins=420, hp=801, fire_w=0.5, max_rate=2.5, oc=0.0, move_cost=0.06):
@@ -128,9 +150,12 @@ def curve(x, cyl, engine="petrol", rpm_max=12000, octave="auto", **track_kw):
     raw = despike(raw)
     if octave in (None, "", "auto"):
         k, sure, note = resolve_octave(raw, engine, rpm_max)
+        f = 2.0 ** k
     else:
-        k, sure, note = int(octave), "handmatig", "schaal handmatig gekozen"
-    return {"times": t, "rpms": raw * 2.0 ** k, "octave": int(k), "octave_confidence": sure, "octave_note": note}
+        f = parse_scale(octave)
+        k, sure, note = str(octave), "handmatig", f"schaal handmatig gekozen ({scale_label(f)})"
+    return {"times": t, "rpms": raw * f, "octave": k if isinstance(k, str) else int(k), "scale": f,
+            "octave_confidence": sure, "octave_note": note}
 
 
 def level_at(x, times, win=0.04):
@@ -516,7 +541,7 @@ def _wpct(v, w, q):
     return float(v[o][min(len(v) - 1, int(np.searchsorted(cw, q / 100.0 * cw[-1])))])
 
 
-def scale_check(y, t, rpms, conf, cyl, engine="petrol", rpm_max=9000, factors=SC_FACTORS, delta=0.5, **kw):
+def scale_check(y, t, rpms, conf, cyl, engine="petrol", rpm_max=9000, factors=SC_FACTORS, delta=0.5, idle_hint=None, **kw):
     """Kies de schaal van de hele curve met het ordespectrum langs de curve (zie order_spectrum en
     lattice_scores), plus een zachte grens voor wat bij het motortype past (laagste toerental niet onder
     ~0,75 x idle-ondergrens, hoogste niet ver boven het maximum). Geeft een dict met factor, marge (dB) en de
@@ -527,11 +552,14 @@ def scale_check(y, t, rpms, conf, cyl, engine="petrol", rpm_max=9000, factors=SC
     sc = lattice_scores(D, B_seg, cyl, factors, **kw)
     r = np.asarray(rpms, dtype=float)
     w = np.clip(np.nan_to_num(np.asarray(conf, dtype=float)), 0, 1) + 1e-3
-    p5, p95 = _wpct(r, w, 5), _wpct(r, w, 95)
+    # bovengrens op p99: in een gasstoot-video is het hoogste toerental kort (p95 lag nog op stationair, waardoor
+    # x3 'paste' terwijl de stoten dan op 25000 rpm zouden komen)
+    p5, p99 = _wpct(r, w, 5), _wpct(r, w, 99)
     idle_lo = ENGINE_TYPES.get(engine, ENGINE_TYPES["petrol"])["idle"][0]
+    lo_gate = max(idle_lo * 0.75, float(idle_hint) * 0.6 if idle_hint else 0.0)
     tot = {}
     for c, d in sc.items():
-        pen = 6.0 * max(0.0, math.log2(p95 * c / (rpm_max * 1.1))) + 6.0 * max(0.0, math.log2(idle_lo * 0.75 / (p5 * c)))
+        pen = 6.0 * max(0.0, math.log2(p99 * c / (rpm_max * 1.1))) + 6.0 * max(0.0, math.log2(lo_gate / (p5 * c)))
         d["pen"] = round(pen, 2)
         tot[c] = d["G"] - pen
     if not tot:
@@ -546,7 +574,7 @@ def scale_check(y, t, rpms, conf, cyl, engine="petrol", rpm_max=9000, factors=SC
 
 
 def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, move_cost=3.0, prior_w=1.5,
-           hop_s=0.02, dechirp=2, scale="check", return_debug=False, **sal_kw):
+           hop_s=0.02, dechirp=2, scale="check", return_debug=False, idle_hint=None, **sal_kw):
     """Toerentalcurve volgens het lijnenmodel (zie order_salience). Zelfde uitvoer als curve() plus 'conf'
     (0..1 per punt), 'alternatives' (hoe goed dezelfde curve x factor zou passen) en 'margin' (dB).
 
@@ -556,7 +584,13 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
 
     scale: "check" = na het volgen de schaal van de hele curve nog eens nagaan met het ordespectrum langs de
     curve (scale_check) en alleen 'zeker' melden als dat het eens is; "apply" = bovendien de voorgestelde factor
-    toepassen; "off" = niet nakijken. De uitkomst staat in 'scale_check'."""
+    toepassen; "off" = niet nakijken. De uitkomst staat in 'scale_check'.
+
+    idle_hint (rpm, optioneel): stationair toerental van de basisbank (zelfde auto). Dan zoekt de curve niet onder
+    0,5 x dat toerental en kost alles onder 0,75 x ervan extra (zoals onder het idle-bereik van het motortype):
+    een gasstoot-video waarvan het stationair op x1/2 of x2/3 gevolgd wordt, valt dan terug op de juiste schaal.
+    Samen met rpm_max uit dezelfde bank (bovengrens van het zoekbereik) beperkt dat de schaalfouten zonder dat de
+    herkenning zelf verandert als er geen basisbank is."""
     sal_kw.setdefault("B", 4.0)
     rpm_max = int(rpm_max or DEFAULT_MAX.get(engine, 9000))
     rpm_max = max(2000, min(rpm_max, 16000))
@@ -564,7 +598,9 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
     y = _prep16(x)
     if len(y) < FS2 * 0.3:
         raise ValueError("opname te kort voor analyse (minstens 0,3 s nodig)")
-    r_lo, r_hi = max(200.0, idle_lo * 0.6), rpm_max * 1.12
+    ih = float(idle_hint) if idle_hint and 300 <= float(idle_hint) <= 2500 else None
+    r_lo, r_hi = max(200.0, idle_lo * 0.6, ih * 0.5 if ih else 0.0), rpm_max * 1.12
+    prior_lo = max(idle_lo * 0.8, ih * 0.75 if ih else 0.0)
     g_lo, g_hi = r_lo / 2.05, r_hi * 2.05  # ruimer rooster om x2 en /2 te kunnen beoordelen
     def track_once(rate):
         t, grid, S = order_salience(y, cyl, g_lo, g_hi, hop_s=hop_s, rate=rate, **sal_kw)
@@ -572,7 +608,7 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
         b = int(np.searchsorted(grid, r_hi))
         med = np.median(S[:, a:b], axis=1, keepdims=True)
         lr = np.log(grid[a:b])
-        prior = prior_w * (np.maximum(0, np.log(idle_lo * 0.8) - lr) + np.maximum(0, lr - np.log(rpm_max * 1.02))) / np.log(2)
+        prior = prior_w * (np.maximum(0, np.log(prior_lo) - lr) + np.maximum(0, lr - np.log(rpm_max * 1.02))) / np.log(2)
         dmax = max(1, int(np.ceil(max_rate * hop_s / (np.log(2) / BPO))))
         pi = _viterbi2(S[:, a:b] - med - prior[None, :], dmax, move_cost) + a
         return t, grid, S, a, b, med, pi
@@ -616,14 +652,15 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
     sc = None
     if scale in ("check", "apply") and octave in (None, "", "auto"):
         try:
-            sc = scale_check(y, t, rpms, conf, cyl, engine, rpm_max)
+            sc = scale_check(y, t, rpms, conf, cyl, engine, rpm_max, idle_hint=ih)
         except Exception as e:  # de controle mag de curve zelf nooit tegenhouden
             sc = {"factor": 1.0, "margin": 0.0, "scores": {}, "error": f"{type(e).__name__}: {e}"}
     k = 0
-    if octave not in (None, "", "auto"):
-        k = int(octave)
-        rpms = rpms * 2.0 ** k
-        sure, note = "handmatig", "schaal handmatig gekozen"
+    f_man = parse_scale(octave)
+    if f_man is not None:
+        k = str(octave)
+        rpms = rpms * f_man
+        sure, note = "handmatig", f"schaal handmatig gekozen ({scale_label(f_man)})"
     else:
         f_sc = float(sc["factor"]) if sc else 1.0
         lo_r, hi_r = float(np.percentile(rpms, 3)), float(np.percentile(rpms, 99))
@@ -634,8 +671,8 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
                 note = (f"schaal x{f_sc:g} toegepast: het ordespectrum over de hele opname past daar beter bij "
                         f"(marge {sc['margin']:.1f} dB); de lijnen per venster wezen op {lo_r:.0f}-{hi_r:.0f} rpm")
             else:
-                note = (f"het ordespectrum over de hele opname past beter bij x{f_sc:g} ({lo_r * f_sc:.0f}-{hi_r * f_sc:.0f} rpm, "
-                        f"marge {sc['margin']:.1f} dB); controleer cilinders en kies de schaal zelf als dat klopt")
+                note = (f"het ordespectrum over de hele opname past beter bij {scale_label(f_sc)} ({lo_r * f_sc:.0f}-{hi_r * f_sc:.0f} rpm, "
+                        f"marge {sc['margin']:.1f} dB); controleer cilinders en kies die schaal als dat klopt")
         elif margin >= 1.5 and (sc is None or sc.get("margin", 0.0) >= 3.0):
             sure = "zeker"
             note = f"lijnenpatroon van {int(cyl)} cilinders past duidelijk het best (marge {margin:.1f} dB)"
@@ -653,7 +690,7 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
                         "andere schaal klein; luister of het toerental klopt en kies anders de schaal zelf")
     out = {"times": t, "rpms": rpms, "octave": k, "octave_confidence": sure, "octave_note": note,
            "conf": conf, "alternatives": alts, "margin": round(float(margin), 2), "level_db": lvl,
-           "scale_check": sc}
+           "scale_check": sc, "scale": f_man or 1.0, "idle_hint": ih, "rpm_max": rpm_max}
     if return_debug:
         out.update({"grid": grid, "S": S, "path_bins": pc, "search": (a, b)})
     return out
@@ -669,16 +706,19 @@ def _runs(mask, t, gap):
     return [b for b in np.split(idx, cut) if len(b)]
 
 
-def detect_regions2(times, rpms, conf=None, level_db=None, engine="petrol", max_list=5):
+def detect_regions2(times, rpms, conf=None, level_db=None, engine="petrol", max_list=5, idle_hint=None):
     """Idle / Acc / Dec uit een curve van curve2, met de zekerheid per punt.
 
     Idle: het langste vlakke stuk (>= 0,8 s) onderaan het toerentalbereik dat bij het motortype past. Stille
     stukken (level_db meer dan 30 dB onder het luide deel) en alles onder 0,75 x het laagste idle van het
-    motortype tellen niet mee.
+    motortype (of 0,6 x idle_hint van de basisbank) tellen niet mee; bij idle_hint wint ook het stuk dat daar
+    het dichtst bij ligt. 'Onderaan' wordt bepaald door de stukken van
+    minstens 2 s: een los kort vlak stukje op een te laag gevolgd toerental duwt het echte stationair er niet uit.
     Acc / Dec: stukken waarin het toerental duidelijk stijgt of daalt (korte haperingen tot 0,15 s overbrugd).
     Van alle kandidaten wint het stuk met het grootste toerentalbereik dat ook lang genoeg duurt: een rustige
-    sweep van 1500 naar 6500 rpm levert veel meer bruikbare cycli op dan een tik op het gas in 0,4 s.
-    Naast de beste staan alle kandidaten in acc_all / dec_all (meest bruikbaar eerst)."""
+    sweep van 1500 naar 6500 rpm levert veel meer bruikbare cycli op dan een tik op het gas in 0,4 s. Stukken
+    korter dan 2 s tellen minder zwaar, en het bereik telt pas vanaf de idle-ondergrens (een stoot die 'op 392 rpm'
+    begint is meestal een schaalfout onderaan). Naast de beste staan alle kandidaten in acc_all / dec_all."""
     t = np.asarray(times, dtype=float)
     r = np.asarray(rpms, dtype=float)
     out = {"idle": None, "acc": None, "dec": None, "acc_all": [], "dec_all": []}
@@ -698,9 +738,11 @@ def detect_regions2(times, rpms, conf=None, level_db=None, engine="petrol", max_
     if aud is None or (good & aud).sum() < 10:
         aud = np.ones(len(t), dtype=bool)
     idle_lo, idle_hi = ENGINE_TYPES.get(engine, ENGINE_TYPES["petrol"])["idle"]
-    # laagste toerental waar de motor duidelijk en hoorbaar draait (stille staart / onder idle telt niet)
-    base = good & aud & (r >= idle_lo * 0.75)
-    lo_ref = float(np.percentile(r[base], 5)) if base.sum() >= 10 else float(np.percentile(r[good], 5))
+    ih = float(idle_hint) if idle_hint and 300 <= float(idle_hint) <= 2500 else None
+    # met een stationair uit de basisbank: ondergrens 0,6 x dat toerental (de video-auto mag wat lager draaien dan
+    # de bank, bv. 692 tegen 850); geen bovengrens uit de bank (koude start draait vaak hoger)
+    lo_gate = max(idle_lo * 0.75, ih * 0.6 if ih else 0.0)
+    hi_gate = idle_hi * 1.5
 
     def info(b, kind):
         e = max(1, int(0.2 / dt))
@@ -715,13 +757,22 @@ def detect_regions2(times, rpms, conf=None, level_db=None, engine="petrol", max_
 
     # idle: vlak, hoorbaar, en binnen het stationaire bereik van het motortype (ondergrens 0,75 x laagste idle:
     # een stille staart of een half zo hoog gevolgd stuk onderaan de curve is geen stationair)
-    flat = ((np.abs(rate) < 0.08) & good & aud & (r >= idle_lo * 0.75)
-            & (r <= max(lo_ref * 1.3, idle_lo)) & (r <= idle_hi * 1.5))
+    flat = (np.abs(rate) < 0.08) & good & aud & (r >= lo_gate) & (r <= hi_gate)
     cands = [b for b in _runs(flat, t, 0.2) if t[b[-1]] - t[b[0]] >= 0.8]
     if cands:
-        b = max(cands, key=lambda b: (t[b[-1]] - t[b[0]]) * (1.0 / (1.0 + np.std(np.log(r[b])) * 20))
-                * (0.5 + float(np.mean(c[b]))))
+        med = [float(np.median(r[b])) for b in cands]
+        longs = [m for b, m in zip(cands, med) if t[b[-1]] - t[b[0]] >= 2.0]
+        floor = min(longs) if longs else min(med)
+        keep = [b for b, m in zip(cands, med) if m <= max(floor * 1.3 + 50, idle_lo)]
+        def idle_score(b):
+            sc = min(float(t[b[-1]] - t[b[0]]), 20.0) * (1.0 / (1.0 + np.std(np.log(r[b])) * 20)) * (0.5 + float(np.mean(c[b])))
+            if ih:  # dicht bij het stationair van de basisbank
+                sc *= 1.0 / (1.0 + 2.0 * abs(math.log(float(np.median(r[b])) / ih)))
+            return sc
+        b = max(keep or cands, key=idle_score)
         out["idle"] = info(b, "idle")
+
+    llo = math.log(lo_gate)
 
     def sweeps(mask, kind):
         res = []
@@ -730,7 +781,8 @@ def detect_regions2(times, rpms, conf=None, level_db=None, engine="petrol", max_
             span = abs(float(lr[b[-1]] - lr[b[0]]))
             if dur < 0.35 or span < np.log(1.4):
                 continue
-            score = span * np.sqrt(min(dur, 8.0)) * float(np.mean(c[b]))
+            span_ok = abs(max(float(lr[b[-1]]), llo) - max(float(lr[b[0]]), llo))  # bereik vanaf de idle-ondergrens
+            score = span_ok * np.sqrt(min(dur, 8.0)) * float(np.mean(c[b])) * min(1.0, dur / 2.0) ** 2
             res.append((score, info(b, kind)))
         res.sort(key=lambda p: -p[0])
         return [d for _, d in res[:max_list]]

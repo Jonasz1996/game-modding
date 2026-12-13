@@ -5,6 +5,7 @@ import asyncio
 import json
 import math
 import difflib
+import os
 import re
 import shutil
 import subprocess
@@ -302,11 +303,21 @@ def rpm_max_arg(v):
     return 0 if v <= 0 else max(2000, min(v, 16000))
 
 
-def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=0, octave="auto", method="new"):
+def idle_hint_arg(v):
+    """Stationair toerental van de basisbank (stap 02) als hulp voor de schaal: leeg/0 = geen."""
+    try:
+        v = int(float(v or 0))
+    except (TypeError, ValueError):
+        return 0
+    return v if 300 <= v <= 2500 else 0
+
+
+def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=0, octave="auto", method="new", idle_hint=0):
     p = Path(path)
     st = p.stat()
     method = method if method in METHODS else "new"
-    key = (str(p), st.st_mtime_ns, st.st_size, int(cyl), engine, int(rpm_max or 0), str(octave), method)
+    idle_hint = idle_hint_arg(idle_hint)
+    key = (str(p), st.st_mtime_ns, st.st_size, int(cyl), engine, int(rpm_max or 0), str(octave), method, idle_hint)
     hit = _CURVES.get(key)
     if hit:
         return hit
@@ -317,21 +328,22 @@ def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=0, octave="auto", me
         if hit:
             return hit
         try:
-            return _compute_curve(core, rt, p, key, cyl, engine, rpm_max, octave, method)
+            return _compute_curve(core, rt, p, key, cyl, engine, rpm_max, octave, method, idle_hint)
         finally:
             with _CURVE_LOCKS_GUARD:
                 _CURVE_LOCKS.pop(key, None)
 
 
-def _compute_curve(core, rt, p, key, cyl, engine, rpm_max, octave, method):
+def _compute_curve(core, rt, p, key, cyl, engine, rpm_max, octave, method, idle_hint=0):
     x = core.load_audio(str(p))
     if method == "old":
         c = rt.curve(x, int(cyl), engine, int(rpm_max or 12000), octave)
         c["regions"] = rt.detect_regions(c["times"], c["rpms"], rt.level_at(x, c["times"]), engine)
         c["rpm_max"] = int(rpm_max or 12000)
     else:
-        c = rt.curve2(x, int(cyl), engine, int(rpm_max or 0) or None, octave)
-        c["regions"] = rt.detect_regions2(c["times"], c["rpms"], c["conf"], c.get("level_db"), engine)
+        hint = {"idle_hint": idle_hint} if idle_hint else {}  # stationair uit de basisbank (stap 02), als die er is
+        c = rt.curve2(x, int(cyl), engine, int(rpm_max or 0) or None, octave, **hint)
+        c["regions"] = rt.detect_regions2(c["times"], c["rpms"], c["conf"], c.get("level_db"), engine, **hint)
         c["rpm_max"] = int(rpm_max or rt.DEFAULT_MAX.get(engine, 9000))
     c["method"] = method
     c["dur"] = round(len(x) / SR, 3)
@@ -350,7 +362,7 @@ def curve_json(c, engine):
     out = {"times": [round(float(v), 2) for v in c["times"]], "rpms": [round(float(v)) for v in c["rpms"]],
            "regions": c["regions"], "octave": c["octave"], "octave_confidence": c["octave_confidence"],
            "octave_note": c["octave_note"], "engine": engine, "method": c.get("method", "old"),
-           "rpm_max": c.get("rpm_max")}
+           "rpm_max": c.get("rpm_max"), "scale": c.get("scale"), "idle_hint": c.get("idle_hint")}
     if c.get("conf") is not None:
         out["conf"] = [round(float(v), 2) for v in np.nan_to_num(c["conf"])]
         out["alternatives"] = c.get("alternatives") or []
@@ -573,7 +585,7 @@ def register(app, C):
 
     @app.get("/api/audio/rpm-curve")
     def audio_rpm_curve(path: str, cyl: int = 8, rpm_max: str = "", engine: str = "petrol", octave: str = "auto",
-                        method: str = "new"):
+                        method: str = "new", idle_hint: str = ""):
         if engine not in rt.ENGINE_TYPES:
             raise HTTPException(400, "motortype moet petrol, diesel of highrev zijn")
         if not 1 <= int(cyl) <= 16:
@@ -581,7 +593,7 @@ def register(app, C):
         if method not in METHODS:
             raise HTTPException(400, "methode moet new of old zijn")
         try:
-            c = get_curve(core, rt, C.safe_path(path), cyl, engine, rpm_max_arg(rpm_max), octave, method)
+            c = get_curve(core, rt, C.safe_path(path), cyl, engine, rpm_max_arg(rpm_max), octave, method, idle_hint)
         except ValueError as e:
             raise HTTPException(400, str(e))
         return curve_json(c, engine)
@@ -641,7 +653,8 @@ def register(app, C):
             if x.size < SR * min_s:
                 raise ValueError(f"selectie is te kort: selecteer minstens {min_s:g} seconde audio")
             # toerental uit dezelfde curve als stap 03 (hele opname, dus met context), niet opnieuw op het stuk
-            c = get_curve(core, rt, path, cyl, engine, rpm_max, body.get("octave") or "auto", method)
+            c = get_curve(core, rt, path, cyl, engine, rpm_max, body.get("octave") or "auto", method,
+                          body.get("idle_hint"))
             a = start or 0.0
             b = end if end is not None else c["dur"]
             seg = rt.segment_rpm(c["times"], c["rpms"], a, b)
@@ -695,7 +708,7 @@ def register(app, C):
             if engine not in rt.ENGINE_TYPES:
                 raise ValueError("motortype moet petrol, diesel of highrev zijn")
             c = get_curve(core, rt, path, cyl, engine, rpm_max_arg(body.get("rpm_max")),
-                          body.get("octave") or "auto", body.get("method") or "new")
+                          body.get("octave") or "auto", body.get("method") or "new", body.get("idle_hint"))
             b = end if end is not None else c["dur"]
             if b - start < length + 0.5:
                 length = max(1.0, b - start - 0.2)
@@ -987,16 +1000,39 @@ def register(app, C):
             raise HTTPException(501, "yt-dlp is niet geïnstalleerd in de container. Voeg 'yt-dlp' toe aan requirements.txt "
                                      "en bouw opnieuw (docker compose up -d --build).")
 
+    # tijdslimieten (s) voor zoeken, downloaden en per netwerkverbinding; aan te passen met MODLAB_YT_SEARCH_S enz.
+    YT_SEARCH_S, YT_FETCH_S, YT_SOCKET_S = (int(os.environ.get(f"MODLAB_YT_{k}_S", d))
+                                           for k, d in (("SEARCH", 60), ("FETCH", 240), ("SOCKET", 30)))
+
+    def with_deadline(fn, seconds, what):
+        """Voer fn uit met een harde tijdslimiet: YouTube/yt-dlp kan blijven hangen (trage verbinding, captcha)."""
+        import concurrent.futures as cf
+        ex = cf.ThreadPoolExecutor(max_workers=1)
+        fut = ex.submit(fn)
+        try:
+            return fut.result(timeout=seconds)
+        except cf.TimeoutError:
+            raise HTTPException(504, f"{what} duurde langer dan {seconds} s en is afgebroken. Controleer de "
+                                     "internetverbinding van de server of probeer het zo nog eens.")
+        finally:
+            ex.shutdown(wait=False)  # de achtergrondpoging stopt zelf door socket_timeout
+
     @app.get("/api/youtube/search")
     def yt_search(q: str, n: int = 10):
         ydl_mod = _yt()
         q = q.strip()
         if not q:
             raise HTTPException(400, "Vul een zoekopdracht in.")
-        opts = {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True}
-        try:
+        opts = {"quiet": True, "no_warnings": True, "extract_flat": True, "skip_download": True,
+                "socket_timeout": YT_SOCKET_S}
+
+        def run():
             with ydl_mod.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(f"ytsearch{max(1, min(n, 20))}:{q}", download=False)
+                return ydl.extract_info(f"ytsearch{max(1, min(n, 20))}:{q}", download=False)
+        try:
+            info = with_deadline(run, YT_SEARCH_S, "YouTube zoeken")
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(502, f"YouTube zoeken mislukt: {type(e).__name__}: {str(e)[:200]}")
         out = []
@@ -1024,22 +1060,32 @@ def register(app, C):
         max_min = 30
         tmp = C.UPLOAD / "youtube"; tmp.mkdir(parents=True, exist_ok=True)
         opts = {"quiet": True, "no_warnings": True, "format": "bestaudio/best", "noplaylist": True,
+                "socket_timeout": YT_SOCKET_S,
                 "outtmpl": str(tmp / f"yt{vid}.%(ext)s"), "match_filter": ydl_mod.utils.match_filter_func(f"duration <= {max_min * 60}")}
-        try:
+
+        def run():
             with ydl_mod.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
-                src = ydl.prepare_filename(info) if info else None
+                inf = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
+                return inf, (ydl.prepare_filename(inf) if inf else None)
+        try:
+            info, src = with_deadline(run, YT_FETCH_S, "YouTube downloaden")
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(502, f"YouTube downloaden mislukt: {type(e).__name__}: {str(e)[:200]}")
         if not src or not Path(src).is_file():
             raise HTTPException(400, f"Niet gedownload (video langer dan {max_min} min of niet beschikbaar).")
         out = C.UPLOAD / f"yt{vid}.wav"
-        r = subprocess.run(["ffmpeg", "-y", "-i", src, "-vn", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", str(out)],
-                           capture_output=True, text=True)
         try:
-            Path(src).unlink()
-        except OSError:
-            pass
+            r = subprocess.run(["ffmpeg", "-y", "-i", src, "-vn", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", str(out)],
+                               capture_output=True, text=True, timeout=180)
+        except subprocess.TimeoutExpired:
+            raise HTTPException(504, "Omzetten naar WAV duurde langer dan 180 s en is afgebroken.")
+        finally:
+            try:
+                Path(src).unlink()
+            except OSError:
+                pass
         if r.returncode:
             raise HTTPException(400, r.stderr[-600:])
         return {"path": str(out), "title": (info or {}).get("title"), "url": f"https://www.youtube.com/watch?v={vid}",
