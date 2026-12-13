@@ -124,7 +124,9 @@ for hint in (None, 692, 850):
 seg = lambda r0, r1, sec, p=1.0: r0 + (r1 - r0) * np.linspace(0, 1, int(sec * SR), endpoint=False) ** p  # noqa: E731
 truth = np.concatenate([np.full(5 * SR, 700.0), seg(700, 6500, 0.8, 1.3), seg(6500, 760, 1.6, 0.6), np.full(4 * SR, 700.0)])
 xr = engine_like(truth, 6, seed=4)
-c_auto = rpmtrack.curve2(xr, 6, "petrol", rpm_max=7800, idle_hint=700)
+# korte tik (0,8 s omhoog): instelling "snel gas geven" (method blip; de standaard is afgesteld op sweeps)
+BLIP = dict(dechirp=2, refine=0, B=4.0)
+c_auto = rpmtrack.curve2(xr, 6, "petrol", rpm_max=7800, idle_hint=700, **BLIP)
 tr = np.interp(c_auto["times"], np.arange(len(truth)) / SR, truth)
 ok3 = float(np.mean(np.abs(1200 * np.log2(c_auto["rpms"] / tr)) < 51))
 check("N2 curve2 met idle_hint/rpm_max: binnen 3 %", ok3 > 0.85, f"{100 * ok3:.0f} %")
@@ -132,8 +134,8 @@ check("N2 curve2: grenzen in de uitvoer", c_auto["idle_hint"] == 700 and c_auto[
       and float(np.max(c_auto["rpms"])) < 7800 * 1.12, f"{c_auto['idle_hint']} {c_auto['rpm_max']} {np.max(c_auto['rpms']):.0f}")
 check("N2 curve2: bij een goede curve geen x3/x1.5-voorstel", (c_auto["scale_check"] or {}).get("factor") == 1.0,
       str((c_auto["scale_check"] or {}).get("factor")))
-c1 = rpmtrack.curve2(xr, 6, "petrol", rpm_max=7800, octave="0", idle_hint=700)
-c15 = rpmtrack.curve2(xr, 6, "petrol", rpm_max=7800, octave="x1.5", idle_hint=700)
+c1 = rpmtrack.curve2(xr, 6, "petrol", rpm_max=7800, octave="0", idle_hint=700, **BLIP)
+c15 = rpmtrack.curve2(xr, 6, "petrol", rpm_max=7800, octave="x1.5", idle_hint=700, **BLIP)
 check("N2 curve2: handmatig x1.5 = curve x 1,5", c15["scale"] == 1.5 and c15["octave_confidence"] == "handmatig"
       and np.allclose(c15["rpms"], 1.5 * c1["rpms"]) and "x1.5" in c15["octave_note"], c15["octave_note"])
 revp = DATA / "uploads" / "rev_t2.wav"
