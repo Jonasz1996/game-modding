@@ -34,6 +34,7 @@ textarea{width:100%;font-family:monospace;font-size:.75rem;resize:vertical}
 </style>
 <h1>ReShade Editor <small>— effects uit .fx op de server, preview is een browser-benadering</small></h1>
 <div class="row"><a href="/">← ModLab</a><span id="msg"></span>
+ <a href="/reshade-ingame.html">🎮 In-game testen (diepte, bloom, beweging)</a>
  <button onclick="loadEffects()">⟳ Effects laden</button>
  <select id="pack"><option value="">alle packs</option></select>
  <input id="q" placeholder="zoek effect…" style="width:150px" oninput="renderCatalog()">
@@ -68,8 +69,8 @@ textarea{width:100%;font-family:monospace;font-size:.75rem;resize:vertical}
    <button id="recbtn" onclick="toggleRec()">⏺ record</button>
   </div>
   <div id="cvwrap"><canvas id="cv"></canvas><div id="split" style="left:50%"></div></div>
-  <small>Sleep de witte lijn voor before/after, ⇄ draait de kanten om. Depth-effects (MXAO/DOF) en LUT
-  hebben geen preview. Video: effecten draaien live per frame op preview-kwaliteit.</small>
+  <small>Sleep de witte lijn voor before/after, ⇄ draait de kanten om. Effecten met diepte of beweging (MXAO, DOF, fog, motion blur) en LUT
+  hebben hier geen preview: test die via In-game testen. Video: effecten draaien live per frame op preview-kwaliteit.</small>
  </div>
  <!-- RECHTS: ini + bestanden -->
  <div class="panel">
@@ -79,7 +80,10 @@ textarea{width:100%;font-family:monospace;font-size:.75rem;resize:vertical}
    <div class="row"><button class="pri" onclick="regen()">Genereer</button>
     <button onclick="saveINI()">💾 Save</button>
     <button onclick="loadINIFile()">📂 Load</button>
-    <label style="margin:0"><input type="checkbox" id="auto" checked> auto</label></div>
+    <label style="margin:0"><input type="checkbox" id="auto" checked> auto</label>
+    <button onclick="lintINI()" title="Dubbele technieken, ontbrekende .fx, diepte-instellingen">🔍 Controleer</button>
+    <button onclick="pushINI()" title="Schrijf deze preset naar de ReShade-map op de game-pc">→ game-pc</button></div>
+   <div id="lintout"></div>
    <textarea id="ini" rows="26" oninput="manual=true"></textarea>
   </div>
   <div id="rp2" style="display:none">
@@ -186,6 +190,13 @@ async function loadEffects(){
   [...new Set(EFFECTS.map(e=>e.pack))].map(p=>`<option>${p}</option>`).join('');
  renderCatalog();say(`${EFFECTS.length} effects geladen`);
 }
+/* effecten die de browserpreview niet kan tonen: diepte of beweging nodig -> in-game testen */
+const DEPTH_RE=/mxao|ssao|hbao|ssdo|ambientocclusion|dof|depthoffield|bokeh|fog|rtgi|ssr|reflection|displaydepth|depth|haze|glamarye|immerse|tiltshift/i;
+const MOTION_RE=/motionblur|trails|taa|temporal|eyeadapt|adaptation|autoexposure/i;
+function fxKind(e){const s=e.file+' '+e.techniques.join(' ');
+ if(DEPTH_RE.test(s))return ' · <span style="color:#ffcf5c" title="Heeft diepte nodig: geen preview hier, test in-game">diepte: test in-game</span>';
+ if(MOTION_RE.test(s))return ' · <span style="color:#ffcf5c" title="Reageert op beweging: vergelijk twee replay-opnames">beweging: test in-game</span>';
+ return '';}
 function renderCatalog(){
  const q=$('q').value.toLowerCase(),pk=$('pack').value;
  const list=EFFECTS.filter(e=>(!pk||e.pack===pk)&&(!q||e.file.toLowerCase().includes(q)||
@@ -194,7 +205,7 @@ function renderCatalog(){
   const idx=EFFECTS.indexOf(e);
   const on=ACTIVE.some(a=>a.file===e.file);
   return `<div class="fx ${on?'act':''}"><div class="hd">
-   <b>${e.file}</b><small>${e.pack} · ${e.techniques.length} tech · ${e.uniforms.length} par</small>
+   <b>${e.file}</b><small>${e.pack} · ${e.techniques.length} tech · ${e.uniforms.length} par${fxKind(e)}</small>
    <button onclick="addFx(${idx})">${on?'−':'+'}</button></div></div>`;
  }).join('')||'<small>geen treffers</small>';
 }
@@ -254,6 +265,17 @@ async function regen(){
   body:JSON.stringify({active:ACTIVE})});
  $('ini').value=(await r.json()).ini;
 }
+function showLint(j,el){const col={error:'var(--bad)',warn:'#ffcf5c',info:'#8d869c'};
+ el.innerHTML=`<small>${j.techniques} technieken, ${j.files.length} .fx-bestanden${j.checked_against?'':' (niet gecontroleerd op ontbrekende .fx)'}</small>`+
+  (j.issues.length?j.issues.map(i=>`<div style="color:${col[i.level]};margin:.2rem 0">${I18N.pick(i.nl,i.en)}${i.items.length?'<br><small>'+i.items.join(', ')+'</small>':''}</div>`).join(''):'<div style="color:var(--ok)">Geen problemen gevonden.</div>');}
+async function lintINI(){const r=await fetch('/api/reshade/game/lint',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({content:$('ini').value})});const j=await r.json();
+ if(!r.ok)return say(I18N.err(j.detail));showLint(j,$('lintout'));}
+async function pushINI(){const n=prompt('Naam van de preset op de game-pc (.ini)','ModLab_Test.ini');if(!n)return;
+ const r=await fetch('/api/reshade/game/push',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({name:n,content:$('ini').value})});const j=await r.json();
+ if(!r.ok)return say(I18N.err(j.detail));
+ say('op de game-pc gezet: '+j.path+(j.running?' — kies hem in de ReShade-overlay of druk op de reload-toets':''));}
 async function saveINI(){
  const p=prompt('Pad onder /data/reshade/','presets/mijn_preset.ini');if(!p)return;
  await fetch('/api/reshade/ini',{method:'POST',headers:{'Content-Type':'application/json'},
