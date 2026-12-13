@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · Modbeheer</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b;--info:#7fb6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1200px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}h3{font-size:14px;margin:12px 0 6px;color:var(--ac)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 9px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+button.mini{padding:2px 8px;font-size:12px}button:disabled{opacity:.5;cursor:default}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.info{color:var(--info)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600}
+td.path{font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all}
+.sev{display:inline-block;border-radius:9px;padding:0 7px;font-size:11px;font-weight:700;border:1px solid}
+.sev.error{color:var(--bad);border-color:var(--bad)}.sev.warn{color:var(--warn);border-color:var(--warn)}.sev.info{color:var(--info);border-color:var(--info)}
+.bar{height:8px;background:#0d0b12;border-radius:5px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--ac);width:0}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:300px;overflow:auto;font-size:12px}
+.note{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0;font-size:13px}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px;margin:1px}
+.on{color:var(--ok)}.off{color:var(--muted)}
+.counts b{margin-right:12px}
+</style></head><body><main>
+<div class="top"><div><h1>🩺 <span data-i18n="title"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
+<div class="row"><span id="langsw"></span><a href="/fh6.html" data-i18n="back"></a></div></div>
+
+<div id="stat" class="section muted">…</div>
+<details class="section"><summary><b data-i18n="howT"></b></summary><div data-i18n-html="howB" style="margin-top:8px"></div></details>
+
+<div class="section">
+ <h2>🩺 <span data-i18n="healthT"></span></h2>
+ <small data-i18n="healthHelp"></small>
+ <div class="row" style="margin-top:8px"><button id="bscan" class="pri" data-i18n="scan"></button>
+  <label><span data-i18n="show"></span> <select id="sevf"><option value="" data-i18n="all"></option><option value="error" data-i18n="s_error"></option><option value="warn" data-i18n="s_warn"></option><option value="info" data-i18n="s_info"></option></select></label>
+  <span id="scanmsg" class="muted"></span></div>
+ <div id="prog" style="display:none"><div class="bar"><i id="pbar"></i></div><small id="ptext"></small></div>
+ <div id="hres"></div>
+ <div class="row" style="margin-top:8px" id="fixrow" hidden><button id="bfixprev" data-i18n="fixPreview"></button><button id="bfix" class="pri" data-i18n="fixApply"></button><span id="fixmsg"></span></div>
+ <pre id="fixlog" hidden></pre>
+ <details style="margin-top:10px"><summary data-i18n="manBakT"></summary><table><tbody id="mbak"></tbody></table></details>
+</div>
+
+<div class="section">
+ <h2>📦 <span data-i18n="addT"></span></h2>
+ <div class="note" data-i18n-html="addHelp"></div>
+ <div class="row"><input type="file" id="zfile" accept=".zip"><label class="row"><input type="checkbox" id="mam"> <small data-i18n="mediaAs"></small></label><button id="binsp" data-i18n="inspect"></button></div>
+ <div id="iout"></div>
+</div>
+
+<div class="section">
+ <h2>🧩 <span data-i18n="modsT"></span></h2>
+ <table><thead><tr><th data-i18n="mod"></th><th data-i18n="state"></th><th data-i18n="files"></th><th></th></tr></thead><tbody id="mods"></tbody></table>
+ <pre id="modlog" hidden></pre>
+</div>
+
+<script>
+I18N.add({
+ title:{nl:'Modbeheer & gezondheidscheck',en:'Mod manager & health check'},
+ subtitle:{nl:'Zien wat er mis is in mediapc en zipmanifest, en community-mods ongewijzigd installeren, aan- en uitzetten',en:'See what is wrong in mediapc and zipmanifest, and install, enable and disable community mods unchanged'},
+ back:{nl:'← FH6-plugins',en:'← FH6 plugins'},
+ howT:{nl:'Hoe werkt het?',en:'How does it work?'},
+ howB:{nl:`<p><b>Gezondheidscheck</b> leest alleen: hij doorloopt <code>mediapc/</code> en <code>zipmanifest.user.xml</code> na elkaar (licht, zodat de game-pc niet vastloopt) en zoekt bekende oorzaken van crashes en stille mods: kapotte XML, een zipmanifest-regel die niet klopt met de zip, zips die niet in zipmanifest staan, regels naar zips die er niet meer zijn, lege bestanden, halve schrijfacties en mappen die de game niet kent. Alleen zipmanifest kan hij herstellen, met eerst een voorbeeld en een back-up.</p>
+<p><b>Modbeheer</b> zet een gedownloade mod (zip) <b>ongewijzigd</b> in <code>mediapc/</code>: eerst een back-up van wat er stond, nieuwe zips krijgen een regel in zipmanifest. Uitzetten zet alles terug; de mod blijft op de server bewaard en kan later met één klik weer aan. Twee mods met hetzelfde bestand: de laatst geïnstalleerde wint, en ModLab vraagt dat eerst te bevestigen. Nooit in <code>media/</code> (origineel) en nooit .exe/.dll/scripts. Lees altijd de toestemmingen van de maker.</p>`,
+ en:`<p><b>Health check</b> only reads: it walks <code>mediapc/</code> and <code>zipmanifest.user.xml</code> one file at a time (lightly, so the game PC does not freeze) and looks for known causes of crashes and silent mods: broken XML, a zipmanifest line that does not match the zip, zips missing from zipmanifest, lines pointing to zips that no longer exist, empty files, half-finished writes and folders the game does not know. It can only repair zipmanifest, with a preview and a backup first.</p>
+<p><b>Mod manager</b> puts a downloaded mod (zip) <b>unchanged</b> into <code>mediapc/</code>: first a backup of what was there, new zips get a line in zipmanifest. Disabling puts everything back; the mod stays on the server and can be turned on again with one click. Two mods with the same file: the last one installed wins, and ModLab asks you to confirm that first. Never into <code>media/</code> (original) and never .exe/.dll/scripts. Always read the author's permissions.</p>`},
+ healthT:{nl:'Gezondheidscheck',en:'Health check'},
+ healthHelp:{nl:'Crasht de game bij het laden? Begin bij de rode meldingen bovenaan.',en:'Does the game crash while loading? Start with the red items at the top.'},
+ scan:{nl:'Controleer nu',en:'Check now'},show:{nl:'Toon',en:'Show'},all:{nl:'alles',en:'everything'},
+ s_error:{nl:'fout',en:'error'},s_warn:{nl:'waarschuwing',en:'warning'},s_info:{nl:'info',en:'info'},
+ scanning:{nl:'bezig: {d} van {t} bestanden',en:'working: {d} of {t} files'},
+ lastScan:{nl:'Laatste controle {d}: {f} bestanden, {z} zips, {m} regels in zipmanifest',en:'Last check {d}: {f} files, {z} zips, {m} lines in zipmanifest'},
+ noIssues:{nl:'Niets gevonden. 👍',en:'Nothing found. 👍'},
+ sev:{nl:'Ernst',en:'Severity'},path:{nl:'Bestand',en:'File'},what:{nl:'Wat',en:'What'},owner:{nl:'Mod',en:'Mod'},
+ fixable:{nl:'herstelbaar',en:'fixable'},
+ fixPreview:{nl:'Voorbeeld herstel',en:'Preview repair'},fixApply:{nl:'Herstel zipmanifest',en:'Repair zipmanifest'},
+ fixNone:{nl:'Vink eerst herstelbare regels aan.',en:'Tick fixable lines first.'},
+ fixDone:{nl:'Klaar. Back-up van zipmanifest: {b}',en:'Done. Backup of zipmanifest: {b}'},
+ confirmFix:{nl:'zipmanifest.user.xml aanpassen ({n} regels)? Er wordt eerst een back-up gemaakt.',en:'Change zipmanifest.user.xml ({n} lines)? A backup is made first.'},
+ manBakT:{nl:'Back-ups van zipmanifest',en:'Backups of zipmanifest'},restore:{nl:'Terugzetten',en:'Restore'},confirmRestore:{nl:'Deze versie van zipmanifest terugzetten?',en:'Restore this version of zipmanifest?'},
+ addT:{nl:'Mod toevoegen',en:'Add a mod'},
+ addHelp:{nl:'Kies de zip zoals je hem van Nexus of elders downloadt. ModLab herkent <code>mediapc/</code>, een omhullende map en mappen als <code>Physics/</code> of <code>Weather/</code>. 7z/rar: eerst uitpakken en opnieuw zippen. Readme\'s worden getoond, niet geïnstalleerd.',en:'Choose the zip as you download it from Nexus or elsewhere. ModLab recognises <code>mediapc/</code>, a wrapping folder and folders like <code>Physics/</code> or <code>Weather/</code>. 7z/rar: unpack first and zip again. Readmes are shown, not installed.'},
+ mediaAs:{nl:'media/ als mediapc/ behandelen',en:'treat media/ as mediapc/'},
+ inspect:{nl:'Bekijken',en:'Inspect'},install:{nl:'Installeren',en:'Install'},keepOnly:{nl:'Alleen bewaren (uit)',en:'Keep only (off)'},
+ target:{nl:'Komt in',en:'Goes to'},size:{nl:'Grootte',en:'Size'},exists:{nl:'bestaat al: back-up',en:'exists: backup'},isNew:{nl:'nieuw',en:'new'},
+ conflictW:{nl:'ook van: {m}',en:'also from: {m}'},problems:{nl:'Problemen (installeren kan niet)',en:'Problems (cannot install)'},
+ readme:{nl:'Uit de zip',en:'From the zip'},manifestNote:{nl:'De zip bevat een eigen zipmanifest.user.xml: die wordt niet gekopieerd; ModLab maakt de regels zelf.',en:'The zip contains its own zipmanifest.user.xml: it is not copied; ModLab makes the lines itself.'},
+ dup:{nl:'Deze zip staat al in de lijst als: {n}',en:'This zip is already in the list as: {n}'},
+ confirmForce:{nl:'{e}\n\nToch installeren?',en:'{e}\n\nInstall anyway?'},
+ modsT:{nl:'Mijn mods',en:'My mods'},mod:{nl:'Mod',en:'Mod'},state:{nl:'Staat',en:'State'},files:{nl:'Bestanden',en:'Files'},
+ on:{nl:'aan',en:'on'},off:{nl:'uit',en:'off'},enable:{nl:'Aanzetten',en:'Enable'},disable:{nl:'Uitzetten',en:'Disable'},del:{nl:'Verwijderen',en:'Delete'},ren:{nl:'Naam',en:'Name'},
+ overridden:{nl:'overschreven door een andere mod: {n}',en:'overridden by another mod: {n}'},shares:{nl:'deelt bestanden met: {m}',en:'shares files with: {m}'},
+ noMods:{nl:'Nog geen mods toegevoegd.',en:'No mods added yet.'},
+ confirmDisable:{nl:'Mod "{n}" uitzetten?\n\n{s}',en:'Disable mod "{n}"?\n\n{s}'},confirmDel:{nl:'Mod "{n}" verwijderen (eerst uitzetten, dan de zip van de server)?',en:'Delete mod "{n}" (disable first, then remove the zip from the server)?'},
+ a_restore:{nl:'terugzetten',en:'restore'},a_delete:{nl:'verwijderen (was er niet)',en:'delete (was not there)'},a_handover:{nl:'blijft van {m} (back-up doorgegeven)',en:'stays from {m} (backup handed over)'},a_skip:{nl:'niet aanraken (door iets anders veranderd)',en:'leave alone (changed by something else)'},
+ newName:{nl:'Nieuwe naam',en:'New name'},
+ src:{nl:'Bron',en:'Source'},running:{nl:'⚠ de game draait: schrijven wordt geweigerd',en:'⚠ the game is running: writing will be refused'},noSrc:{nl:'Geen game-bron: stel die in bij FH6 Audio → Bron.',en:'No game source: set it in FH6 Audio → Source.'},
+ working:{nl:'bezig…',en:'working…'},done:{nl:'Klaar.',en:'Done.'},
+});
+const T=(k,v)=>I18N.t(k,v);const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function errText(d){if(d&&typeof d==='object'&&(d.nl||d.en))return I18N.pick(d.nl,d.en);if(Array.isArray(d))return d.map(x=>x.msg||JSON.stringify(x)).join('; ');return I18N.err(String(d))}
+class ApiError extends Error{constructor(m,d,s){super(m);this.detail=d;this.status=s}}
+async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new ApiError(errText((j&&j.detail)||t||String(r.status)),j&&j.detail,r.status);return j}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+const mb=n=>n>=1e6?(n/1e6).toFixed(1)+' MB':n>=1e3?(n/1e3).toFixed(0)+' kB':n+' B';
+const msgLines=l=>(l||[]).map(x=>String(x).split(': ').map((p,i,a)=>i<a.length-1||a.length===1?I18N.err(p):p).join(': ')).join('\n');
+$('langsw').innerHTML=I18N.switcher();
+let H=null,MODS=null,INS=null;
+
+async function loadStat(){
+ try{const r=await api('/api/mods');MODS=r;
+  $('stat').innerHTML=r.source?`${esc(T('src'))}: <b>${esc(r.source)}</b>`+(r.game_running?` <span class="warn">${esc(T('running'))}</span>`:''):`<span class="warn">${esc(T('noSrc'))}</span>`;
+  renderMods()}catch(e){$('stat').textContent=e.message}}
+
+// ---------------- gezondheid
+async function pollHealth(){
+ const h=await api('/api/mods/health');
+ if(h.state==='running'){$('prog').style.display='';$('pbar').style.width=(h.total?100*h.done/h.total:3)+'%';$('ptext').textContent=T('scanning',{d:h.done,t:h.total||'?'});$('bscan').disabled=true;setTimeout(pollHealth,700);return}
+ $('prog').style.display='none';$('bscan').disabled=false;
+ if(h.state==='failed'){$('scanmsg').innerHTML=`<span class="bad">${esc(errText(h.error))}</span>`;return}
+ H=h.result;renderHealth()}
+function renderHealth(){
+ if(!H){$('hres').innerHTML='';return}
+ const f=$('sevf').value;const l=H.issues.filter(i=>!f||i.sev===f);
+ $('scanmsg').textContent=T('lastScan',{d:I18N.date(H.at),f:H.files,z:H.zips,m:H.manifest_entries});
+ let html=`<div class="counts" style="margin:8px 0"><b class="bad">${H.counts.error} ${esc(T('s_error'))}</b><b class="warn">${H.counts.warn} ${esc(T('s_warn'))}</b><b class="info">${H.counts.info} ${esc(T('s_info'))}</b></div>`;
+ if(!H.issues.length)html+=`<p class="ok">${esc(T('noIssues'))}</p>`;
+ else html+=`<table><thead><tr><th></th><th>${esc(T('sev'))}</th><th>${esc(T('path'))}</th><th>${esc(T('what'))}</th><th>${esc(T('owner'))}</th></tr></thead><tbody>`+l.slice(0,1500).map((i,k)=>`<tr><td>${i.fix?`<input type="checkbox" class="fx" data-i="${H.issues.indexOf(i)}" title="${esc(T('fixable'))}">`:''}</td><td><span class="sev ${i.sev}">${esc(T('s_'+i.sev))}</span></td><td class="path">${esc(i.path)}</td><td>${esc(I18N.pick(i.nl,i.en))}</td><td>${esc(i.owner||'')}</td></tr>`).join('')+'</tbody></table>';
+ $('hres').innerHTML=html;$('fixrow').hidden=!H.issues.some(i=>i.fix)}
+function chosen(){return [...document.querySelectorAll('.fx:checked')].map(x=>H.issues[+x.dataset.i]).map(i=>({fix:i.fix,path:i.path}))}
+$('bscan').onclick=async()=>{try{await post('/api/mods/health/start');pollHealth()}catch(e){$('scanmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('sevf').onchange=renderHealth;
+async function fix(dry){
+ const items=chosen();if(!items.length){$('fixmsg').textContent=T('fixNone');return}
+ if(!dry&&!confirm(T('confirmFix',{n:items.length})))return;
+ $('fixmsg').textContent=T('working');
+ try{const r=await post('/api/mods/health/fix',{items,dry_run:dry});$('fixlog').hidden=false;$('fixlog').textContent=msgLines(r.log);
+  $('fixmsg').innerHTML=dry?'':`<span class="ok">${esc(T('fixDone',{b:r.backup}))}</span>`;if(!dry){loadManBak();await post('/api/mods/health/start');pollHealth()}}
+ catch(e){$('fixmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+$('bfixprev').onclick=()=>fix(true);$('bfix').onclick=()=>fix(false);
+async function loadManBak(){
+ try{const l=await api('/api/mods/manifest-backups');
+  $('mbak').innerHTML=l.map(b=>`<tr><td>${esc(I18N.date(b.created))}</td><td>${esc(I18N.err(b.label))}</td><td><button class="mini" data-b="${esc(b.id)}">${esc(T('restore'))}</button></td></tr>`).join('')||`<tr><td class="muted">—</td></tr>`;
+  $('mbak').querySelectorAll('button').forEach(b=>b.onclick=async()=>{if(!confirm(T('confirmRestore')))return;try{await post('/api/mods/manifest-backups/restore',{id:b.dataset.b});alert(T('done'));loadManBak()}catch(e){alert(e.message)}})}catch(e){}}
+
+// ---------------- mod toevoegen
+$('binsp').onclick=async()=>{
+ const f=$('zfile').files[0];if(!f)return;$('iout').textContent=T('working');
+ const fd=new FormData();fd.append('file',f);
+ try{INS=await api('/api/mods/inspect?media_as_mediapc='+($('mam').checked?'true':'false'),{method:'POST',body:fd});renderIns()}catch(e){$('iout').innerHTML=`<p class="bad">${esc(e.message)}</p>`}};
+function renderIns(){
+ const r=INS;let h=`<h3>${esc(r.name)} · ${mb(r.size)}</h3>`;
+ if(r.duplicate_of.length)h+=`<p class="warn">${esc(T('dup',{n:r.duplicate_of.join(', ')}))}</p>`;
+ if(r.problems.length)h+=`<p class="bad"><b>${esc(T('problems'))}</b></p><ul>`+r.problems.map(p=>`<li class="bad">${esc(I18N.pick(p.nl,p.en))}</li>`).join('')+'</ul>';
+ if(r.files.length)h+=`<table><thead><tr><th>${esc(T('target'))}</th><th>${esc(T('size'))}</th><th></th></tr></thead><tbody>`+r.files.map(f=>`<tr><td class="path">${esc(f.target)}</td><td>${mb(f.size)}</td><td>${f.exists?`<span class="warn">${esc(T('exists'))}</span>`:f.exists===false?esc(T('isNew')):''}${f.conflict.length?` <span class="bad">${esc(T('conflictW',{m:f.conflict.join(', ')}))}</span>`:''}</td></tr>`).join('')+'</tbody></table>';
+ if(r.has_manifest)h+=`<p class="muted">${esc(T('manifestNote'))}</p>`;
+ if(r.notes.length)h+=`<details open><summary>${esc(T('readme'))}</summary>`+r.notes.map(n=>`<b>${esc(n.name)}</b><pre>${esc(n.text)}</pre>`).join('')+'</details>';
+ if(!r.problems.length)h+=`<div class="row" style="margin-top:8px"><label>${esc(T('ren'))} <input id="iname" value="${esc(r.name)}" style="width:260px"></label><button class="pri" id="binst">${esc(T('install'))}</button><button id="bkeep">${esc(T('keepOnly'))}</button><span id="imsg"></span></div>`;
+ $('iout').innerHTML=h;
+ if($('binst')){$('binst').onclick=()=>add(true);$('bkeep').onclick=()=>add(false)}}
+async function add(install){
+ $('imsg').textContent=T('working');
+ try{const r=await post('/api/mods/add',{token:INS.token,name:$('iname').value,install});$('iout').innerHTML=`<p class="ok">${esc(T('done'))}</p>`;INS=null;loadStat()}
+ catch(e){
+  if(e.status===409&&e.detail&&e.detail.id){if(confirm(T('confirmForce',{e:e.message}))){try{await post(`/api/mods/${e.detail.id}/enable`,{force:true});$('iout').innerHTML=`<p class="ok">${esc(T('done'))}</p>`}catch(e2){$('iout').innerHTML=`<p class="bad">${esc(e2.message)}</p>`}}else $('iout').innerHTML='';INS=null;loadStat();return}
+  $('imsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`;if(e.detail&&e.detail.id){INS=null;loadStat()}}}
+
+// ---------------- mijn mods
+function renderMods(){
+ const l=MODS?MODS.mods:[];
+ $('mods').innerHTML=l.length?l.map(m=>`<tr data-id="${esc(m.id)}"><td><b>${esc(m.name)}</b><br><small>${esc(I18N.date(m.installed_at||m.added))} · ${mb(m.size||0)}</small>${m.overridden.length?`<br><small class="warn">${esc(T('overridden',{n:m.overridden.length}))}</small>`:''}${m.shares_with.length?`<br><small class="muted">${esc(T('shares',{m:m.shares_with.join(', ')}))}</small>`:''}</td>`+
+  `<td class="${m.enabled?'on':'off'}">${esc(T(m.enabled?'on':'off'))}</td><td><details><summary>${m.n_files}</summary>${m.files.map(f=>`<div class="path"><small>${esc(f)}</small></div>`).join('')}${m.manifest.length?`<small class="muted">zipmanifest: ${m.manifest.length}</small>`:''}</details></td>`+
+  `<td><div class="row">${m.enabled?`<button class="mini" data-a="disable">${esc(T('disable'))}</button>`:`<button class="mini pri" data-a="enable">${esc(T('enable'))}</button>`}<button class="mini" data-a="rename">${esc(T('ren'))}</button><button class="mini" data-a="delete">${esc(T('del'))}</button></div></td></tr>`).join(''):`<tr><td class="muted">${esc(T('noMods'))}</td></tr>`;
+ $('mods').querySelectorAll('button').forEach(b=>b.onclick=()=>modAct(b.closest('tr').dataset.id,b.dataset.a))}
+async function modAct(id,a){
+ const m=MODS.mods.find(x=>x.id===id);const log=$('modlog');
+ try{
+  if(a==='enable'){try{const r=await post(`/api/mods/${id}/enable`,{});log.hidden=false;log.textContent=r.written.join('\n')}catch(e){if(e.status===409&&confirm(T('confirmForce',{e:e.message}))){await post(`/api/mods/${id}/enable`,{force:true})}else throw e}}
+  else if(a==='disable'){const p=await post(`/api/mods/${id}/disable`,{dry_run:true});
+   const s=p.steps.map(x=>'- '+x.target+': '+T('a_'+x.action,{m:x.to_name||''})).join('\n');
+   if(!confirm(T('confirmDisable',{n:m.name,s})))return;const r=await post(`/api/mods/${id}/disable`,{});log.hidden=false;log.textContent=msgLines(r.log)}
+  else if(a==='delete'){if(!confirm(T('confirmDel',{n:m.name})))return;const r=await post(`/api/mods/${id}/delete`,{});log.hidden=false;log.textContent=msgLines(r.log||[])}
+  else if(a==='rename'){const n=prompt(T('newName'),m.name);if(!n)return;await post(`/api/mods/${id}/rename`,{name:n})}
+ }catch(e){alert(e.message)}
+ loadStat()}
+I18N.onchange(()=>{renderHealth();renderMods();if(INS)renderIns();loadStat()});
+I18N.apply();loadStat();pollHealth();loadManBak();
+</script></main></body></html>

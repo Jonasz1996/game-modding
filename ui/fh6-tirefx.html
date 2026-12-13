@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · FH6 Bandenrook &amp; spray</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1300px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:7px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}button:disabled{opacity:.5;cursor:default}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.preset{background:#0d0b12;border:1px solid var(--line);border-radius:9px;padding:10px;cursor:pointer}
+.preset:hover,.preset.on{border-color:var(--ac)}.preset b{display:block}.preset span{font-size:12px;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-weight:600}
+td input[type=range]{width:120px;vertical-align:middle;padding:0}.fv{display:inline-block;width:46px;text-align:right;font-variant-numeric:tabular-nums}
+.chg{color:var(--warn)}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:320px;overflow:auto;font-size:12px}
+.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
+.file{display:inline-block;background:#0d0b12;border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:4px 8px 4px 0}
+details summary{cursor:pointer}
+.man{width:90px;padding:3px 6px}
+</style></head><body><main>
+<div class="top"><div><h1>💨 <span data-i18n="title"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
+<div class="row"><a href="/fh6.html" data-i18n="backHub"></a><a href="/fh6-mycopies.html">🗂️ <span data-i18n="copies"></span></a><a href="/fh6-settings.html">⚙️ <span data-i18n="settings"></span></a><span id="langsw"></span></div></div>
+<div id="srcinfo" class="muted"></div>
+
+<details class="section"><summary><b data-i18n="howTitle"></b></summary><div data-i18n-html="howBody" style="margin-top:8px"></div></details>
+
+<div class="section"><h2 data-i18n="filesTitle"></h2><div id="files" class="muted" data-i18n="loading"></div></div>
+
+<div class="section"><h2 data-i18n="presetsTitle"></h2><div class="muted" data-i18n="presetsHelp" style="margin-bottom:8px"></div><div class="presets" id="presets"></div></div>
+
+<div class="section"><h2 data-i18n="matrixTitle"></h2><div class="muted" data-i18n="matrixHelp"></div>
+ <div style="overflow-x:auto;margin-top:8px"><table id="matrix"></table></div>
+ <div id="nofields" class="tip" style="display:none" data-i18n-html="noFields"></div>
+</div>
+
+<details class="section" id="allbox"><summary><b data-i18n="allTitle"></b> <small id="allcount"></small></summary>
+ <div class="muted" data-i18n="allHelp" style="margin:8px 0"></div>
+ <div class="row" style="margin-bottom:8px"><input id="flt" data-i18n-ph="filterPh" style="flex:1;min-width:200px"><select id="ftype"></select><label class="row" style="gap:4px"><input type="checkbox" id="fother"><span data-i18n="onlyOther"></span></label></div>
+ <div style="max-height:460px;overflow:auto"><table id="all"></table></div>
+</details>
+
+<div class="section"><div class="row">
+ <button id="bprev" data-i18n="preview"></button>
+ <button id="bapply" class="pri" data-i18n="apply"></button>
+ <span style="flex:1"></span>
+ <button id="brevert" data-i18n="revert"></button>
+</div><div id="msg"></div><div id="changes"></div><pre id="diff" style="display:none"></pre></div>
+</main>
+<script>
+I18N.add({
+ title:{nl:'Bandenrook & spray',en:'Tyre smoke & spray'},
+ subtitle:{nl:'Rook, stof, opspattend water, sneeuw, modder en brokstukken: meer, minder, langer, groter of in een andere kleur',en:'Smoke, dust, water spray, snow, mud and debris: more, less, longer, bigger or in another colour'},
+ backHub:{nl:'← FH6',en:'← FH6'},copies:{nl:'Mijn eigen kopieën',en:'My own copies'},settings:{nl:'Game-instellingen',en:'Game settings'},
+ howTitle:{nl:'Hoe werkt dit?',en:'How does this work?'},
+ howBody:{nl:'De banden-effecten staan in <code>media/Physics/TireEffectsDefinitions.xml</code> (rook, stof, spray per ondergrond) en <code>media/Physics/BreakEffects.xml</code> (brokstukken van hekken, borden, muurtjes). Beide zijn gewone XML. ModLab laat <code>media/</code> origineel en zet een <b>eigen kopie</b> in <code>mediapc/Physics/</code>, met eerst een back-up. Zo werken community-mods als Real Wheel Feel en No Tyre Smoke ook.<br><br>De opbouw van deze bestanden is niet gedocumenteerd. ModLab herkent de waarden aan hun naam (bv. <i>Rate</i>, <i>Lifetime</i>, <i>Size</i>, <i>Alpha</i>, <i>Color</i>) en aan de ondergrond of het effect erboven (bv. <i>Tarmac</i>, <i>Gravel</i>, <i>Water</i>). Wat niet herkend wordt, kun je onder "Alle waarden" met de hand aanpassen.<br><br>Factoren gelden altijd ten opzichte van het <b>origineel</b>: twee keer "Dikke drift-rook" geeft geen vier keer zoveel rook. Terug naar origineel kan hier of op Mijn eigen kopieën.<br><br><b>Let op:</b> nog niet in de game getest. Begin met één preset en kijk of de game het oppakt.',
+  en:'The tyre effects are in <code>media/Physics/TireEffectsDefinitions.xml</code> (smoke, dust, spray per surface) and <code>media/Physics/BreakEffects.xml</code> (debris from fences, signs, walls). Both are plain XML. ModLab leaves <code>media/</code> untouched and puts an <b>own copy</b> into <code>mediapc/Physics/</code>, after a backup. Community mods like Real Wheel Feel and No Tyre Smoke work the same way.<br><br>The layout of these files is not documented. ModLab recognises values by their name (e.g. <i>Rate</i>, <i>Lifetime</i>, <i>Size</i>, <i>Alpha</i>, <i>Color</i>) and by the surface or effect above them (e.g. <i>Tarmac</i>, <i>Gravel</i>, <i>Water</i>). Anything not recognised can be changed by hand under "All values".<br><br>Factors always apply to the <b>original</b>: applying "Thick drift smoke" twice does not give four times the smoke. Back to original is possible here or on My own copies.<br><br><b>Note:</b> not tested in-game yet. Start with one preset and check that the game picks it up.'},
+ filesTitle:{nl:'Bestanden',en:'Files'},loading:{nl:'laden…',en:'loading…'},
+ fTire:{nl:'Banden-effecten',en:'Tyre effects'},fBreak:{nl:'Brokstukken',en:'Debris'},
+ oMedia:{nl:'origineel actief',en:'original active'},oMediapc:{nl:'eigen kopie in mediapc actief',en:'own copy in mediapc active'},
+ notFound:{nl:'niet gevonden',en:'not found'},unreadable:{nl:'niet leesbaar (versleuteld?)',en:'not readable (encrypted?)'},
+ recognised:{nl:'{n} waarden herkend, {m} overig',en:'{n} values recognised, {m} other'},
+ parseErr:{nl:'XML is ongeldig: ',en:'XML is invalid: '},origEnc:{nl:'origineel niet leesbaar: factoren gaan uit van de huidige waarden',en:'original not readable: factors use the current values'},
+ presetsTitle:{nl:'Presets',en:'Presets'},presetsHelp:{nl:'Klik een preset: de schuiven hieronder worden ingevuld. Daarna Voorbeeld of Toepassen.',en:'Click a preset: the sliders below get filled in. Then Preview or Apply.'},
+ matrixTitle:{nl:'Fijnregelen',en:'Fine-tune'},matrixHelp:{nl:'Factor ten opzichte van het origineel (1,00 = origineel, 0 = uit). Alleen effecten en eigenschappen die in de bestanden gevonden zijn.',en:'Factor relative to the original (1.00 = original, 0 = off). Only effects and properties found in the files.'},
+ noFields:{nl:'Er zijn (nog) geen waarden herkend. Kijk onder <b>Alle waarden</b> welke er in het bestand staan en pas ze met de hand aan.',en:'No values recognised (yet). Look under <b>All values</b> for what the file contains and change them by hand.'},
+ effect:{nl:'effect',en:'effect'},colourAmt:{nl:'mate',en:'amount'},n:{nl:'{n}x',en:'{n}x'},
+ allTitle:{nl:'Alle waarden',en:'All values'},allHelp:{nl:'Herkende waarden met hun soort, en de rest. Een waarde invullen in "handmatig" wint van de factoren. Leeg = niet handmatig.',en:'Recognised values with their kind, and the rest. A value typed in "manual" wins over the factors. Empty = not manual.'},
+ filterPh:{nl:'filter op pad of naam',en:'filter by path or name'},allTypes:{nl:'alle soorten',en:'all kinds'},onlyOther:{nl:'alleen niet herkend',en:'only unrecognised'},
+ cFile:{nl:'bestand',en:'file'},cPath:{nl:'plek',en:'where'},cAttr:{nl:'naam',en:'name'},cKind:{nl:'soort',en:'kind'},cOrig:{nl:'origineel',en:'original'},cNow:{nl:'nu',en:'now'},cMan:{nl:'handmatig',en:'manual'},
+ preview:{nl:'Voorbeeld',en:'Preview'},apply:{nl:'Toepassen',en:'Apply'},revert:{nl:'Terug naar origineel',en:'Back to original'},
+ working:{nl:'bezig…',en:'working…'},running:{nl:'De game draait: sluit hem eerst af.',en:'The game is running: close it first.'},
+ noChanges:{nl:'Geen wijzigingen ten opzichte van wat er nu in de game staat.',en:'No changes compared to what is in the game now.'},
+ nChanges:{nl:'{n} wijziging(en)',en:'{n} change(s)'},newFile:{nl:'nieuwe eigen kopie',en:'new own copy'},
+ confirmApply:{nl:'{n} wijziging(en) toepassen? Er komt eerst een back-up; media/ blijft origineel.',en:'Apply {n} change(s)? A backup is made first; media/ stays original.'},
+ confirmRevert:{nl:'Eigen kopieën in mediapc/Physics weghalen, zodat de game weer het origineel gebruikt? Er komt eerst een back-up.',en:'Remove the own copies from mediapc/Physics so the game uses the original again? A backup is made first.'},
+ saved:{nl:'Opgeslagen. Back-up: {b}',en:'Saved. Backup: {b}'},reverted:{nl:'Terug naar origineel.',en:'Back to original.'},nothingRevert:{nl:'Er staat geen eigen kopie van ModLab in mediapc.',en:'There is no ModLab own copy in mediapc.'},
+ skipped:{nl:'overgeslagen: ',en:'skipped: '},
+});
+const $=i=>document.getElementById(i), t=(k,v)=>I18N.t(k,v), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(u,o){const r=await fetch(u,o);let j=null;try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(I18N.err((j&&j.detail)||String(r.status)));return j}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+function msg(txt,cls){$('msg').innerHTML=txt?`<div class="${cls||'muted'}" style="margin-top:8px">${esc(txt)}</div>`:''}
+const P=o=>I18N.pick(o.nl,o.en);
+let OV=null, F={}, TINT={}, MAN={tire:{},break:{}}, PRESET='original';
+
+async function load(){
+ try{OV=await api('/api/tirefx/overview')}catch(e){$('files').innerHTML=`<span class="bad">${esc(e.message)}</span>`;return}
+ render()}
+function counts(){const c={};for(const f of Object.values(OV.files))for(const [t_,ps] of Object.entries(f.counts||{}))for(const [p,n] of Object.entries(ps)){c[t_]=c[t_]||{};c[t_][p]=(c[t_][p]||0)+n}return c}
+function render(){
+ const fl=Object.entries(OV.files).map(([k,f])=>{const nm=t(k==='tire'?'fTire':'fBreak');
+  if(!f.found)return `<span class="file"><b>${nm}</b><br><span class="bad">${esc(t('notFound'))}</span> <small>${esc(f.error||'')}</small></span>`;
+  if(!f.readable)return `<span class="file"><b>${nm}</b><br><span class="bad">${esc(t('unreadable'))}</span></span>`;
+  const rec=f.fields.filter(x=>x.prop).length;
+  return `<span class="file"><b>${nm}</b> <small><code>${esc(f.path)}</code></small><br>
+   <span class="${f.origin==='media'?'ok':'warn'}">${esc(t(f.origin==='media'?'oMedia':'oMediapc'))}</span> · ${esc(t('recognised',{n:rec,m:f.fields.length-rec}))}
+   ${f.parse_error?`<br><span class="bad">${esc(t('parseErr'))}${esc(f.parse_error)}</span>`:''}${f.origin==='mediapc'&&f.orig_source!=='media'?`<br><small class="warn">${esc(t('origEnc'))}</small>`:''}</span>`}).join('');
+ $('files').innerHTML=fl;$('files').className='';
+ $('presets').innerHTML=OV.presets.map(p=>`<div class="preset${p.id===PRESET?' on':''}" data-p="${p.id}"><b>${esc(P(p))}</b><span>${esc(I18N.pick(p.dnl,p.den))}</span></div>`).join('');
+ $('presets').querySelectorAll('.preset').forEach(el=>el.onclick=()=>usePreset(el.dataset.p));
+ renderMatrix();renderAll()}
+function usePreset(id){PRESET=id;const p=OV.presets.find(x=>x.id===id);F=JSON.parse(JSON.stringify(p.factors||{}));TINT=JSON.parse(JSON.stringify(p.tint||{}));
+ document.querySelectorAll('.preset').forEach(el=>el.classList.toggle('on',el.dataset.p===id));renderMatrix();msg('');$('changes').innerHTML='';$('diff').style.display='none'}
+function renderMatrix(){
+ const c=counts(), types=OV.types.filter(x=>c[x.id]), props=OV.props.filter(p=>p.id!=='color');
+ $('nofields').style.display=types.length?'none':'';
+ if(!types.length){$('matrix').innerHTML='';return}
+ const hasCol=types.some(x=>c[x.id].color);
+ $('matrix').innerHTML=`<tr><th>${esc(t('effect'))}</th>${props.map(p=>`<th>${esc(P(p))}</th>`).join('')}${hasCol?`<th>${esc(P(OV.props.find(p=>p.id==='color')))}</th>`:''}</tr>`+
+  types.map(ty=>`<tr><td><b>${esc(P(ty))}</b></td>${props.map(p=>{const n=c[ty.id][p.id];if(!n)return '<td class="muted">–</td>';
+   const v=(F[ty.id]||{})[p.id]??1;return `<td><input type="range" min="0" max="3" step="0.05" value="${v}" data-t="${ty.id}" data-p="${p.id}"> <span class="fv${v!=1?' chg':''}">×${(+v).toFixed(2)}</span> <small>(${n})</small></td>`}).join('')}
+   ${hasCol?(c[ty.id].color?`<td><input type="color" value="${(TINT[ty.id]||['#ffffff'])[0]}" data-tc="${ty.id}" style="padding:0;width:38px;height:28px;vertical-align:middle"> <input type="range" min="0" max="1" step="0.05" value="${(TINT[ty.id]||[0,0])[1]}" data-ta="${ty.id}" title="${esc(t('colourAmt'))}"> <span class="fv">${Math.round(((TINT[ty.id]||[0,0])[1])*100)}%</span></td>`:'<td class="muted">–</td>'):''}</tr>`).join('');
+ $('matrix').querySelectorAll('input[data-p]').forEach(el=>el.oninput=()=>{(F[el.dataset.t]=F[el.dataset.t]||{})[el.dataset.p]=+el.value;el.nextElementSibling.textContent='×'+(+el.value).toFixed(2);el.nextElementSibling.classList.toggle('chg',+el.value!==1);PRESET='';document.querySelectorAll('.preset').forEach(x=>x.classList.remove('on'))});
+ $('matrix').querySelectorAll('input[data-ta]').forEach(el=>el.oninput=()=>{const ty=el.dataset.ta;TINT[ty]=[($('matrix').querySelector(`[data-tc="${ty}"]`).value),+el.value];el.nextElementSibling.textContent=Math.round(el.value*100)+'%'});
+ $('matrix').querySelectorAll('input[data-tc]').forEach(el=>el.oninput=()=>{const ty=el.dataset.tc;TINT[ty]=[el.value,(TINT[ty]||[0,0.6])[1]||0.6];renderMatrix()})}
+function renderAll(){
+ const q=$('flt').value.toLowerCase(), ft=$('ftype').value, only=$('fother').checked;
+ if(!$('ftype').options.length)$('ftype').innerHTML=`<option value="">${esc(t('allTypes'))}</option>`+OV.types.map(x=>`<option value="${x.id}">${esc(P(x))}</option>`).join('');
+ const rows=[];let total=0;
+ for(const [k,f] of Object.entries(OV.files)){for(const x of (f.fields||[])){total++;
+  if(only&&x.prop)continue;if(ft&&x.type!==ft)continue;const s=(x.path.join(' › ')+' '+x.attr).toLowerCase();if(q&&!s.includes(q))continue;rows.push([k,x])}}
+ $('allcount').textContent=`(${total})`;
+ const kind=x=>x.prop?`${P(OV.types.find(y=>y.id===x.type))} · ${P(OV.props.find(y=>y.id===x.prop))}${x.channel?' '+x.channel.toUpperCase():''}`:'<span class="muted">–</span>';
+ $('all').innerHTML=`<tr><th>${esc(t('cFile'))}</th><th>${esc(t('cPath'))}</th><th>${esc(t('cAttr'))}</th><th>${esc(t('cKind'))}</th><th>${esc(t('cOrig'))}</th><th>${esc(t('cNow'))}</th><th>${esc(t('cMan'))}</th></tr>`+
+  rows.slice(0,800).map(([k,x])=>`<tr><td>${k==='tire'?'Tire':'Break'}</td><td><small>${esc(x.path.join(' › '))}</small></td><td><code>${esc(x.attr)}</code></td><td>${x.prop?esc(kind(x)):kind(x)}</td>
+   <td>${esc(x.orig??x.value)}</td><td class="${x.orig!=null&&x.orig!==x.value?'chg':''}">${esc(x.value)}</td>
+   <td><input class="man" data-f="${k}" data-k="${x.key}" value="${esc(MAN[k][x.key]??'')}"></td></tr>`).join('');
+ $('all').querySelectorAll('.man').forEach(el=>el.onchange=()=>{const v=el.value.trim();if(v)MAN[el.dataset.f][el.dataset.k]=v;else delete MAN[el.dataset.f][el.dataset.k]})}
+['flt','ftype','fother'].forEach(id=>$(id).addEventListener('input',renderAll));
+function body(dry){const tint={};for(const [k,v] of Object.entries(TINT))if(v&&v[1]>0)tint[k]=v;
+ return {factors:F,tint,manual:MAN,sha:Object.fromEntries(Object.entries(OV.files).map(([k,f])=>[k,f.sha])),dry_run:dry}}
+function showChanges(r){
+ const parts=[];let diff='';
+ for(const [k,f] of Object.entries(r.files)){const nm=t(k==='tire'?'fTire':'fBreak');
+  if(f.skipped){parts.push(`<div><b>${nm}</b>: <span class="muted">${esc(t('skipped'))}${esc(I18N.err(f.skipped))}</span></div>`);continue}
+  if(f.nothing){parts.push(`<div><b>${nm}</b>: <span class="muted">${esc(t('noChanges'))}</span></div>`);continue}
+  parts.push(`<div><b>${nm}</b> → <code>${esc(f.target)}</code> · ${esc(t('nChanges',{n:f.changes.length}))}${f.new_file?' · '+esc(t('newFile')):''}${f.game_running?` · <span class="bad">${esc(t('running'))}</span>`:''}</div>`);
+  if(f.diff)diff+=f.diff+'\n'}
+ $('changes').innerHTML=parts.join('');$('diff').style.display=diff?'':'none';$('diff').textContent=diff}
+$('bprev').onclick=async()=>{msg(t('working'));try{const r=await post('/api/tirefx/apply',body(true));showChanges(r);msg(r.changes?t('nChanges',{n:r.changes}):t('noChanges'),r.changes?'':'muted')}catch(e){msg(e.message,'bad')}};
+$('bapply').onclick=async()=>{msg(t('working'));try{const pv=await post('/api/tirefx/apply',body(true));showChanges(pv);if(!pv.changes){msg(t('noChanges'));return}
+ if(!confirm(t('confirmApply',{n:pv.changes}))){msg('');return}
+ const r=await post('/api/tirefx/apply',body(false));showChanges(r);const b=Object.values(r.files).map(f=>f.backup).filter(Boolean).join(', ');msg(t('saved',{b}),'ok');MAN={tire:{},break:{}};await load()}catch(e){msg(e.message,'bad')}};
+$('brevert').onclick=async()=>{msg(t('working'));try{const pv=await post('/api/tirefx/revert',{dry_run:true});const todo=pv.files.filter(f=>!f.skipped);
+ if(!todo.length){msg(pv.files.length?pv.files.map(f=>I18N.err(f.skipped)).join(' · '):t('nothingRevert'));return}
+ if(!confirm(t('confirmRevert'))){msg('');return}
+ const r=await post('/api/tirefx/revert',{dry_run:false});msg(t('reverted')+' '+r.files.map(f=>(f.log||[]).join(', ')).join(' · '),'ok');usePreset('original');await load()}catch(e){msg(e.message,'bad')}};
+$('langsw').innerHTML=I18N.switcher();I18N.onchange(()=>{if(OV){$('ftype').innerHTML='';render()}});
+load();
+</script></body></html>

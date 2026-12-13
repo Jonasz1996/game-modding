@@ -39,6 +39,8 @@ USERCONFIG_TAIL = "AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConf
 GROUPS = {
     "weer": {"dirs": ["Weather", "TimeOfDay", "Sky"], "files": []},
     "rendering": {"dirs": ["Rendering", "LensFlare", "Water", "Tracks"], "files": ["PhotoModeEffectPresets.xml"]},
+    # bandenrook/stof/spray en brokstukken (plat in media/Physics); de Bandenrook-editor (fh6_tirefx) bouwt hierop
+    "effecten": {"dirs": [], "files": ["Physics/TireEffectsDefinitions.xml", "Physics/BreakEffects.xml"]},
 }
 FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_ .\-]{0,80}\.xml", re.I)
 BACKUP_DIR = "ModLab-backups"
@@ -409,8 +411,9 @@ def register(app, C):
     # ---------------------------------------------------------------- bestanden
     def check_rel(rel):
         parts = [x for x in str(rel or "").split("/") if x]
-        if len(parts) == 1 and parts[0] in sum((g["files"] for g in GROUPS.values()), []):
-            return parts[0]
+        exact = {f.lower(): f for g in GROUPS.values() for f in g["files"]}
+        if "/".join(parts).lower() in exact:
+            return exact["/".join(parts).lower()]
         dirs = {d.lower(): d for g in GROUPS.values() for d in g["dirs"]}
         if len(parts) != 2 or parts[0].lower() not in dirs or not FILE_NAME.fullmatch(parts[1]):
             raise HTTPException(400, f"bestand niet toegestaan: {rel}")
@@ -448,7 +451,7 @@ def register(app, C):
     @app.get("/api/settings/files")
     def files(group: str):
         if group not in GROUPS:
-            raise HTTPException(400, "groep moet weer of rendering zijn")
+            raise HTTPException(400, "groep moet weer, rendering of effecten zijn")
         g = game()
         out = {}
 
@@ -753,3 +756,8 @@ def register(app, C):
 
     if getattr(C, "owncopy_handler", None):
         C.owncopy_handler("preset", list=oc_list, revert=oc_revert)
+
+    # voor fh6_tirefx (Bandenrook-editor): zelfde lezen, voorbeeld, back-up en eigen-kopie-registratie
+    C.settings_file = file_get
+    C.settings_preview = preview
+    C.settings_save = save

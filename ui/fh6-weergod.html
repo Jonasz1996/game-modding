@@ -71,6 +71,9 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
 <div class="section">
  <h2>🌪️ <span data-i18n="specT"></span><span class="badge" data-i18n="experiment"></span></h2>
  <div class="note" data-i18n-html="specHelp"></div>
+ <div class="row" style="margin:6px 0 10px"><label for="smode" data-i18n="smodeL"></label>
+  <select id="smode"><option value="replace" data-i18n="smode_replace"></option><option value="add" data-i18n="smode_add"></option></select></div>
+ <div class="note" id="smodeHelp"></div>
  <div class="grid2" id="specials"></div>
 </div>
 
@@ -138,6 +141,12 @@ I18N.add({
  c_wind:{nl:'Wind',en:'Wind'},c_wind_h:{nl:'× windstoten en beweging van bomen/gras',en:'× gusts and movement of trees/grass'},
  specT:{nl:'Speciale stormen',en:'Special storms'},experiment:{nl:'experiment',en:'experiment'},
  specHelp:{nl:'Zet per storm de seizoenen en de kans (0–1) dat het weer omslaat in zo\'n storm. De effecten komen uit de game zelf (opwaaiend zand en stof, opwaaiende sneeuw en sneeuw op het scherm, vallende kersenbloesem, vallende bladeren). Niet zeker dat ze verschijnen: test in-game en meld wat je ziet.',en:'Set per storm the seasons and the chance (0–1) that the weather turns into such a storm. The effects come from the game itself (blowing sand and dust, blowing snow and snow on screen, falling cherry blossom, falling leaves). Not certain they appear: test in-game and report what you see.'},
+ smodeL:{nl:'Bestaande storm-effecten:',en:'Existing storm effects:'},
+ smode_replace:{nl:'Vervangen door de Weergod-effecten',en:'Replace with the Weather God effects'},
+ smode_add:{nl:'Stormen alleen toevoegen (bestaande effecten houden)',en:'Only add storms (keep existing effects)'},
+ smode_replace_h:{nl:'De inhoud van de stofstorm/tropische storm in StormEffects.xml wordt vervangen door effecten die in de game zitten.',en:'The contents of the dust storm/tropical storm in StormEffects.xml are replaced with effects that are in the game.'},
+ smode_add_h:{nl:'Weergod zet zijn effecten achter wat er al staat (bv. van een Vortex-mod) en laat de rest ongemoeid.',en:'Weather God puts its effects after what is already there (e.g. from a Vortex mod) and leaves the rest alone.'},
+ vortexB:{nl:'Vortex-mod: {f}',en:'Vortex mod: {f}'},
  s_sand:{nl:'Zandstorm',en:'Sand storm'},s_snow:{nl:'Sneeuw-/ijsstorm',en:'Snow/ice storm'},s_sakura:{nl:'Kersenbloesemstorm',en:'Cherry blossom storm'},s_leaves:{nl:'Bladerenstorm',en:'Leaf storm'},
  chanceS:{nl:'Kans',en:'Chance'},
  preview:{nl:'Voorbeeld',en:'Preview'},install:{nl:'Installeren',en:'Install'},uninstall:{nl:'Verwijderen (basis terug)',en:'Uninstall (restore basis)'},
@@ -183,6 +192,7 @@ function render(){
  const cur=(STAT&&STAT.current&&STAT.current.seasons)||{};
  $('mix').innerHTML=SEASONS.map(s=>`<tr><td>${esc(T(s))}</td>${KINDS.map(k=>`<td><input type="number" min="0" max="100" step="1" data-mix="${s}.${k}" value="${CFG.mix.seasons[s][k]}"${CFG.mix.on?'':' disabled'}></td>`).join('')}<td><small>${cur[s]?KINDS.map(k=>fmt(cur[s][k]??0)).join(' / ')+(cur[s].special?` · ${esc(T('special'))} ${fmt(cur[s].special)}`:''):'—'}</small></td></tr>`).join('');
  $('rwctl').innerHTML=ctl('c_rain',T('c_rain'),T('c_rain_h'),CFG.rain,0.3,3,0.05)+ctl('c_wind',T('c_wind'),T('c_wind_h'),CFG.wind,0.3,3,0.05);
+ $('smode').value=CFG.storm_mode||'replace';$('smodeHelp').textContent=T('smode_'+$('smode').value+'_h');
  $('specials').innerHTML=Object.keys(META.specials).map(k=>{const s=CFG.specials[k];return `<div class="special"><h4><input type="checkbox" data-sp="${k}" ${s.on?'checked':''}> ${esc(T('s_'+k))}</h4>
   <div class="row">${SEASONS.map(se=>`<label class="row"><input type="checkbox" data-sps="${k}.${se}" ${s.seasons.includes(se)?'checked':''}><small>${esc(T(se))}</small></label>`).join('')}</div>
   ${ctl('sp_'+k,T('chanceS'),META.specials[k].effects.join(', '),s.chance,0,1,0.05)}</div>`}).join('');
@@ -194,13 +204,15 @@ function readForm(){
  CFG.mix.on=$('mixOn').checked;
  document.querySelectorAll('[data-mix]').forEach(i=>{const[s,k]=i.dataset.mix.split('.');CFG.mix.seasons[s][k]=+i.value||0});
  if($('c_rain'))CFG.rain=+$('c_rain').value;if($('c_wind'))CFG.wind=+$('c_wind').value;
+ CFG.storm_mode=$('smode').value;
  Object.keys(CFG.specials).forEach(k=>{const s=CFG.specials[k];const c=document.querySelector(`[data-sp="${k}"]`);if(!c)return;s.on=c.checked;
   s.seasons=SEASONS.filter(se=>document.querySelector(`[data-sps="${k}.${se}"]`).checked);s.chance=+$('sp_'+k).value});
 }
 document.addEventListener('input',e=>{const v=$(e.target.id+'_v');if(v)v.textContent=fmt(e.target.value);
  if(e.target.closest('#lctl,#rwctl,#specials,#mix')||e.target.id&&e.target.id.startsWith('l')){if(CFG.preset!=='custom'){readForm();CFG.preset='custom';render()}}});
 document.addEventListener('change',e=>{if(e.target.id==='lmode'||e.target.id==='mixOn'||e.target.dataset.sp||e.target.dataset.sps||e.target.id==='ltintOn'||e.target.id==='lbolt'||e.target.id==='lmask'){readForm();CFG.preset='custom';render()}});
-$('presets').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;CFG=JSON.parse(JSON.stringify(META.presets[b.dataset.p]));render()});
+$('smode').addEventListener('change',()=>{CFG.storm_mode=$('smode').value;$('smodeHelp').textContent=T('smode_'+CFG.storm_mode+'_h')});
+$('presets').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;const sm=CFG.storm_mode;CFG=JSON.parse(JSON.stringify(META.presets[b.dataset.p]));CFG.storm_mode=sm||'replace';render()});
 
 function lightStr(l){if(!l)return'—';const tot=Object.values(l).reduce((a,b)=>a+b,0);return tot?`${fmt(100*(tot-l.None)/tot)}%`:'0%'}
 function renderStatus(){const s=STAT;if(!s)return;
@@ -209,6 +221,7 @@ function renderStatus(){const s=STAT;if(!s)return;
  const c=s.current||{};const bolts=c.bolts?[...new Set(Object.values(c.bolts))]:[];
  $('stat').innerHTML=`<div>${esc(T('src'))}: <code>${esc(s.source||'')}</code>${s.game_running?` · <span class="warn">${esc(T('running'))}</span>`:''}</div>
  <div class="row" style="margin-top:4px">${s.installed?`<span class="ok">✓ ${esc(T('inst'))}</span>`:`<span>${esc(T('notInst'))}</span>`}${s.basis?` · <small>${esc(T('basisAt',{d:I18N.date(s.basis_at)}))}</small>`:''}${s.modzip?` · <span class="warn">${esc(T('modzipOn',{n:s.modzip.name}))}</span>`:''}</div>
+ ${Object.entries(s.files||{}).filter(([r,f])=>f.vortex).length?`<div class="warn">⚠ ${esc(T('vortexB',{f:Object.entries(s.files).filter(([r,f])=>f.vortex).map(([r])=>'mediapc/'+r).join(', ')}))}</div>`:''}
  ${s.changed_elsewhere&&s.changed_elsewhere.length?`<div class="warn">${esc(T('changedElse',{f:s.changed_elsewhere.join(', ')}))}</div>`:''}
  <div style="margin-top:6px">${f}</div>
  <div style="margin-top:6px">${esc(T('lightNow'))}: <b>${lightStr(c.lightning)}</b> · ${esc(T('boltsNow'))}: <code>${esc(bolts.join(', ')||T('none'))}</code></div>`;

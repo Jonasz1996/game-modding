@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · FH6 Crashlog</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1300px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}h3{font-size:15px;margin:0 0 6px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}button:disabled{opacity:.5;cursor:default}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
+.crash{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
+.crash .k{color:var(--muted);min-width:120px;display:inline-block}
+.chg{margin:4px 0 0 0;padding-left:18px}.chg li{margin:2px 0}
+.badge{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:0 8px;font-size:12px;margin-left:6px}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
+code{font-size:12px}
+</style></head><body><main>
+<div class="top"><div><h1>💥 <span data-i18n="title"></span></h1><div class="muted" data-i18n="sub"></div></div>
+<div class="row"><a href="/fh6-mycopies.html">🗂️ <span data-i18n="copies"></span></a><a href="/fh6-backup.html">💾 Back-up</a><a href="/fh6.html">← Forza Horizon 6</a><span id="langsw"></span></div></div>
+<div id="status" class="muted"></div>
+
+<div class="section">
+ <h2 data-i18n="rbT"></h2>
+ <div class="tip" data-i18n="rbTip"></div>
+ <div class="row"><label for="since" data-i18n="since"></label><input type="datetime-local" id="since" step="1">
+  <button id="sLast" data-i18n="sLast"></button><button id="s1h" data-i18n="s1h"></button><button id="sToday" data-i18n="sToday"></button></div>
+ <div class="row"><button id="dry" data-i18n="dry"></button><button id="go" class="pri" data-i18n="go" disabled></button><span id="rbSt" class="muted"></span></div>
+ <div id="rbPlan"></div>
+ <pre id="rbLog" hidden></pre>
+</div>
+
+<div class="section">
+ <h2 data-i18n="crT"></h2>
+ <div id="crashes" class="muted" data-i18n="loading"></div>
+</div>
+
+<div class="section">
+ <h2 data-i18n="logT"></h2>
+ <div id="logs"></div>
+</div>
+
+<details class="section"><summary><b data-i18n="howT"></b></summary><div data-i18n-html="howB" style="margin-top:8px"></div></details>
+</main>
+<script>
+I18N.add({
+ title:{nl:'FH6 Crashlog',en:'FH6 Crash log'},
+ sub:{nl:'Crashes van Forza Horizon 6 op de game-pc, met wat ModLab vlak ervoor veranderde, en snel terugzetten',en:'Forza Horizon 6 crashes on the game PC, with what ModLab changed just before, and quick rollback'},
+ copies:{nl:'Mijn eigen kopieën',en:'My own copies'},loading:{nl:'Laden…',en:'Loading…'},
+ st:{nl:'{n} crash(es) gevonden · laatste: {l} · game draait: {r}',en:'{n} crash(es) found · latest: {l} · game running: {r}'},
+ yes:{nl:'ja',en:'yes'},no:{nl:'nee',en:'no'},unk:{nl:'onbekend',en:'unknown'},none:{nl:'geen',en:'none'},
+ rbT:{nl:'Snel terugzetten',en:'Quick rollback'},
+ rbTip:{nl:'Crasht de game na een wijziging? Kies vanaf wanneer, klik op Proefrun en dan op Terugzetten. ModLab zet al zijn wijzigingen vanaf dat moment terug, de nieuwste eerst (audio-installaties, eigen kopieën, kaart, textures, handling, branding, weer). Elke stap maakt eerst zelf een back-up, dus ook dit kun je terugdraaien. Sluit de game eerst af.',en:'Does the game crash after a change? Choose from when, click Dry run and then Roll back. ModLab reverts all its changes from that moment, newest first (audio installs, own copies, map, textures, handling, branding, weather). Every step makes its own backup first, so this can be undone too. Close the game first.'},
+ since:{nl:'Alles terugzetten sinds',en:'Roll back everything since'},
+ sLast:{nl:'vóór de laatste crash',en:'before the latest crash'},s1h:{nl:'laatste uur',en:'last hour'},sToday:{nl:'vandaag',en:'today'},
+ dry:{nl:'Proefrun',en:'Dry run'},go:{nl:'Terugzetten',en:'Roll back'},
+ plan:{nl:'{n} wijziging(en) worden teruggezet (nieuwste eerst):',en:'{n} change(s) will be reverted (newest first):'},
+ planNone:{nl:'Niets terug te zetten vanaf dit tijdstip.',en:'Nothing to revert from this moment.'},
+ running:{nl:'Let op: de game draait. Sluit hem eerst af.',en:'Note: the game is running. Close it first.'},
+ confirm:{nl:'{n} ModLab-wijziging(en) sinds {s} terugzetten? Elke stap maakt eerst een back-up.',en:'Revert {n} ModLab change(s) since {s}? Every step makes a backup first.'},
+ jobRun:{nl:'Bezig: {d}/{t}…',en:'Working: {d}/{t}…'},jobDone:{nl:'Klaar: {t} wijziging(en) teruggezet.',en:'Done: {t} change(s) reverted.'},jobErr:{nl:'Gestopt: {e}',en:'Stopped: {e}'},
+ crT:{nl:'Crashes',en:'Crashes'},noCrash:{nl:'Geen crashdumps of Windows-foutrapporten van FH6 gevonden.',en:'No FH6 crash dumps or Windows error reports found.'},
+ kWhen:{nl:'Crash',en:'Crash'},kUp:{nl:'Speeltijd',en:'Play time'},kExc:{nl:'Fout',en:'Error'},kMod:{nl:'Waar',en:'Where'},
+ kLoaded:{nl:'Mods in het proces',en:'Mods in the process'},kSys:{nl:'Systeem',en:'System'},kFile:{nl:'Dump',en:'Dump'},
+ kChg:{nl:'ModLab-wijzigingen tussen de vorige game-start en deze',en:'ModLab changes between the previous game start and this one'},
+ noChg:{nl:'Geen: deze crash kwam niet na een ModLab-wijziging.',en:'None: this crash did not follow a ModLab change.'},
+ rbThis:{nl:'Deze wijzigingen terugzetten',en:'Revert these changes'},restored:{nl:'al teruggezet',en:'already reverted'},
+ files:{nl:'{n} bestand(en)',en:'{n} file(s)'},wer:{nl:'Windows-foutrapport',en:'Windows error report'},
+ sessT:{nl:'Game-starts',en:'Game starts'},crashed:{nl:'crash',en:'crash'},
+ logT:{nl:'Logs op de game-pc',en:'Logs on the game PC'},
+ zl:{nl:'FH6 ZipLoader (mod-lader): laatste start {s} · {o} mod-overlays geladen · {p} probleemregel(s)',en:'FH6 ZipLoader (mod loader): last start {s} · {o} mod overlays loaded · {p} problem line(s)'},
+ rs:{nl:'ReShade: {p} fout-/waarschuwingsregel(s)',en:'ReShade: {p} error/warning line(s)'},noLog:{nl:'{f} niet gevonden',en:'{f} not found'},
+ howT:{nl:'Waar komen de gegevens vandaan?',en:'Where does the data come from?'},
+ howB:{nl:'<ul><li><b>Crashdumps</b>: <code>Users/&lt;naam&gt;/AppData/Local/CrashDumps/forzahorizon6.exe.*.dmp</code> (Windows). ModLab leest alleen de kop: tijd, starttijd, foutcode en in welke module het misging. De dump zelf blijft op de game-pc; je kunt hem openen met WinDbg.</li><li><b>Game-starts</b>: FH6 maakt bij elke start een map <code>AppData/Local/ForzaHorizon6/report_…</code> met <code>PreCrashReport.xml</code> (build, GPU, driver).</li><li><b>Mod-lader en ReShade</b>: <code>fh6_ziploader.log</code> en <code>ReShade.log</code> in de gamemap.</li><li><b>Windows-foutrapporten</b>: <code>ProgramData/Microsoft/Windows/WER</code>, als ze er zijn.</li><li><b>0xE06D7363 in KERNELBASE.dll</b> betekent: de game gooide zelf een fout die niemand opving. Dat gebeurt ook zonder mods; komt het pas na een wijziging, zet die dan terug.</li><li>Alleen lezen; savegames worden niet aangeraakt. Terugzetten gebruikt de bestaande back-ups.</li></ul>',
+     en:'<ul><li><b>Crash dumps</b>: <code>Users/&lt;name&gt;/AppData/Local/CrashDumps/forzahorizon6.exe.*.dmp</code> (Windows). ModLab only reads the header: time, start time, error code and which module failed. The dump itself stays on the game PC; you can open it with WinDbg.</li><li><b>Game starts</b>: FH6 creates a folder <code>AppData/Local/ForzaHorizon6/report_…</code> with <code>PreCrashReport.xml</code> (build, GPU, driver) on every start.</li><li><b>Mod loader and ReShade</b>: <code>fh6_ziploader.log</code> and <code>ReShade.log</code> in the game folder.</li><li><b>Windows error reports</b>: <code>ProgramData/Microsoft/Windows/WER</code>, if present.</li><li><b>0xE06D7363 in KERNELBASE.dll</b> means: the game raised an error nobody caught. It also happens without mods; if it only starts after a change, revert that change.</li><li>Read-only; savegames are not touched. Rollback uses the existing backups.</li></ul>'},
+});
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const t=(k,v)=>I18N.t(k,v);
+const tr=s=>(I18N.lang==='en'&&I18N.err)?I18N.err(s):s;
+const L=o=>o?(I18N.lang==='en'?o.en:o.nl):'';
+async function api(url,body){const o=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+ const r=await fetch(url,o);const j=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(tr(j.detail||r.statusText));return j}
+const fmt=ts=>ts?new Date(ts*1000).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE'):'—';
+const dur=s=>s==null?'—':(s<60?Math.round(s)+' s':s<3600?Math.round(s/60)+' min':(s/3600).toFixed(1)+' h');
+const toLocalInput=ts=>{const d=new Date(ts*1000);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,19)};
+let S=null,UNTIL=null,POLL=null;
+function sinceTs(){const v=$('since').value;return v?new Date(v).getTime()/1000:null}
+function setSince(ts,until){$('since').value=toLocalInput(ts);UNTIL=until||null;$('go').disabled=true;$('rbPlan').innerHTML=''}
+function chgList(list){return '<ul class="chg">'+list.map(c=>`<li><code>${esc(c.id)}</code> · ${esc(tr(c.label))} · <span class="muted">${esc(t('files',{n:c.file_count}))}${c.files.length?': '+esc(c.files.slice(0,3).map(f=>f.split('/').pop()).join(', '))+(c.files.length>3?', …':''):''}</span>${c.restored?`<span class="badge ok">${esc(t('restored'))}</span>`:''}</li>`).join('')+'</ul>'}
+function render(){
+ if(!S)return;
+ $('status').innerHTML=esc(t('st',{n:S.count,l:fmt(S.last_crash),r:S.game_running==null?t('unk'):S.game_running?t('yes'):t('no')}))+(S.game_running?` · <span class="warn">${esc(t('running'))}</span>`:'');
+ $('crashes').className='';
+ if(!S.crashes.length){$('crashes').innerHTML=`<p class="muted">${esc(t('noCrash'))}</p>`}
+ else $('crashes').innerHTML=S.crashes.map((c,i)=>{const d=c.dump||{},r=(c.report||{}).info||{},w=c.wer;
+  const mods=(d.modules_of_interest||[]).map(m=>m.name).join(', ')||t('none');
+  return `<div class="crash"><h3>💥 ${esc(fmt(c.time))}${w?` <span class="badge">${esc(t('wer'))}</span>`:''}</h3>
+  <div><span class="k">${esc(t('kUp'))}</span>${esc(dur(c.uptime))}${c.started?` <span class="muted">(start ${esc(fmt(c.started))})</span>`:''}</div>
+  ${c.exception?`<div><span class="k">${esc(t('kExc'))}</span><code>${esc(c.exception.code)}</code> ${esc(L(c.exception))}${d.access?` <span class="muted">(${esc(d.access)} ${esc(d.target_hex||'')})</span>`:''}</div>`:''}
+  ${d.module||w?`<div><span class="k">${esc(t('kMod'))}</span><code>${esc((d.module||w.module||'').split('\\').pop())}${d.offset_hex?'+'+esc(d.offset_hex):''}</code> ${c.module_hint?'· '+esc(L(c.module_hint)):''}${w&&w.code?` <code>${esc(w.code)}</code>`:''}</div>`:''}
+  ${c.dump?`<div><span class="k">${esc(t('kLoaded'))}</span>${esc(mods)}</div>`:''}
+  ${r.BUILD?`<div><span class="k">${esc(t('kSys'))}</span>build ${esc(r.BUILD)} · ${esc(r.THP_GPU0Description||'')} · driver ${esc(r.THP_GPU0Driver||'')} · ${esc(r.THP_THPBucket||'')}</div>`:''}
+  ${c.dump?`<div><span class="k">${esc(t('kFile'))}</span><code>${esc(d.path)}</code> <span class="muted">(${(d.size/1e6).toFixed(0)} MB)</span></div>`:''}
+  <div style="margin-top:6px"><b>${esc(t('kChg'))}</b> <span class="muted">(${esc(fmt(c.window.from))} → ${esc(fmt(c.window.to))})</span></div>
+  ${c.changes_before.length?chgList(c.changes_before)+`<div class="row"><button data-rb="${i}">${esc(t('rbThis'))}</button></div>`:`<div class="muted">${esc(t('noChg'))}</div>`}
+  </div>`}).join('')
+  +`<h3 style="margin-top:14px">${esc(t('sessT'))}</h3><div class="muted">`+S.sessions.map(s=>esc(fmt(s.start))+(s.crashed?` <span class="bad">💥 ${esc(t('crashed'))}</span>`:'')).join(' · ')+'</div>';
+ document.querySelectorAll('[data-rb]').forEach(b=>b.onclick=()=>{const c=S.crashes[+b.dataset.rb];const first=c.changes_before[c.changes_before.length-1];
+  setSince(first.created-1,c.window.to);dry();window.scrollTo({top:0,behavior:'smooth'})});
+ const z=S.ziploader,rs=S.reshade;
+ $('logs').innerHTML=(z?`<div>${esc(t('zl',{s:fmt(z.last_start),o:z.overlays??'?',p:z.problem_count}))}</div>`+(z.problems.length?`<pre>${esc(z.problems.join('\n'))}</pre>`:''):`<div class="muted">${esc(t('noLog',{f:'fh6_ziploader.log'}))}</div>`)
+  +(rs?`<div style="margin-top:6px">${esc(t('rs',{p:rs.problem_count}))}</div>`+(rs.problems.length?`<pre>${esc(rs.problems.join('\n'))}</pre>`:''):`<div class="muted">${esc(t('noLog',{f:'ReShade.log'}))}</div>`);
+}
+async function load(){try{S=await api('/api/crashlog/status');render();if(S.job&&S.job.state==='running')poll()}catch(e){$('crashes').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+async function dry(){const s=sinceTs();if(!s)return;$('go').disabled=true;
+ try{const r=await api('/api/crashlog/rollback',{since:s,until:UNTIL,dry_run:true});
+  $('rbPlan').innerHTML=r.count?`<div>${esc(t('plan',{n:r.count}))}</div>`+chgList(r.items)+(r.game_running?`<div class="warn">${esc(t('running'))}</div>`:''):`<div class="muted">${esc(t('planNone'))}</div>`;
+  $('go').disabled=!r.count||!!r.game_running;$('go').dataset.n=r.count}catch(e){$('rbPlan').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+async function go(){const s=sinceTs();if(!s||!confirm(t('confirm',{n:$('go').dataset.n,s:fmt(s)})))return;
+ try{await api('/api/crashlog/rollback',{since:s,until:UNTIL,dry_run:false});$('go').disabled=true;poll()}catch(e){$('rbSt').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+function poll(){clearInterval(POLL);$('rbLog').hidden=false;POLL=setInterval(async()=>{const j=await api('/api/crashlog/job').catch(()=>null);if(!j)return;
+ $('rbLog').textContent=(j.log||[]).join('\n');
+ if(j.state==='running'){$('rbSt').textContent=t('jobRun',{d:j.done,t:j.total});return}
+ clearInterval(POLL);$('rbSt').innerHTML=j.state==='error'?`<span class="bad">${esc(t('jobErr',{e:tr(j.error)}))}</span>`:`<span class="ok">${esc(t('jobDone',{t:j.total}))}</span>`;load()},1500)}
+$('since').onchange=()=>{UNTIL=null;$('go').disabled=true;$('rbPlan').innerHTML=''};
+$('sLast').onclick=()=>{const c=S&&S.crashes[0];if(!c)return;setSince((c.window.from||c.window.to-3*86400)+1,c.window.to);dry()};
+$('s1h').onclick=()=>{setSince(Date.now()/1000-3600);dry()};
+$('sToday').onclick=()=>{const d=new Date();d.setHours(0,0,0,0);setSince(d.getTime()/1000);dry()};
+$('dry').onclick=dry;$('go').onclick=go;
+$('langsw').innerHTML=I18N.switcher();I18N.apply();I18N.onchange(render);
+load();
+</script>
+</body></html>
