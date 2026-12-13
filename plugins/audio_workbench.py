@@ -1023,7 +1023,14 @@ def register(app, C):
             d.mkdir(parents=True, exist_ok=True)
             fn = f"{i + 1}_{re.sub(r'[^A-Za-z0-9._-]+', '_', src.name)[:80]}"
             shutil.copyfile(src, d / fn)
-            items.append({"file": fn, "label": str(r_.get("label") or src.name)[:160]})
+            ent = {"file": fn, "label": str(r_.get("label") or src.name)[:160]}
+            for k_ in ("kind", "url", "title", "channel", "query"):
+                v_ = r_.get(k_)
+                if isinstance(v_, str) and v_.strip():
+                    ent[k_] = v_.strip()[:300]
+            if isinstance(r_.get("roles"), list):
+                ent["roles"] = [str(x)[:40] for x in r_["roles"][:12]]
+            items.append(ent)
         if items:
             (C.JOBS / jid / "raw" / "index.json").write_text(json.dumps(items, ensure_ascii=False))
 
@@ -1073,7 +1080,10 @@ def register(app, C):
                     for e_ in json.loads(ri.read_text()):
                         f_ = d / "raw" / e_["file"]
                         if f_.is_file():
-                            item["raw"].append({"path": str(f_), "label": e_.get("label"), "size": f_.stat().st_size})
+                            item["raw"].append({"path": str(f_), "label": e_.get("label"), "size": f_.stat().st_size,
+                                                "kind": e_.get("kind"), "url": e_.get("url"), "title": e_.get("title"),
+                                                "channel": e_.get("channel"), "query": e_.get("query"),
+                                                "roles": e_.get("roles") or []})
                 except (ValueError, KeyError):
                     pass
             if item["op"] == "workbench-clone":

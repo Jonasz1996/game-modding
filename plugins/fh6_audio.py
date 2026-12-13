@@ -828,7 +828,8 @@ def register(app, C):
             pass
         if r.returncode:
             raise HTTPException(400, r.stderr[-600:])
-        return {"path": str(out), "title": (info or {}).get("title"), "metrics": wav_metrics(out)}
+        return {"path": str(out), "title": (info or {}).get("title"), "url": f"https://www.youtube.com/watch?v={vid}",
+                "channel": (info or {}).get("channel") or (info or {}).get("uploader"), "metrics": wav_metrics(out)}
 
     # ---------------------------------------------------------- automod
     @app.post("/api/automod/build")

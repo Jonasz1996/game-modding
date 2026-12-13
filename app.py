@@ -254,6 +254,19 @@ def job_mediapc_zip(jid: str):
         for f in sorted(base.rglob("*")):
             if f.is_file():
                 z.write(f, "mediapc/" + f.relative_to(base).as_posix())
+        ri = d / "raw" / "index.json"
+        if ri.is_file():
+            try:
+                lines = ["Bronnen van deze mod (voor later opnieuw zoeken)", ""]
+                for e in json.loads(ri.read_text()):
+                    lines.append(f"- {e.get('title') or e.get('label')}")
+                    for k, n in (("kind", "type"), ("url", "link"), ("channel", "kanaal"), ("query", "gezocht op"), ("roles", "gebruikt voor")):
+                        v = e.get(k)
+                        if v:
+                            lines.append(f"    {n}: {', '.join(v) if isinstance(v, list) else v}")
+                z.writestr("bronnen.txt", "\n".join(lines) + "\n")
+            except (ValueError, TypeError):
+                pass
         snip = base.parent / "zipmanifest_snippet.txt"
         if snip.is_file():
             z.write(snip, "zipmanifest_snippet.txt")
