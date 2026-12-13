@@ -198,7 +198,7 @@ async function showPlan(id){CURPLAN=id;clearTimeout(PT);let j;try{j=await api('/
    s.slice(1).map(r=>`<tr>${r.map((c,i)=>`<td>${i===7?`<span class="sw" style="background:${esc(c)}"></span> `:''}${esc(i===1?t(c):LANG==='en'&&i>1&&i<7?c.replace(',','.'):c)}</td>`).join('')}</tr>`).join('')+'</tbody></table><small>'+t('volledige lijst in steps.csv (x/y/breedte/hoogte in % van de afbeelding)')+'</small>'}}
  plans()}
 async function plans(){let l=[];try{l=await api('/api/livery/plans')}catch(e){}
- $('plist').innerHTML=l.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.result_shapes??p.shapes}</td><td>${p.rmse!=null?(p.rmse*100).toFixed(1)+'%':''}</td><td>${esc(t({running:'bezig',done:'klaar',failed:'mislukt'}[p.state]||p.state))}</td><td>${new Date(p.created*1000).toLocaleString()}</td>
+ $('plist').innerHTML=l.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.result_shapes??p.shapes}</td><td>${p.rmse!=null?(p.rmse*100).toFixed(1)+'%':''}</td><td>${esc(t({running:'bezig',done:'klaar',failed:'mislukt'}[p.state]||p.state))}</td><td>${I18N.date(p.created)}</td>
   <td><button onclick="showPlan('${p.id}')">${t('Open')}</button> <button onclick="delPlan('${p.id}')">${t('Weg')}</button></td></tr>`).join('')||`<tr><td colspan="6" class="muted">${t('nog geen plannen')}</td></tr>`}
 async function delPlan(id){try{await api('/api/livery/plans/'+id,undefined,'DELETE');plans()}catch(e){alertBox(e.message)}}
 $('preload').onclick=plans;
