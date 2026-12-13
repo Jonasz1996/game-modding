@@ -111,6 +111,18 @@ def test_app():
     rm = c.post("/api/handling/remove", json={"kind": "ffb", "profile": "ControllerFFB.ini"}).json()
     assert rm["removed"] and rm["where"] == "game-pc" and not (game / "mediapc/ControllerFFB.ini").exists()
 
+    # ---- R5-5: kapotte NatalSurfaceTypes.xml in mediapc: regel tonen en herstellen uit media
+    dst.write_text("<SurfaceTypes>\n<Asphalt>\n<oops\n</SurfaceTypes>\n", newline="")
+    st = c.get("/api/handling/surfaces").json()["mediapc"]
+    assert st["valid"] is False and st.get("line") and any(l["n"] == st["line"] for l in st["context"]), st
+    assert c.post("/api/handling/repair", json={"kind": "surfaces", "dry_run": True}).json()["dry_run"]
+    rp = c.post("/api/handling/repair", json={"kind": "surfaces"}).json()
+    assert rp["repaired"] and rp["where"] == "game-pc", rp
+    assert dst.read_bytes() == (game / "media/Physics/NatalSurfaceTypes.xml").read_bytes()
+    assert c.get("/api/handling/surfaces").json()["mediapc"]["valid"] is True
+    assert c.post("/api/handling/repair", json={"kind": "surfaces"}).json()["repaired"] is False, "geldig: niets doen"
+    dst.unlink()
+
     # ---- overzicht per auto
     ov = c.get("/api/handling/overview").json()
     rows = {x["code"]: x for x in ov["cars"]}

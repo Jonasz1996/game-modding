@@ -564,6 +564,8 @@ def register(app, C):
         st = load_state()
         st[target] = {"source": source, "at": time.time(), "backup": bid}
         save_state(st)
+        if getattr(C, "owncopy_register", None):
+            C.owncopy_register("wheel", [target], f"velgen-wisselaar: ziet eruit als {source}", source=source)
         return {"dry_run": False, **plan, "backup": bid, "where": where, "log": log}
 
     @app.post("/api/parts/wheels/unswap")
@@ -602,6 +604,19 @@ def register(app, C):
         st.pop(target, None)
         save_state(st)
         return {"dry_run": False, **plan, "log": log}
+
+    # ---------------------------------------------------------------- V3: Mijn eigen kopieën (soort wheel)
+    def oc_list():
+        return [{"id": t, "name": f"{t} \u2192 {v.get('source')}", "names": [t], "files": [pc_path(t)],
+                 "when": v.get("at"), "actions": ["revert"]} for t, v in sorted(load_state().items())]
+
+    def oc_revert(target, dry_run=True):
+        r = wheel_unswap({"target": target, "dry_run": dry_run})
+        return {"files": [r["file"]] if r.get("file") else [], "game_running": r.get("game_running"),
+                "log": r.get("log", [])}
+
+    if getattr(C, "owncopy_handler", None):
+        C.owncopy_handler("wheel", list=oc_list, revert=oc_revert)
 
     # ---------------------------------------------------------------- onderdelen per auto
     @app.get("/api/parts/cars")

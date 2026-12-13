@@ -199,7 +199,7 @@ class SmbFS(GameFS):
                 info = getattr(e, "smb_info", None)
                 size = 0 if d else (int(info.end_of_file) if info is not None else e.stat().st_size)
                 out.append(Entry(e.name, d, size))
-            except OSError:
+            except Exception:  # OSError, maar ook SMBLinkRedirectionError (bv. Users/All Users -> C:\ProgramData)
                 continue
         return sorted(out, key=lambda e: e.name.lower())
 
@@ -852,6 +852,60 @@ def register(app, C, carindex, fsmod):
                 "vehicle": cfg.get("vehicle"), "engine": cfg["name"], "own_copy": bool(cfg.get("own_copy")),
                 "own_copy_warnings": warn}
 
+    def reindex_paths(fs, rels):
+        """Autolijst bijwerken voor gewijzigde game-bestanden (na installeren of terugzetten): auto-records van
+        gewijzigde ModularCars-xml's en de mediapc-bestanden in EngineSynth. Zo tonen FH6 Audio, Geluid per auto en
+        Eigen kopie per auto meteen de echte toestand, zonder 'Scan autolijst'."""
+        try:
+            d = json.loads(IDX_FILE.read_text())
+        except (OSError, ValueError):
+            return False
+        changed = False
+        eng = d.setdefault("engsynth", {})
+        codes = set()
+        for t in rels:
+            norm = t.replace("\\", "/")
+            low = norm.lower()
+            name = norm.rsplit("/", 1)[-1]
+            if low.startswith("mediapc/audio/enginesynth/") and low.endswith((".zip", ".xml")):
+                ext, key = low[-3:], name[:-4].lower()
+                real = fs.find(norm)
+                if real:
+                    ent = eng.setdefault(key, {"name": name[:-4]})
+                    ent.setdefault(ext, {})["mediapc"] = {"file": real.rsplit("/", 1)[-1], "size": fs.size(real) or 0}
+                elif key in eng and ext in eng[key]:
+                    eng[key][ext].pop("mediapc", None)
+                    if not eng[key][ext]:
+                        eng[key].pop(ext)
+                    if set(eng[key]) <= {"name"}:
+                        eng.pop(key)
+                changed = True
+            elif "/audio/modularcars/" in low and low.endswith("-engine.xml"):
+                codes.add(name[:-len("-Engine.xml")])
+        for code in codes:
+            rec = None
+            for tree in ("mediapc", "media"):
+                real = fs.find(f"{tree}/Audio/ModularCars/{code}-Engine.xml")
+                if real:
+                    try:
+                        rec = build_record(code, tree, real, fs)
+                    except Exception:
+                        rec = None
+                    break
+            for k, c in enumerate(d.get("cars") or []):
+                if rec and c.get("code", "").lower() == code.lower():
+                    d["cars"][k] = {**c, **rec}
+                    changed = True
+                    break
+        if changed:
+            with lock:
+                tmp = IDX_FILE.with_suffix(".tmp")
+                tmp.write_text(json.dumps(d))
+                os.replace(tmp, IDX_FILE)
+        return changed
+
+    C.reindex_paths = reindex_paths
+
     @app.post("/api/game/install")
     def game_install(body: dict):
         """Schrijf de bestanden van een build naar <game>/mediapc/Audio/{EngineSynth,ModularCars}.
@@ -901,6 +955,10 @@ def register(app, C, carindex, fsmod):
                     "game_running": running}
         G.refuse_if_running(fs)  # de game houdt zips open en leest de xml's bij het laden: eerst afsluiten
         stamp = time.strftime("%Y%m%d_%H%M%S")
+        n = 1
+        while (BACKUPS / stamp).exists():  # zelfde seconde als een andere back-up: niet overschrijven
+            n += 1
+            stamp = time.strftime("%Y%m%d_%H%M%S") + f"_{n}"
         bdir = BACKUPS / stamp
         (bdir / "files").mkdir(parents=True, exist_ok=True)
         manifest = {"id": stamp, "job": body.get("job_id"), "source": fs.desc, "created": time.time(),
@@ -931,13 +989,18 @@ def register(app, C, carindex, fsmod):
             (bdir / "manifest.json").write_text(json.dumps({**manifest, "error": str(e)[:300]}, indent=1))
             raise fs_error(e)
         (bdir / "manifest.json").write_text(json.dumps(manifest, indent=1))
+        try:
+            reindex_paths(fs, manifest["written"] + manifest["added"])
+        except Exception:
+            pass  # alleen gemak: 'Scan autolijst' blijft werken
         if effect and effect.get("own_copy") and getattr(C, "owncopy_register", None):
-            C.owncopy_register([f"{effect['engine']}_{p_}" for p_ in effect["parts"]], body.get("job_id"), effect.get("vehicle"))
+            C.owncopy_register("audio", [f"{effect['engine']}_{p_}" for p_ in effect["parts"]], f"build {body.get('job_id')}",
+                               car=effect.get("vehicle"))
         return {"dry_run": False, "backup": stamp, "files": view, "source": fs.desc, "manifest_note": mf_note,
                 "written": len(manifest["written"]) + len(manifest["added"]), "effect": effect}
 
     def read_manifest(bid):
-        if not re.fullmatch(r"\d{8}_\d{6}", bid or ""):
+        if not re.fullmatch(r"\d{8}_\d{6}(_\d{1,3})?", bid or ""):
             raise HTTPException(400, "ongeldig back-up-id")
         try:
             return BACKUPS / bid, json.loads((BACKUPS / bid / "manifest.json").read_text())
@@ -980,6 +1043,10 @@ def register(app, C, carindex, fsmod):
             raise fs_error(e)
         man["restored"] = time.time()
         (bdir / "manifest.json").write_text(json.dumps(man, indent=1))
+        try:
+            reindex_paths(fs, [a.split(": ", 1)[1] for a in done])
+        except Exception:
+            pass
         back = [a[len("terug: "):] for a in done if a.startswith("terug: ")]
         gone = [a[len("verwijderd: "):] for a in done if a.startswith("verwijderd: ")]
         baks = [g for g in gone if g.lower().endswith(".bak")]

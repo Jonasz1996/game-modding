@@ -259,6 +259,9 @@ def test_app():
     cfg = c.get("/api/addon/config").json()
     assert cfg["config"]["tab_title"] == "ADDON" and "addon_page" in cfg["actions"]["tile"]
     assert c.get("/api/addon/defaults", params={"lang": "en"}).json()["pages"][3]["items"][0]["label"] == "SPRING"
+    # R5-6: nog niets bewaard -> standaard in de taal van de pagina
+    en = c.get("/api/addon/config", params={"lang": "en"}).json()
+    assert en["saved"] is False and en["config"]["lang"] == "en" and cfg["config"]["lang"] == "nl", en["config"].get("lang")
 
     pv = c.post("/api/addon/preview", json={"config": cfg["config"]}).json()
     assert "+      <exit id=\"labyrinth\" target=\"ml_page_main\" />" in pv["diffs"][B.PAUSE]

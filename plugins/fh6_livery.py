@@ -703,6 +703,8 @@ def register(app, C):
             raise HTTPException(e.status_code, f"{e.detail} (terugzetten: back-up {bid})")
         except Exception as e:
             raise HTTPException(502, f"schrijven mislukt: {type(e).__name__}: {e} (terugzetten: back-up {bid})")
+        if getattr(C, "owncopy_register", None):
+            C.owncopy_register("decal", ["Decals"], f"paint jobs: {len(done)} eigen decal(s)", decals=done)
         return {"dry_run": False, **plan, "backup": bid, "where": where, "log": log}
 
     @app.post("/api/livery/decal/uninstall")
@@ -735,3 +737,21 @@ def register(app, C):
                 out.write((b"\xef\xbb\xbf" if bom else b"") + txt)
             log.append(f"{MANIFEST}: regel verwijderd")
         return {"dry_run": False, **plan, "log": log}
+
+    # ------------------------------------------------------------------ V3: Mijn eigen kopieën (soort decal)
+    def oc_list():
+        f = fs()
+        real = f.find(DECAL_DST)
+        if not real:
+            return []
+        return [{"id": "Decals", "name": "Livery/Decals.zip", "names": ["Decals"], "files": [real],
+                 "size": f.size(real) or 0, "actions": ["revert"],
+                 "note": "je eigen decals blijven in Paint jobs staan en kun je opnieuw installeren"}]
+
+    def oc_revert(_id, dry_run=True):
+        r = decal_uninstall({"dry_run": dry_run})
+        return {"files": [r["target"]] if r.get("target") else [], "game_running": r.get("game_running"),
+                "log": r.get("log", [])}
+
+    if getattr(C, "owncopy_handler", None):
+        C.owncopy_handler("decal", list=oc_list, revert=oc_revert)
