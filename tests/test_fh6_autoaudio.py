@@ -40,6 +40,7 @@ VIDEOS = [
     {"id": "ddddddddddd", "title": "Nissan Skyline R34 cold start revving", "channel": "z", "dur": 120},
     {"id": "eeeeeeeeeee", "title": "Nissan Skyline 2 hour drive", "channel": "z", "dur": 7200},
 ]
+HIGH = [{"id": "fffffffffff", "title": "Nissan Skyline GT-R R34 stock dyno pull", "channel": "d", "dur": 200}]
 
 
 SUPRA = dict(CAR, code="TOY_SupraRZHE_98", Exhaust_Race="G_I6RST_TOY_2JZ_Race_1_Exh",
@@ -50,6 +51,9 @@ YT = {"fn": None, "queries": []}
 
 
 def score_res(path):
+    if "ffff" in path:   # dyno: lange trek tot de begrenzer
+        return {"summary": "Acc 90", "roles": {"Acc": {"score": 90, "start": 80.0, "end": 85.0, "usable": {"n": 50},
+                                                       "alts": [{"score": 50, "start": 90.0, "end": 91.0, "usable": {"n": 9}}]}}}
     good = "aaaa" in path or "ssss" in path
     return {"summary": "Acc 60 · Dec 55 · Idle 70" if good else "Acc 20 · Dec 10 · Idle 40",
             "roles": {
@@ -77,14 +81,17 @@ def main():
 
     @app.get("/api/youtube/search")
     def yt(q: str, n: int = 10):
+        calls.setdefault("queries", []).append(q)
         YT["queries"].append(q)
+        if "dyno pull" in q or "autobahn" in q:   # aanvulling hoog toerengebied
+            return {"results": HIGH if calls.get("hf") else []}
         return {"results": YT["fn"](q) if YT["fn"] else VIDEOS}
 
     @app.post("/api/youtube/fetch")
     def fetch(body: dict):
         calls["fetch"].append(body["id"])
         return {"path": f"/data/uploads/yt{body['id']}.wav",
-                "title": next(v["title"] for v in VIDEOS + [SUPRA_VIDEO] if v["id"] == body["id"]),
+                "title": next(v["title"] for v in VIDEOS + HIGH + [SUPRA_VIDEO] if v["id"] == body["id"]),
                 "url": "u", "channel": "c"}
 
     @app.post("/api/recsearch/score")
@@ -93,12 +100,14 @@ def main():
 
     @app.post("/api/audio/analyze-region")
     def region(body: dict):
-        usable = {10.0: 3, 40.0: 30, 41.0: 20, 60.0: 25, 20.0: 40, 70.0: 12}.get(body["start"], 10)
+        usable = {10.0: 3, 40.0: 30, 41.0: 20, 60.0: 25, 20.0: 40, 70.0: 12, 80.0: 50}.get(body["start"], 10)
+        if body["start"] in (80.0, 90.0):
+            return {"rpm_start": 2600 if body["start"] == 80.0 else 6000, "rpm_end": 7400, "usable": {"n": usable}}
         return {"rpm_start": 1500, "rpm_end": 6500, "usable": {"n": usable}, "guide": {"t": [0, 1], "r": [1500, 6500]}}
 
     @app.post("/api/audio/best-idle-loop")
     def idle(body: dict):
-        return {"start": 2.0, "end": 6.5, "rpm_median": 820}
+        return {"start": 2.0, "end": 6.5, "rpm_median": 1500 if "dddd" in body["path"] else 820}  # dddd = cold start
 
     @app.post("/api/audio/split")
     def split(body: dict):
@@ -126,6 +135,18 @@ def main():
         calls["install"].append(body)
         return {"dry_run": True, "files": [{"rel": "a"}, {"rel": "b"}], "effect": "x"}
 
+    @app.post("/api/ai/audio/clean")
+    def ai_clean(body: dict):
+        calls.setdefault("clean", []).append(body)
+        if Hook.mode == "fail":
+            raise HTTPException(503, "AI-worker niet bereikbaar")
+        calls["clean_paths"] = body["paths"]
+        return {"ok": True, "done": False, "job": {"id": "q1"}, "voice": True, "denoise": 0.5}
+
+    @app.get("/api/ai/queue/{jid}")
+    def queue(jid: str):
+        return {"status": "done", "result": {"map": {p: p.replace(".wav", "_clean.wav") for p in calls["clean_paths"]}}}
+
     class Hook:
         mode = "ok"
 
@@ -136,13 +157,28 @@ def main():
             if "identify real cars" in system:
                 return ('{"model": "Nissan Skyline GT-R R34", "engine": "RB26DETT inline-6 twin-turbo", "cylinders": 6,'
                         '"queries": ["Nissan Skyline GT-R R34 RB26 exhaust", "Sony Xperia review", "Nissan R34 onboard"]}')
+            if "choose one recording segment" in system:
+                calls.setdefault("pick", []).append(system)
+                return '{"index": 0, "why": "koude start met karakter"}'
             if "judge YouTube" in system:
                 return '{"ranked": [{"id": "ddddddddddd", "score": 9, "why": "stock cold start"}, {"id": "aaaaaaaaaaa", "score": 8}]}'
             return '{"nl": "Samenvatting NL.", "en": "Summary EN."}'
 
     class C:
         DATA = tmp
+        JOBS = tmp / "jobs"
         ai = Hook()
+
+    # bewaarde build met ruwe opnames (voor "Herbouwen met huidige versie")
+    bd = C.JOBS / "abcabcabcabc"
+    (bd / "cfg").mkdir(parents=True)
+    (bd / "raw").mkdir()
+    (bd / "cfg" / "config.json").write_text('{"vehicle": "%s", "channels": {}}' % CAR["code"])
+    (bd / "raw" / "1_ytaaaaaaaaaaa.wav").write_bytes(b"x")
+    (bd / "raw" / "2_ytddddddddddd.wav").write_bytes(b"x")
+    (bd / "raw" / "index.json").write_text('[{"file": "1_ytaaaaaaaaaaa.wav", "title": "Skyline onboard", "url": "u1"},'
+                                           ' {"file": "2_ytddddddddddd.wav", "title": "cold", "query": "cold start"},'
+                                           ' {"file": "3_weg.wav", "title": "bestaat niet"}]')
 
     A.register(app, C)
     with TestClient(app) as cl:
@@ -188,22 +224,31 @@ def run_all(cl, app, calls, Hook, region, job):
     check(r.status_code == 200, "gestart")
     j = wait(r.json()["id"])
     check(j["state"] == "done", f"klaar: {j.get('error')}")
-    check(j["ai_used"] == ["auto", "titels", "uitleg"], f"AI gebruikt voor auto, titels, uitleg: {j['ai_used']}")
+    check(j["ai_used"] == ["auto", "titels", "idle", "opschonen", "uitleg"],
+          f"AI gebruikt voor auto, titels, idle-keuze, opschonen, uitleg: {j['ai_used']}")
     check(j["car"]["model"] == "Nissan Skyline GT-R R34" and j["car"]["cyl"] == 6, "AI-model, cilinders uit bank")
     check(all("nissan" in q.lower() for q in j["car"]["queries"]) and len(j["car"]["queries"]) == 2,
           "zoekopdracht over een ander product weggelaten")
-    check(calls["fetch"] == ["aaaaaaaaaaa", "ddddddddddd"], f"regels + AI samen, max 2 video's: {calls['fetch']}")
+    check(calls["fetch"] == ["aaaaaaaaaaa", "ddddddddddd", "ddddddddddd"],
+          f"regels + AI samen, max 2 video's, daarna de cold start-video: {calls['fetch']}")
     check(next(v for v in j["videos"] if v["id"] == "ddddddddddd")["ai"] == 9.0, "AI-oordeel per video bewaard")
     check(j["cuts"]["Acc"]["start"] == 40.0 and j["cuts"]["Acc"]["usable"] == 30,
           "Acc: beste stuk met te weinig bruikbare cycli overgeslagen")
     b = calls["build"][-1]
     acc = b["sources"]["Acc"]
-    check(len(acc["extra"]) == 3 and acc["extra"][0]["path"].endswith("AccX1.wav"), "extra Acc-stukken (AccLow eerst)")
+    check(len(acc["extra"]) == 3 and acc["extra"][0]["path"].endswith("AccX1_clean.wav"), "extra Acc-stukken (AccLow eerst)")
+    check(acc["path"].endswith("_clean.wav") and b["ai_clean"]["files"] == len(set(calls["clean_paths"])),
+          "bestaande AI-bewerking (/api/ai/audio/clean) op alle knipsels")
+    check(b["sources"]["Dec"]["gain_db"] == 6.0 and all(p["sources"]["Dec"]["gain_db"] == 6.0 for p in b["parts"])
+          and "spectacle" not in b, "gas los +6 dB (bestaand 'Dec luider' per bron), geen spektakel bij wens 'origineel'")
+    check(j["cuts"]["Idle"]["cold"] and j["cuts"]["Idle"]["measured_rpm"] == 1500 and b["sources"]["Idle"]["rpm"] == 850
+          and b["sources"]["Idle"]["gain"] == 4.0, "cold start als idle: hoog koud stationair -> 850 rpm, x4")
+    check(j["choices"]["Idle"].startswith("AI:") and j["cold_videos"], "AI koos het idle-stuk, cold start-video bewaard")
     starts = [c["start"] for sp in calls["split"] for c in sp["segments"] if c["name"].startswith("Acc")]
     check(41.0 not in starts and 70.0 in starts, f"overlappend alternatief niet gebruikt, AccLow wel: {starts}")
     check(b["own_copy"] and b["name"] == CAR["code"] and b["levels"] == ["Stock", "Street", "Sport"]
           and [p["part"] for p in b["parts"]] == ["Eng", "Int"] and b["cyl"] == 6, "build: eigen kopie Exh+Eng+Int")
-    check(b["sources"]["Idle"]["rpm"] == 820 and b["sources"]["Acc"]["guide"], "idle uit beste loop, guide mee")
+    check(b["sources"]["Acc"]["guide"], "guide mee")
     check(b["reference_id"] == "ref" + str(len(calls["import"])), "referentiebank = laatste import (Exh)")
     check(calls["import"][0] == {"code": CAR["code"], "engine": "G_I6RST_NIS_RB26_Race_1_Exh", "tree": "mediapc"},
           "basis: niet-versleutelde mediapc-bank verkozen")
@@ -245,13 +290,65 @@ def run_all(cl, app, calls, Hook, region, job):
     calls["fetch"].clear()
     j = wait(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "max_videos": 1}).json()["id"])
     check(j["state"] == "done" and j["ai_used"] == [], "zonder AI: klaar met regels")
-    check(calls["fetch"] == ["aaaaaaaaaaa"], f"regels kiezen de stock-onboardvideo: {calls['fetch']}")
+    check(calls["fetch"] == ["aaaaaaaaaaa", "ddddddddddd"], f"regels kiezen de stock-onboardvideo (+ cold start): {calls['fetch']}")
+    check(j["choices"]["Idle"] == "cold start (regels)" and any("AI-bewerking niet gebruikt" in x["nl"] for x in j["log"])
+          and not calls["build"][-1]["sources"]["Acc"]["path"].endswith("_clean.wav"),
+          "zonder AI: cold start via regels, knipsels onbewerkt")
     check("Gebouwd voor" in j["summary"]["nl"] and "Built for" in j["summary"]["en"], "sjabloon-samenvatting NL/EN")
     check(any("AI (auto) niet gebruikt" in x["nl"] for x in j["log"]), "verslag meldt terugval")
     # use_ai uit
     Hook.mode = "ok"
     j = wait(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "use_ai": False, "max_videos": 1}).json()["id"])
     check(j["ai_used"] == [], "AI uitgevinkt: niet gebruikt")
+    # opties: geen cold start, spektakel via wens, idle-versterking, geen dec-boost
+    n_clean = len(calls.get("clean", []))
+    j = wait(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "max_videos": 1, "wish": "rauw", "cold_start": False,
+                                                   "idle_gain": 3, "dec_boost": False, "ai_clean": False}).json()["id"])
+    b = calls["build"][-1]
+    check(j["state"] == "done" and b["spectacle"] == "dec" and "gain_db" not in b["sources"]["Dec"], "wens 'rauw': spektakel bij gas los aan")
+    check(b["sources"]["Idle"]["rpm"] == 820 and b["sources"]["Idle"]["gain"] == 3.0 and not j["cuts"]["Idle"]["cold"],
+          "zonder cold start: gewoon stationair, eigen idle-versterking")
+    check(len(calls.get("clean", [])) == n_clean, "AI-bewerking uitgevinkt: niet aangeroepen")
+    check(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "idle_gain": 20}).status_code == 400, "idle-versterking begrensd")
+    check(A.wants_spectacle("lekker RAUW") and not A.wants_spectacle("origineel"), "spektakel-wens herkend")
+
+    # --- hoog toerengebied aanvullen (les Mustang GT '24): lange dynotrek tot 7400 rpm erbij
+    check(not j.get("high_fill") or not j["high_fill"]["added"], "zonder dynovideo: niets aangevuld")
+    calls["hf"] = True
+    j = wait(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "max_videos": 1}).json()["id"])
+    b = calls["build"][-1]
+    ex = b["sources"]["Acc"]["extra"]
+    check(j["state"] == "done" and j["high_fill"]["top_before"] == 6500 and len(j["high_fill"]["added"]) == 1
+          and j["high_fill"]["added"][0]["rpm"] == [2600, 7400], f"hoog bereik aangevuld: {j.get('high_fill')}")
+    check(ex[-1]["rpm_end"] == 7400 and len(ex) >= 2 and all(p["sources"]["Acc"]["extra"][-1]["rpm_end"] == 7400 for p in b["parts"]),
+          "lange trek als extra Acc-stuk op alle onderdelen (boven MAX_EXTRA)")
+    check(any(r.get("query") == "hoog bereik" for r in b["raw"]), "dynovideo in raw")
+    check(A.high_fill_pick([{"rpm_start": 6000, "rpm_end": 7400, "usable": 40, "path": "p", "start": 0, "end": 1},
+                            {"rpm_start": 2500, "rpm_end": 6700, "usable": 40, "path": "p", "start": 5, "end": 9},
+                            {"rpm_start": 2500, "rpm_end": 7300, "usable": 3, "path": "p", "start": 20, "end": 25}], 6500) == [],
+          "aanvullen: korte trek, te laag en te weinig cycli geweigerd")
+    j = wait(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "max_videos": 1, "high_fill": False}).json()["id"])
+    check(j["state"] == "done" and not j.get("high_fill"), "hoog bereik aanvullen uitgevinkt")
+    calls["hf"] = False
+
+    # --- "Herbouwen met huidige versie": bewaarde ruwe opnames, geen nieuwe zoekopdracht
+    nq, nf = len(calls["queries"]), len(calls["fetch"])
+    r = cl.post("/api/autoaudio/start", json={"from_build": "abcabcabcabc"})
+    check(r.status_code == 200, f"herbouwen gestart: {r.text[:200]}")
+    j = wait(r.json()["id"])
+    b = calls["build"][-1]
+    q_new = calls["queries"][nq:]
+    check(j["state"] == "done" and j["from_build"] == "abcabcabcabc" and j["code"] == CAR["code"], f"herbouwd: {j.get('error')}")
+    check(not any(q.startswith("Nissan Skyline GT-R R34 RB26") for q in q_new) and any("cold start" in q for q in q_new),
+          f"geen nieuwe videozoektocht, wel cold start opnieuw: {q_new}")
+    check(calls["fetch"][nf:] == ["ddddddddddd"], f"alleen de cold start opnieuw opgehaald: {calls['fetch'][nf:]}")
+    check(len(j["scores"]) == 1 and j["scores"][0]["title"] == "Skyline onboard", "bewaarde opname gescoord (cold start en ontbrekend bestand overgeslagen)")
+    check(b["spectacle"] == "dec" if j["opts"]["spectacle"] else b["sources"]["Dec"]["gain_db"] == 6.0, "huidige pijplijn: dec +6")
+    check(b["sources"]["Acc"]["path"].endswith("_clean.wav") and j["cuts"]["Idle"]["cold"], "huidige pijplijn: AI-bewerking en cold start")
+    check(calls["install"][-1]["dry_run"] is True, "herbouwen installeert niets")
+    check(cl.post("/api/autoaudio/start", json={"from_build": "nietbestaand"}).status_code == 400, "ongeldige build-id: 400")
+    check(cl.post("/api/autoaudio/start", json={"from_build": "000000000000"}).status_code == 404, "build zonder ruwe opnames: 404")
+    check(any(x.get("from_build") == "abcabcabcabc" for x in cl.get("/api/autoaudio/jobs").json()), "lijst toont herbouw")
 
     # --- geen bruikbaar Dec -> nette fout
     orig = score_res.__code__
@@ -275,11 +372,28 @@ def run_all(cl, app, calls, Hook, region, job):
     j = wait(jid)
     check(j["state"] == "cancelled", "gestopt")
     lst = cl.get("/api/autoaudio/jobs").json()
-    check(len(lst) == 8 and lst[0]["id"] == jid, "lijst eerdere taken")
+    check(len(lst) >= 10 and lst[0]["id"] == jid, f"lijst eerdere taken ({len(lst)})")
     html = (ROOT / "ui/fh6-autoaudio.html").read_text()
     check("/api/autoaudio/start" in html and "I18N.add" in html, "pagina NL/EN")
     check("fh6-autoaudio.html" in (ROOT / "ui/fh6.html").read_text()
           and "fh6-autoaudio.html" in (ROOT / "ui/fh6-audio.html").read_text(), "links op FH6 en FH6 Audio")
+    check("cold_start" in html and "spectacle" in html and "ai_clean" in html and "high_fill" in html, "pagina: nieuwe opties")
+    check("data-sv=\"refresh:" in (ROOT / "ui/fh6-audio.html").read_text() and "from_build" in (ROOT / "ui/fh6-audio.html").read_text()
+          and "Herbouwen met huidige versie" in (ROOT / "ui/fh6-audio.html").read_text(), "Bewaarde mods: knop Herbouwen met huidige versie")
+    au = (ROOT / "ui/fh6-audio.html").read_text()
+    check("rbSpectacle" in au and "idle_source" in au, "Herbouwen: spektakel en idle vervangen in de UI")
+    try:
+        from plugins import audio_workbench as W
+    except ImportError as e:
+        print("(audio_workbench niet importeerbaar hier:", e, ")")
+    else:
+        check(W.spectacle_value("dec")["pop_density"] == 3.5 and W.spectacle_value("off") is None
+              and W.spectacle_value("race") == "race", "spektakelwaarden")
+        try:
+            W.spectacle_value({"pop_density": 99})
+            check(False, "spektakel buiten bereik geweigerd")
+        except HTTPException:
+            check(True, "spektakel buiten bereik geweigerd")
     print("ALLES OK")
     del orig
 
