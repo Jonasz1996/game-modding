@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · Mijn eigen kopieën</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1300px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 6px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button:disabled{opacity:.5;cursor:default}button.danger:hover{border-color:var(--bad)}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600}
+td.num{text-align:right;white-space:nowrap}
+.kind{display:inline-block;border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px;white-space:nowrap}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
+.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
+</style></head><body><main>
+<div class="top"><div><h1>🗂️ <span data-i18n="title"></span></h1><div class="muted" data-i18n="sub"></div></div>
+<div class="row"><a href="/fh6-backup.html">💾 <span data-i18n="backup"></span></a><a href="/fh6.html">← Forza Horizon 6</a><span id="langsw"></span></div></div>
+<div class="tip" data-i18n="info"></div>
+<div class="section">
+ <div class="row" style="margin-bottom:8px">
+  <select id="kind"></select><input id="q" data-i18n-ph="search" style="width:220px">
+  <button id="reload" data-i18n="reload"></button><span id="count" class="muted"></span>
+ </div>
+ <div id="errors"></div>
+ <table><thead><tr><th data-i18n="hKind"></th><th data-i18n="hName"></th><th data-i18n="hSize"></th><th data-i18n="hDate"></th><th data-i18n="hOrigin"></th><th data-i18n="hState"></th><th></th></tr></thead>
+ <tbody id="list"></tbody></table>
+</div>
+<div class="section" id="logbox" style="display:none"><h2 data-i18n="log"></h2><pre id="log"></pre></div>
+</main>
+<script>
+I18N.add({
+ title:{nl:'Mijn eigen kopieën',en:'My own copies'},
+ sub:{nl:'Alles wat ModLab als eigen kopie in mediapc heeft gezet, per auto en soort',en:'Everything ModLab has put in mediapc as an own copy, per car and kind'},
+ backup:{nl:'Back-up',en:'Backup'},
+ info:{nl:'ModLab past de game altijd aan via een eigen kopie: het origineel in media/ blijft onaangeroerd, de kopie in mediapc/ wint. "Terug naar origineel" laat de game weer het origineel gebruiken (de kopie blijft bewaard waar dat kan). "Verwijder kopie" zet terug en gooit de kopie weg. Altijd met back-up; sluit de game eerst af.',
+     en:'ModLab always changes the game through an own copy: the original in media/ stays untouched, the copy in mediapc/ wins. "Back to original" makes the game use the original again (the copy is kept where possible). "Delete copy" restores and throws the copy away. Always with a backup; close the game first.'},
+ search:{nl:'zoek op auto of naam',en:'search by car or name'},reload:{nl:'Vernieuwen',en:'Refresh'},
+ allKinds:{nl:'alle soorten',en:'all kinds'},
+ k_audio:{nl:'Geluid',en:'Audio'},k_texture:{nl:'Textuur',en:'Texture'},k_decal:{nl:'Decals',en:'Decals'},k_wheel:{nl:'Velg',en:'Wheel'},k_preset:{nl:'Instelling',en:'Setting'},
+ hKind:{nl:'Soort',en:'Kind'},hName:{nl:'Naam',en:'Name'},hSize:{nl:'Grootte',en:'Size'},hDate:{nl:'Datum',en:'Date'},hOrigin:{nl:'Herkomst',en:'Origin'},hState:{nl:'Status',en:'Status'},
+ general:{nl:'Algemeen (geen auto)',en:'General (no car)'},
+ inUse:{nl:'in gebruik',en:'in use'},notUsed:{nl:'niet in gebruik',en:'not in use'},
+ revert:{nl:'Terug naar origineel',en:'Back to original'},del:{nl:'Verwijder kopie',en:'Delete copy'},
+ none:{nl:'Nog geen eigen kopieën.',en:'No own copies yet.'},count:{nl:'{n} kopie(ën)',en:'{n} cop(ies)'},
+ files:{nl:'{n} bestand(en)',en:'{n} file(s)'},levels:{nl:'levels: {l}',en:'levels: {l}'},
+ cRevert:{nl:'{name} terugzetten naar het origineel?',en:'Restore {name} to the original?'},
+ cDelete:{nl:'Eigen kopie {name} verwijderen? Eerst terug naar origineel, daarna gaat de kopie weg (met back-up).',en:'Delete own copy {name}? First back to original, then the copy is removed (with a backup).'},
+ cFiles:{nl:'Bestanden:',en:'Files:'},cChanges:{nl:'Wijzigingen in de auto-xml:',en:'Changes in the car xml:'},cProblems:{nl:'Problemen:',en:'Problems:'},
+ running:{nl:'Let op: de game draait. Sluit hem eerst af.',en:'Note: the game is running. Close it first.'},
+ done:{nl:'Klaar.',en:'Done.'},log:{nl:'Verslag',en:'Report'},loadErr:{nl:'Kon {k} niet lezen: {e}',en:'Could not read {k}: {e}'},
+});
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const t=(k,v)=>I18N.t(k,v);
+// serverteksten: per stuk tussen ': ' vertalen (bv. 'texturen: 2 bestand(en)', 'verwijderd: mediapc/...')
+const tr=s=>{if(s==null||I18N.lang!=='en'||!I18N.tr)return s;const w=I18N.tr(String(s)),p=String(s).split(': ');return p.length>1?p.map(x=>I18N.tr(x)??x).join(': '):(w??s)};
+const KINDS=['audio','texture','decal','wheel','preset'];
+async function api(url,body){const o=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+ const r=await fetch(url,o);const j=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(tr(j.detail||r.statusText));return j}
+function size(b){b=+b||0;if(!b)return '';return b>=1e6?(b/1e6).toFixed(1)+' MB':Math.max(1,Math.round(b/1e3))+' KB'}
+let D={items:[],errors:{}};
+async function load(){try{D=await api('/api/mycopies')}catch(e){D={items:[],errors:{'':e.message}}}render()}
+function render(){
+ const k=$('kind').value;$('kind').innerHTML=`<option value="">${esc(t('allKinds'))}</option>`+KINDS.map(x=>`<option value="${x}">${esc(t('k_'+x))}</option>`).join('');$('kind').value=k;
+ const q=$('q').value.trim().toLowerCase();
+ const order=x=>(x.car||'~').toLowerCase();
+ const l=D.items.slice().sort((a,b)=>order(a)<order(b)?-1:order(a)>order(b)?1:0).filter(i=>(!k||i.kind===k)&&(!q||[i.car,i.name,...(i.names||[])].some(s=>String(s||'').toLowerCase().includes(q))));
+ $('count').textContent=t('count',{n:l.length});
+ $('errors').innerHTML=Object.entries(D.errors||{}).map(([kk,e])=>`<div class="warn">${esc(t('loadErr',{k:kk?t('k_'+kk):'',e:tr(e)}))}</div>`).join('');
+ if(!l.length){$('list').innerHTML=`<tr><td colspan="7" class="muted">${esc(t('none'))}</td></tr>`;return}
+ let html='',car=null;
+ for(const i of l){
+  const c=i.car||'';if(c!==car){car=c;html+=`<tr><th colspan="7" style="color:#eee;padding-top:12px">${esc(c||t('general'))}</th></tr>`}
+  const sub=[(i.names||[]).length>1||i.kind==='audio'?(i.names||[]).join(', '):'',i.levels&&i.levels.length?t('levels',{l:i.levels.join(', ')}):'',
+   i.count?t('files',{n:i.count}):'',i.note?tr(i.note):''].filter(Boolean).map(s=>`<br><small>${esc(s)}</small>`).join('');
+  const hist=(i.history||[]).map(h=>(I18N.date?I18N.date(h.when):'')+' · '+tr(h.origin)).join('\n');
+  html+=`<tr data-kind="${esc(i.kind)}" data-id="${esc(i.id)}"><td><span class="kind">${esc(t('k_'+i.kind))}</span></td><td>${esc(i.name)}${sub}</td>`+
+   `<td class="num">${esc(size(i.size))}</td><td>${i.when&&I18N.date?esc(I18N.date(i.when)):''}</td><td title="${esc(hist)}">${esc(tr(i.origin||''))}</td>`+
+   `<td class="${i.in_game?'ok':'muted'}">${esc(t(i.in_game?'inUse':'notUsed'))}</td><td><div class="row" style="justify-content:flex-end">`+
+   ((i.actions||[]).includes('revert')?`<button data-act="revert">${esc(t('revert'))}</button>`:'')+
+   ((i.actions||[]).includes('delete')?`<button class="danger" data-act="delete">${esc(t('del'))}</button>`:'')+`</div></td></tr>`;
+ }
+ $('list').innerHTML=html;
+ document.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{const tr_=b.closest('tr');act(b.dataset.act,tr_.dataset.kind,tr_.dataset.id,b)});
+}
+let LOG=null;
+function showLog(lines){LOG=lines;$('logbox').style.display='';$('log').textContent=lines.map(x=>typeof x==='function'?x():tr(x)).join('\n')}
+async function act(what,kind,id,btn){
+ const it=D.items.find(x=>x.kind===kind&&x.id===id)||{name:id};
+ try{
+  btn.disabled=true;
+  const plan=await api('/api/mycopies/'+what,{kind,id,dry_run:true});
+  const lines=[t(what==='delete'?'cDelete':'cRevert',{name:it.name})];
+  if(plan.game_running)lines.push('',t('running'));
+  const files=plan.files||[];if(files.length)lines.push('',t('cFiles'),...files.slice(0,12).map(f=>'- '+(typeof f==='string'?f:(f.target||f.path))));
+  const ch=Object.entries(plan.changes||{});if(ch.length)lines.push('',t('cChanges'),...ch.map(([s,v])=>'- '+s+' → '+v));
+  if((plan.problems||[]).length)lines.push('',t('cProblems'),...plan.problems.map(p=>'- '+tr(p)));
+  if(!confirm(lines.join('\n')))return;
+  const r=await api('/api/mycopies/'+what,{kind,id,dry_run:false});
+  showLog([()=>t('done'),...(r.log||[])]);
+  await load();
+ }catch(e){showLog([e.message])}finally{btn.disabled=false}
+}
+$('kind').onchange=render;$('q').oninput=render;$('reload').onclick=load;
+$('langsw').innerHTML=I18N.switcher();I18N.apply();I18N.onchange(()=>{render();if(LOG)showLog(LOG)});
+load();
+</script>
+</body></html>

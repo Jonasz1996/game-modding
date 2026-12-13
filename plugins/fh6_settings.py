@@ -661,6 +661,9 @@ def register(app, C):
         if sha(back) != sha(b["data"]):
             raise HTTPException(502, f"controle mislukt: {b['dst']} is na het schrijven anders dan verwacht "
                                      f"(terugzetten: back-up {man['id']})")
+        if b["fsname"] == "game" and getattr(C, "owncopy_register", None) and (
+                b["origin"] == "media" or any(r["name"].lower() == b["dst"].lower() for r in C.owncopy_records("preset"))):
+            C.owncopy_register("preset", [b["dst"]], f"instellingen: {len(b['changes'])} wijziging(en)")
         return {"saved": True, "target": b["dst"], "backup": man["id"], "changes": b["changes"],
                 "sha": sha(back), "new_file": b["origin"] == "media"}
 
@@ -715,3 +718,38 @@ def register(app, C):
         man.setdefault("restores", []).append({"at": time.time(), "auto_backup": pre["id"]})
         write_json(tfs, G.join(root, bid, "manifest.json"), man)
         return {"restored": True, "auto_backup": pre["id"], "actions": done}
+
+    # ---------------------------------------------------------------- V3: Mijn eigen kopieën (soort preset)
+    def oc_list():
+        if not getattr(C, "owncopy_records", None):
+            return []
+        g = game()
+        out = []
+        for r in C.owncopy_records("preset"):
+            real = g.find(r["name"])
+            if not real:
+                continue
+            out.append({"id": r["name"], "name": real.split("/", 1)[-1], "names": [r["name"]], "files": [real],
+                        "size": g.size(real) or 0, "when": r.get("updated"), "actions": ["revert"],
+                        "note": "terugzetten = de game gebruikt weer het origineel uit media/"})
+        return out
+
+    def oc_revert(rel, dry_run=True):
+        if not any(r["name"].lower() == rel.lower() for r in C.owncopy_records("preset")):
+            raise HTTPException(404, "deze eigen kopie is niet (meer) bekend")
+        g = game()
+        real = g.find(rel)
+        if not real:
+            return {"files": [], "log": ["niets te doen: de eigen kopie staat niet meer in mediapc"]}
+        if not allowed("game", real) or not g.find("media/" + real.split("/", 1)[1]):
+            raise HTTPException(409, "terugzetten kan niet: geen origineel in media/ voor " + real)
+        plan = {"files": [real], "game_running": running()}
+        if dry_run:
+            return plan
+        refuse_if_running()
+        man = make_backup([("game", real)], f"eigen kopie terug naar origineel: {real.rsplit('/', 1)[-1]}")
+        g.remove(real)
+        return {**plan, "backup": man["id"], "log": [f"back-up: {man['id']}", f"verwijderd: {real}"]}
+
+    if getattr(C, "owncopy_handler", None):
+        C.owncopy_handler("preset", list=oc_list, revert=oc_revert)

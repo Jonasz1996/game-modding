@@ -692,6 +692,8 @@ def register(app, C):
             save_json(installed_file, inst)
             raise HTTPException(502, f"schrijven mislukt: {type(e).__name__}: {e} (terugzetten: back-up {bid})")
         save_json(installed_file, inst)
+        if getattr(C, "owncopy_register", None):
+            C.owncopy_register("texture", [src], f"texturen: {len(files)} bestand(en)", car=car_of(src))
         return {"dry_run": False, **plan, "backup": bid, "where": where, "log": log}
 
     @app.post("/api/textures/uninstall")
@@ -747,6 +749,38 @@ def register(app, C):
     C.textures_staged_meta = staged_meta
     C.textures_installed = installed
     C.textures_unstage = unstage
+
+    # ------------------------------------------------------------------ V3: Mijn eigen kopieën (soort texture)
+    def car_of(src):
+        m = re.fullmatch(r"media/Cars/([^/]+)\.zip", src, re.I)
+        return m.group(1) if m else None
+
+    def oc_list():
+        out = []
+        for src, files in installed().items():
+            if not files:
+                continue
+            out.append({"id": src, "name": src[len("media/"):], "car": car_of(src), "names": [src],
+                        "files": [x.get("target") for x in files.values()], "count": len(files),
+                        "size": sum(int(x.get("size") or 0) for x in files.values()),
+                        "when": max((x.get("installed") or 0) for x in files.values()) or None,
+                        "actions": ["revert", "delete"],
+                        "note": "terugzetten laat de klaargezette texturen op de server staan; verwijderen ook die"})
+        return out
+
+    def oc_revert(src, dry_run=True):
+        r = uninstall({"src": src, "dry_run": dry_run})
+        return {"files": r.get("files", []), "game_running": r.get("game_running"), "log": r.get("log", [])}
+
+    def oc_delete(src, dry_run=True):
+        r = oc_revert(src, dry_run)
+        if not dry_run:
+            n = unstage({"src": src, "all": True})["removed"]
+            r["log"].append(f"klaargezette texturen op de server verwijderd: {n}")
+        return r
+
+    if getattr(C, "owncopy_handler", None):
+        C.owncopy_handler("texture", list=oc_list, revert=oc_revert, delete=oc_delete)
 
     def list_names(src, high=True):
         """Alleen de inhoudsopgave (naam, grootte) van een zip: één leesactie, geen headers per texture."""
