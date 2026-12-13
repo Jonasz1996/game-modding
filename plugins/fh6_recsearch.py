@@ -17,13 +17,19 @@
 6. Testronde 6: modelnaam en fabriekswaarde (pk) per auto (R6-1, bewaard in recsearch.json; standaard uit de
    startlijst, anders afgeleid uit de autocode: de game-database is versleuteld en wordt niet gelezen) en tuning in
    de voor-score (R6-2): stage 1-3, remap, E85, downpipe/decat, merken als Armytrix/Akrapovic/Capristo (ook als
-   kanaalnaam) en een vermogen boven de fabriekswaarde kosten punten."""
+   kanaalnaam) en een vermogen boven de fabriekswaarde kosten punten.
+7. R6-3: score na download als achtergrondtaak met voortgang (POST /api/recsearch/score met async, daarna
+   GET /api/recsearch/score/status). Bij opnames vanaf 90 s eerst een snelle score op een curve met een kwart van
+   de meetpunten en zonder verfijningsronde (~1/5 van de rekentijd), daarna de volledige score."""
 from __future__ import annotations
 
 import json
 import math
 import re
+import secrets
 import threading
+import time
+import wave
 from contextlib import closing
 from pathlib import Path
 
@@ -44,6 +50,7 @@ DEFAULT_PREFS = {"channels": {"Acc": ["AutoTopNL", "Automann-TV"], "Idle": ["Aut
 # R5-9: rustig optrekken. Volgas-opnames van turbomotoren zijn vaak pas vanaf ~3700 rpm bruikbaar (launch, turbo die
 # laat vol bijdraait); een rustige optrekker of een trek in een hoge versnelling vult het lage stuk aan.
 LOW_BAND = (1000.0, 3500.0)
+QUICK_MIN_S = 90.0  # R6-3: opnames vanaf zoveel seconden krijgen eerst een snelle score (kortere: de curve is snel genoeg)
 
 # zoektermen per rol; {model} = merk + model van de auto. 'doppler': fly-by's verschuiven de toonhoogte.
 # 'focus': 'low' = rustig optrekken (eigen voor-score), 'also' = extra zoekopdrachten die mee zoeken (resultaten samen),
@@ -630,6 +637,15 @@ def best_idle_window(t, r, a, b, length=5.0):
     return best or (a, b, None)
 
 
+def wav_duration(path):
+    """Duur van een WAV uit de kop (zonder de audio te laden); None als het geen (leesbare) WAV is."""
+    try:
+        with wave.open(str(path), "rb") as w:
+            return w.getnframes() / float(w.getframerate() or 1)
+    except (OSError, EOFError, wave.Error):
+        return None
+
+
 def score_recording(x, c, cyl, engine="petrol", rpm_max=0, rt=None, ingame=None, rc=None, max_cands=3, low_cands=4):
     """Score per rol voor één opname. x = audio 48 kHz mono, schaal -1..1; c = curve van fh6_audio.get_curve
     (curve2: met conf, level_db, regions). Acc/Dec: de beste van de eerste max_cands kandidaten (acc_all/dec_all),
@@ -800,10 +816,11 @@ def score_recording(x, c, cyl, engine="petrol", rpm_max=0, rt=None, ingame=None,
 # ---------------------------------------------------------------- register
 def register(app, C):
     from plugins import fh6_audio as A
-    core = A._import_tool(C)[0]
+    core, _an, _ms, carindex = A._import_tool(C)[:4]
     import ingame
     import refcompare as rc
     import rpmtrack as rt
+    resolve_asp = getattr(carindex, "resolve_aspiration", None) or (lambda c: c.get("aspiration") or "")
 
     PREFS = C.DATA / "audio-workbench" / "recsearch.json"
     CARS_IDX = C.DATA / "cars" / "index.json"   # autolijst van FH6 Audio ('Scan autolijst')
@@ -812,7 +829,9 @@ def register(app, C):
     cars = {"mtime": None, "by_code": {}}
 
     def engine_info(vehicle):
-        """Motor van de auto uit de autolijst (aanzuiging volgens de auto-xml, indeling, brandstof); None zonder lijst."""
+        """Motor van de auto uit de autolijst (aanzuiging, indeling, brandstof); None zonder lijst. Aanzuiging zoals
+        carindex.resolve_aspiration: zegt de auto-xml turbo/compressor, dan beslist de bank van de auto welke (R8-1);
+        'xml' = wat de auto-xml zelf zei als dat anders is."""
         code = str(vehicle or "").strip().lower()
         if not code:
             return None
@@ -827,9 +846,10 @@ def register(app, C):
         c = cars["by_code"].get(code)
         if not c:
             return None
-        asp = str(c.get("aspiration") or "")
+        asp = str(resolve_asp(c) or "")
+        xml = str(c.get("xml_aspiration", c.get("aspiration")) or "")
         return {"aspiration": asp, "layout": str(c.get("layout") or ""), "fuel": str(c.get("fuel") or ""),
-                "turbo": asp in ("turbo", "biturbo")}
+                "turbo": asp in ("turbo", "biturbo"), "xml": xml if xml != asp else ""}
 
     def load_pm1(path):
         """Audio als float32 -1..1 op 48 kHz: een PCM16-WAV (zoals de YouTube-downloads) direct, de rest via
@@ -1040,6 +1060,10 @@ def register(app, C):
                 by_id[u["id"]] = {"id": u["id"], "title": u["title"], "channel": u["channel"], "dur": None,
                                   "roles": {}, "from_build": True}
             v = by_id[u["id"]]
+            if u["id"] in known_ids and v.get("title_known") is False and u.get("title"):
+                # R8-1: startlijst zonder echte titel (alleen 'Model (kanaal)'): die uit de build
+                v = by_id[u["id"]] = {**v, "title": u["title"], "title_known": True,
+                                      "channel": v.get("channel") or u.get("channel")}
             roles = v["roles"]
             for rr in u["roles"]:
                 part, _, role = str(rr or "").rpartition(" ")
@@ -1050,6 +1074,8 @@ def register(app, C):
                     if isinstance(kr, dict) and kr.get("start") is None and info.get("start") is not None:
                         for k, val in info.items():
                             kr.setdefault(k, val)
+                    elif kr is None and role in ROLES:  # R8-1: rol die de startlijst niet noemt maar een build wel gebruikte
+                        roles[role] = {"verdict": "gebruikt", **info, "part": part, "build": u["build"]}
                     continue
                 if role in ROLES:
                     cur = roles.get(role)
@@ -1092,36 +1118,161 @@ def register(app, C):
                for r in res[:50] if isinstance(r, dict)]
         return {"role": role, "focus": focus, "hp": hp, "results": out}
 
+    def score_args(body):
+        """Invoer van /score controleren; geeft de instellingen plus de cache-sleutel."""
+        path = C.safe_path(body.get("path", ""))
+        cyl = int(body.get("cyl") or 8)
+        engine = body.get("engine") or "petrol"
+        method = body.get("method") or "new"
+        if engine not in rt.ENGINE_TYPES:
+            raise ValueError("motortype moet petrol, diesel of highrev zijn")
+        if not 1 <= cyl <= 16:
+            raise ValueError("cilinders moet tussen 1 en 16 liggen")
+        if method not in ("new", "blip"):
+            raise ValueError("de score werkt alleen met de nieuwe herkenning")
+        rpm_max = A.rpm_max_arg(body.get("rpm_max"))
+        octave = body.get("octave") or "auto"
+        idle_hint = A.idle_hint_arg(body.get("idle_hint"))
+        st = Path(path).stat()
+        key = (path, st.st_mtime_ns, st.st_size, cyl, engine, rpm_max, str(octave), idle_hint, method)
+        return {"path": path, "cyl": cyl, "engine": engine, "method": method, "rpm_max": rpm_max, "octave": octave,
+                "idle_hint": idle_hint}, key
+
+    def remember(key, res):
+        with lock:
+            if len(scores) >= 12:
+                scores.pop(next(iter(scores)))
+            scores[key] = res
+
+    def full_score(a):
+        c = A.get_curve(core, rt, a["path"], a["cyl"], a["engine"], a["rpm_max"], a["octave"], a["method"], a["idle_hint"])
+        x = load_pm1(a["path"])
+        return {**score_recording(x, c, a["cyl"], a["engine"], a["rpm_max"], rt, ingame, rc), "method": a["method"]}
+
+    # R6-3: score als achtergrondtaak. Stappen met hun deel van de voortgangsbalk; 'curve' leest de voortgang van
+    # de toerentalcurve live (die kan ook door stap 04 op de achtergrond berekend worden: dan wacht de taak erop).
+    SPANS_QUICK = {"load": (0, 1), "quick": (1, 18), "quick_score": (18, 20), "curve": (20, 97), "score": (97, 100)}
+    SPANS_FULL = {"load": (0, 1), "curve": (1, 96), "score": (96, 100)}
+    jobs = {}  # taak-id -> staat
+    jobs_by_key = {}
+
+    def job_status(j):
+        stage = j["stage"]
+        if j["state"] != "running":
+            pct = 100.0 if j["state"] == "done" else j.get("pct", 0.0)
+        else:
+            lo, hi = j["spans"].get(stage, (0, 0))
+            f = j.get("sub", 0.0)
+            if stage == "curve":
+                cs = A.curve_state(j["curve_key"]) if j.get("curve_key") else None
+                f = (cs["pct"] / 100.0) if cs else 0.0
+            pct = max(j.get("pct", 0.0), round(lo + (hi - lo) * min(1.0, max(0.0, f)), 1))  # nooit terug
+        j["pct"] = pct
+        cs = A.curve_state(j["curve_key"]) if j.get("curve_key") else None
+        out = {"job": j["id"], "state": j["state"], "stage": stage, "pct": pct, "quick_pass": j["spans"] is SPANS_QUICK,
+               "curve_pct": cs["pct"] if cs else None, "elapsed": round(time.time() - j["t0"], 1),
+               # R8-2: wacht op geheugen (een andere analyse loopt): snelle ronde of de volledige curve
+               "waiting": bool(j.get("waiting")) or (stage == "curve" and bool(cs) and cs.get("state") == "queued")}
+        if j.get("quick") is not None:
+            out["quick"] = j["quick"]
+        if j.get("result") is not None:
+            out["result"] = j["result"]
+        if j.get("error"):
+            out["error"] = j["error"]
+        return out
+
+    def run_job(j, a, key):
+        ticket = j.pop("ticket", None)  # plaats in de geheugenrij: altijd vrijgeven, anders wacht de rest voor altijd
+        try:
+            j["curve_key"] = A.curve_key(a["path"], a["cyl"], a["engine"], a["rpm_max"], a["octave"], a["method"],
+                                         a["idle_hint"])
+            if ticket is not None:  # snelle ronde, binnen het geheugenbudget (R8-2; plaats in de rij al bij de start)
+                j["stage"] = "quick"
+                try:
+                    got = False
+                    while not got:  # wachten; is de volledige curve intussen klaar, dan heeft de snelle ronde geen zin
+                        got = A.GATE.acquire(ticket, timeout=0.5)
+                        j["waiting"] = not got
+                        if not got and (A.curve_state(j["curve_key"]) or {}).get("state") == "done":
+                            break
+                    j["waiting"] = False
+                    if got:
+                        x = load_pm1(a["path"])
+                        cq = A.curve_new(rt, x, a["cyl"], a["engine"], a["rpm_max"], a["octave"], a["method"],
+                                         a["idle_hint"], quick=True, progress=lambda f: j.__setitem__("sub", f))
+                        j["stage"], j["sub"] = "quick_score", 0.0
+                        j["quick"] = {**score_recording(x, cq, a["cyl"], a["engine"], a["rpm_max"], rt, ingame, rc),
+                                      "method": a["method"], "quick": True}
+                        del x, cq
+                except Exception as e:  # de snelle ronde is een extraatje: de volledige score gaat gewoon door
+                    j["quick_error"] = f"{type(e).__name__}: {e}"
+                finally:
+                    A.GATE.release(ticket)
+                    ticket = None
+            j["stage"] = "curve"
+            c = A.get_curve(core, rt, a["path"], a["cyl"], a["engine"], a["rpm_max"], a["octave"], a["method"],
+                            a["idle_hint"])
+            j["stage"] = "score"
+            x = load_pm1(a["path"])
+            res = {**score_recording(x, c, a["cyl"], a["engine"], a["rpm_max"], rt, ingame, rc), "method": a["method"]}
+            del x
+            remember(key, res)
+            j["result"], j["stage"], j["state"] = res, "done", "done"
+        except Exception as e:
+            j["error"], j["state"] = f"{type(e).__name__}: {e}", "error"
+        finally:
+            if ticket is not None:
+                A.GATE.release(ticket)
+            j["t1"] = time.time()
+
+    def start_job(a, key):
+        with lock:
+            jid = jobs_by_key.get(key)
+            j = jobs.get(jid) if jid else None
+            if j and j["state"] in ("running", "done"):
+                return j
+            done = scores.get(key)
+            # oude taken opruimen: alleen afgeronde, de nieuwste 16 blijven
+            for old_id in [i for i, o in jobs.items() if o["state"] != "running"][:-15]:
+                if jobs_by_key.get(jobs[old_id]["key"]) == old_id:
+                    jobs_by_key.pop(jobs[old_id]["key"], None)
+                jobs.pop(old_id, None)
+            j = {"id": secrets.token_hex(6), "key": key, "state": "running", "stage": "load", "pct": 0.0,
+                 "t0": time.time(), "spans": SPANS_FULL}
+            jobs[j["id"]] = j
+            jobs_by_key[key] = j["id"]
+        if done is not None:
+            j.update(result=done, stage="done", state="done", t1=time.time())
+            return j
+        dur = wav_duration(a["path"])
+        cs = A.curve_state(A.curve_key(a["path"], a["cyl"], a["engine"], a["rpm_max"], a["octave"], a["method"],
+                                       a["idle_hint"]))
+        if (dur is None or dur >= QUICK_MIN_S) and not (cs and cs["state"] == "done"):  # (module-constante)
+            j["spans"] = SPANS_QUICK
+            # meteen in de geheugenrij (vóór de curve die de pagina daarna vraagt): eerst de snelle score
+            j["ticket"] = A.GATE.enqueue(A.analysis_mb(a["path"], quick=True))
+        threading.Thread(target=run_job, args=(j, a, key), daemon=True, name="recsearch-score").start()
+        return j
+
     @app.post("/api/recsearch/score")
     def rs_score(body: dict):
         try:
-            path = C.safe_path(body.get("path", ""))
-            cyl = int(body.get("cyl") or 8)
-            engine = body.get("engine") or "petrol"
-            method = body.get("method") or "new"
-            if engine not in rt.ENGINE_TYPES:
-                raise ValueError("motortype moet petrol, diesel of highrev zijn")
-            if not 1 <= cyl <= 16:
-                raise ValueError("cilinders moet tussen 1 en 16 liggen")
-            if method not in ("new", "blip"):
-                raise ValueError("de score werkt alleen met de nieuwe herkenning")
-            rpm_max = A.rpm_max_arg(body.get("rpm_max"))
-            octave = body.get("octave") or "auto"
-            st = Path(path).stat()
-            key = (path, st.st_mtime_ns, st.st_size, cyl, engine, rpm_max, str(octave), A.idle_hint_arg(body.get("idle_hint")),
-                   method)
+            a, key = score_args(body)
+            if body.get("async"):
+                return job_status(start_job(a, key))
             if key in scores:
                 return scores[key]
-            c = A.get_curve(core, rt, path, cyl, engine, rpm_max, octave, method, body.get("idle_hint"))
-            x = load_pm1(path)
-            res = {**score_recording(x, c, cyl, engine, rpm_max, rt, ingame, rc), "method": method}
-            del x
-            with lock:
-                if len(scores) >= 12:
-                    scores.pop(next(iter(scores)))
-                scores[key] = res
+            res = full_score(a)
+            remember(key, res)
             return res
         except HTTPException:
             raise
         except Exception as e:
             raise HTTPException(400, f"score mislukt ({type(e).__name__}): {e}")
+
+    @app.get("/api/recsearch/score/status")
+    def rs_score_status(job: str = ""):
+        j = jobs.get(str(job))
+        if not j:
+            raise HTTPException(404, "score-taak niet gevonden (server herstart?): bereken de score opnieuw")
+        return job_status(j)

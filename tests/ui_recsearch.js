@@ -2,7 +2,7 @@
 // Verwacht MODLAB_URL (draaiende ModLab met lege testdata) en WAV (synthetische motoropname).
 const { chromium } = require('playwright');
 const fs = require('fs');
-const BASE = process.env.MODLAB_URL, WAV = process.env.WAV, WAV_TURBO = process.env.WAV_TURBO, WAV_GENTLE = process.env.WAV_GENTLE;
+const BASE = process.env.MODLAB_URL, WAV = process.env.WAV, WAV_TURBO = process.env.WAV_TURBO, WAV_GENTLE = process.env.WAV_GENTLE, WAV_LONG = process.env.WAV_LONG;
 const fails = [];
 const check = (name, ok, extra = '') => { console.log((ok ? 'OK   ' : 'FOUT ') + name + (!ok && extra ? '  (' + extra + ')' : '')); if (!ok) fails.push(name); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -228,7 +228,74 @@ const FAKE = { query: 'x', count: 3, results: [
   check('R6-4: ruwe opnames met hun geknipte stukken (tijd + toerental) per rol', raw4.n === 2 && raw4.broles.includes('Exh AccLow') && raw4.aroles.includes('Exh Acc')
         && Math.abs(raw4.acc.start - raw4.as) < 0.01 && Math.abs(raw4.acc.end - raw4.ae) < 0.01 && raw4.acc.rpm_start > 0 && raw4.acc.rpm_end > 0
         && Math.abs(raw4.low.start - raw4.bs) < 0.01 && raw4.low.rpm_start === raw4.brs && raw4.dec.start > 0 && raw4.dec.end > raw4.dec.start, JSON.stringify(raw4));
+  // R8-1: Supra: alias uit de startlijst, auto-xml zegt compressor maar de bank biturbo -> turbo (★)
+  await p3.evaluate(() => { document.getElementById('vehicle').value = 'TOY_SupraRZHE_98'; });
+  await p3.waitForFunction(() => document.getElementById('ytModel').value === 'Toyota Supra MK4 RZ 2JZ-GTE' && /Supra/.test(document.getElementById('recoCard').textContent), null, { timeout: 8000 }).catch(() => {});
+  const src8 = await p3.textContent('#ytModelSrc'), reco8 = await p3.textContent('#recoCard');
+  check('R8-1: Supra: alias als modelnaam, 320 pk, aanzuiging biturbo volgens de bank', await p3.inputValue('#ytModel') === 'Toyota Supra MK4 RZ 2JZ-GTE'
+        && await p3.inputValue('#ytHp') === '320' && /aanzuiging: biturbo \(volgens de bank; de auto-xml zegt compressor\)/.test(src8), src8);
+  check('R8-1: Supra: turbo-zoekterm uitgelicht (★) en een aanbevolen video', /\bhl\b/.test(await p3.getAttribute(lowSel, 'class') || '')
+        && /Toyota Supra RZ '98 \(AutoTopNL\)/.test(reco8) && /Acc gebruikt/.test(reco8), reco8.slice(0, 300));
   check('geen JS-fouten (R5-9)', err3.length === 0, err3.join(' | '));
+  await ctx3.close();
+
+  // ---------------- R6-3: score als achtergrondtaak (voortgangsbalk, eerst een voorlopige score); V2: toepassen en knippen
+  const ctx4 = await browser.newContext({ locale: 'nl-BE' });
+  await ctx4.request.delete(BASE + '/api/workbench/session');
+  await ctx4.addInitScript(() => { localStorage.setItem('modlab-lang', 'nl'); });
+  const p4 = await ctx4.newPage();
+  const err4 = [];
+  p4.on('pageerror', e => err4.push(String(e)));
+  await p4.goto(BASE + '/fh6-audio.html');
+  await p4.waitForFunction(() => typeof sessReady !== 'undefined' && sessReady && typeof RS !== 'undefined' && RS.terms, null, { timeout: 20000 }).catch(() => {});
+  const pl = (await (await p4.request.post(BASE + '/api/uploads', { multipart: { file: { name: 'lang.wav', mimeType: 'audio/wav', buffer: fs.readFileSync(WAV_LONG) } } })).json()).path;
+  await p4.evaluate(p => loadSource(p, 'Lange opname', { kind: 'upload', title: 'Lange opname' }), pl);
+  await p4.waitForSelector('#sourceList progress.scoreBar', { timeout: 10000 }).catch(() => {});
+  check('R6-3: voortgangsbalk in de opnamelijst meteen na het laden', await p4.locator('#sourceList progress.scoreBar').count() === 1);
+  await p4.waitForFunction(() => recordings[0] && recordings[0].score && recordings[0].score.quick, null, { timeout: 60000 }).catch(() => {});
+  const l4q = await p4.textContent('#sourceList');
+  check('R6-3: eerst een voorlopige score, de balk loopt door naar de volledige', /Voorlopige score: Acc \d+/.test(l4q) && /Voorstel per rol \(score\) · voorlopig/.test(l4q)
+        && await p4.locator('#sourceList progress.scoreBar').count() === 1 && /volledige score/.test(l4q), l4q.slice(0, 400));
+  check('V2: "Toepassen en knippen" wacht op de volledige score', await p4.locator('button[data-rs-applycut]').isDisabled());
+  await p4.waitForFunction(() => /achtergrond berekend[^%]*: \d+ %/.test(recordings[0].root.querySelector('#rpmSummary').textContent), null, { timeout: 30000 }).catch(() => {});
+  check('R6-3: stap 04 toont hoe ver de RPM-curve is', /achtergrond berekend[^%]*: \d+ %/.test(await p4.evaluate(() => recordings[0].root.querySelector('#rpmSummary').textContent)));
+  await p4.waitForFunction(() => recordings[0].score && recordings[0].score.roles && !recordings[0].score.quick && recordings[0].rpmResult, null, { timeout: 180000 }).catch(() => {});
+  const l4 = await p4.textContent('#sourceList');
+  check('R6-3: daarna de volledige score, zonder balk', /Score: Acc \d+/.test(l4) && !/Voorlopige|voorlopig/.test(l4)
+        && await p4.locator('#sourceList progress.scoreBar').count() === 0, l4.slice(0, 300));
+  const sc4 = await p4.evaluate(() => recordings[0].score.roles);
+  check('V2: knop actief met de volledige score', !(await p4.locator('button[data-rs-applycut]').isDisabled()));
+  // R8-3: staat er in de editor een ander stuk dan de score kiest, dan meteen 'Gebruik het stuk van de score'
+  await p4.evaluate(() => { const r = recordings[0]; activate(r); r.root.querySelector('#accStart').value = '0.50'; r.root.querySelector('#accEnd').value = '2.00'; refreshSegUI(); });
+  const pk = await p4.evaluate(() => recordings[0].root.querySelector('#accScorePick').textContent);
+  check('R8-3: ander Acc-stuk in de editor -> aanbod met het stuk en de score', /De score stelt een ander stuk voor: \d+\.\d–\d+\.\d s/.test(pk) && /Gebruik het stuk van de score/.test(pk), pk);
+  await p4.click('#accScorePick button[data-score-pick="Acc"]');
+  const ap = await p4.evaluate(() => { const r = recordings[0].root; return { s: +r.querySelector('#accStart').value, e: +r.querySelector('#accEnd').value, t: r.querySelector('#accScorePick').textContent, st: r.querySelector('#splitState').textContent, inc: r.querySelector('#includeAcc').checked }; });
+  check('R8-3: klik zet het stuk van de score en toont ✓', Math.abs(ap.s - sc4.Acc.start) < 0.01 && Math.abs(ap.e - sc4.Acc.end) < 0.01 && ap.inc
+        && /✓ stuk van de score/.test(ap.t) && /Stuk van de score gezet \(Acc/.test(ap.st), JSON.stringify(ap));
+  await p4.click('button[data-rs-applycut]');
+  await p4.waitForFunction(() => /geknipt/.test(document.getElementById('sourceState').textContent), null, { timeout: 30000 }).catch(() => {});
+  const c4 = await p4.evaluate(() => cuts.map(c => ({ role: c.role, start: c.start, end: c.end })));
+  const near = (c, v) => c && v && Math.abs(c.start - v.start) < 0.01 && Math.abs(c.end - v.end) < 0.01;
+  check('V2: één klik = Acc, Dec en Idle geknipt op de stukken uit de score', c4.length === 3 && ['Acc', 'Dec', 'Idle'].every(k => near(c4.find(c => c.role === k), sc4[k])),
+        JSON.stringify(c4) + ' ' + JSON.stringify({ Acc: [sc4.Acc.start, sc4.Acc.end], Dec: [sc4.Dec.start, sc4.Dec.end], Idle: [sc4.Idle.start, sc4.Idle.end] }));
+  const st4 = await p4.textContent('#sourceState');
+  check('V2: melding "Voorstel toegepast en geknipt: Lange opname: …"', /Voorstel toegepast en geknipt: Lange opname: Acc, Dec, Idle/.test(st4), st4);
+  check('V2: bronmatrix kent de knipsels', /Lange opname|lang/.test(await p4.textContent('#srcMatrix')));
+  // testronde 8: 'Dec luider (dB)' (standaard +6) gaat met de Dec-bron mee naar de build
+  const g4 = await p4.evaluate(() => { const e = recordings[0].root.querySelector('#decGainDb'), a = sourcesFor('Exh').Dec.gain_db; e.value = '3'; const b = sourcesFor('Exh').Dec.gain_db;
+    e.value = ''; const c = sourcesFor('Exh').Dec.gain_db; e.value = '6'; return [a, b, c]; });
+  check('T8: Dec luider standaard +6 dB, aanpasbaar, leeg = maatstaf', JSON.stringify(g4) === '[6,3,null]', JSON.stringify(g4));
+  // R6-8 rest: in het Engels geen 'cycli' of 'van' meer in de bronmatrix en 'Klaar om te bouwen?' (Idle: '· 32 cycles')
+  await p4.evaluate(() => { I18N.set('en'); renderMatrix(); renderSourceList(); renderReady(); });
+  await sleep(300);
+  const m4 = (await p4.textContent('#srcMatrix')) + ' | ' + (await p4.textContent('#readyCheck'));
+  check('R6-8: bronmatrix en "Ready to build?" in het Engels', !/(^|[^A-Za-zÀ-ÿ])(cycli|van|gebruikt|nieuwste|gekozen|het|knipsel)([^A-Za-zÀ-ÿ]|$)/.test(m4)
+        && /\d+ cycles/.test(m4) && /used: /.test(m4), m4.slice(0, 600));
+  const lbl4 = await p4.evaluate(() => { const e = recordings[0].root.querySelector('#decGainDb'); return [e.closest('.field').querySelector('label').textContent, e.title]; });
+  check('T8: Dec-veld in het Engels', lbl4[0] === 'Dec louder (dB)' && /^Extra level for lift-off/.test(lbl4[1]) && /Default \+6/.test(lbl4[1]), JSON.stringify(lbl4));
+  await p4.evaluate(() => I18N.set('nl'));
+  check('geen JS-fouten (R6-3/V2)', err4.length === 0, err4.join(' | '));
   await browser.close();
   console.log(fails.length ? fails.length + ' FOUT(EN)' : 'ALLES OK');
   process.exit(fails.length ? 1 : 0);

@@ -324,7 +324,7 @@ class Channel:
         return out
 
     def _apply_role_gain(self, gains):
-        """Extra niveau per rol uit 'Herbouwen' (bv. {"Dec": 6} = Dec-loops en Dec-sweep 6 dB luider).
+        """Extra niveau per rol uit stap 04 ('Dec luider') of 'Herbouwen' (bv. {"Dec": 6} = Dec-loops en Dec-sweep 6 dB luider).
         Idle (Idle_Dec_...) blijft zoals hij is; bij de in-game bouw vangt de limiter bij het encoderen pieken op."""
         if not isinstance(gains, dict):
             return
@@ -342,7 +342,7 @@ class Channel:
                     self.pcm[k] = self.pcm[k] * g
             done.append(f'{role} {db:+.1f} dB')
         if done:
-            self.log(f'  [{self.ch}] niveau aangepast bij herbouwen: ' + ', '.join(done))
+            self.log(f'  [{self.ch}] extra niveau per rol: ' + ', '.join(done))
 
     def _build_ingame(self):
         """Zelfde bestanden als _build_classic, maar met de in-game afwerking (ingame.py): schone oplopende

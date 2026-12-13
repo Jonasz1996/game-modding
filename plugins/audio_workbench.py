@@ -1479,6 +1479,10 @@ def register(app, C):
                 s_["num_loops"] = int(s_.get("num_loops") or 16)
                 if s_["rpm_start"] <= 0 or s_["rpm_end"] <= 0 or s_["num_loops"] < 2:
                     raise HTTPException(400, f"Ongeldige {sp['part']} {role}-parameters.")
+                try:  # testronde 8: Dec luider (stap 04), bovenop de in-game maatstaf
+                    s_["gain_db"] = buildsrc.role_gain_db(s_.get("gain_db"))
+                except ValueError as e:
+                    raise HTTPException(400, f"{sp['part']} {role}: {e}")
             idle = sp["sources"].get("Idle")
             if idle and idle.get("path") and idle.get("gain") not in (None, ""):
                 try:
@@ -1510,6 +1514,8 @@ def register(app, C):
                     raise HTTPException(400, f"{sp['part']} {role}: {e}")
                 if ex:
                     channel[role]["extra_sweeps"] = ex
+                if s_.get("gain_db"):
+                    channel.setdefault("gain_db", {})[role] = s_["gain_db"]
                 pts = ref_pts(meta, role)
                 if len(pts) < 2 and meta.get("xml_only") and meta is not reference_meta:
                     # versleutelde Eng/Int-zip: geen eigen samples, wel eigen xml. RPM-punten van het hoofdonderdeel

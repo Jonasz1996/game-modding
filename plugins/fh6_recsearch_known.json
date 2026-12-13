@@ -4,7 +4,9 @@
     {"match": "^FER_458", "model": "Ferrari 458 Speciale", "hp": 597, "name": "Ferrari 458 Speciale"},
     {"match": "^BMW_M3_2[0-9]", "model": "BMW M3 G80", "hp": 503, "name": "BMW M3 G80 (2021)"},
     {"match": "^MER_AMGGTR", "model": "Mercedes-AMG GT R", "hp": 577, "name": "Mercedes-AMG GT R (2017)"},
-    {"match": "^MER_C63AMGCoupe", "model": "Mercedes-AMG C63 S Coupe", "hp": 503, "name": "Mercedes-AMG C63 S Coupé (2016)"}
+    {"match": "^MER_C63AMGCoupe", "model": "Mercedes-AMG C63 S Coupe", "hp": 503, "name": "Mercedes-AMG C63 S Coupé (2016)"},
+    {"match": "^TOY_SupraRZ", "model": "Toyota Supra MK4 RZ 2JZ-GTE", "hp": 320, "name": "Toyota Supra RZ (1998)",
+     "note": "autocode TOY_SupraRZHE_98 gaf 'Toyota Supra RZHE 1998': te weinig zoekresultaten (testronde 8)"}
   ],
   "videos": [
     {"id": "Io7DZgJpUAs", "car": "^FER_458", "channel": "Gumbal", "dur": 385,
@@ -75,6 +77,14 @@
     {"id": "fw-1Jr4O8DE", "car": "^MER_C63AMGCoupe", "channel": null, "dur": null,
      "title": "Mercedes-AMG C63 S Coupé", "title_known": false,
      "note": "bekeken voor build 7956a61c55ce, niet gebruikt", "note_en": "considered for build 7956a61c55ce, not used",
-     "roles": {}}
+     "roles": {}},
+    {"id": "fb1wzYpkduI", "car": "^TOY_SupraRZ", "channel": "AutoTopNL", "dur": null,
+     "title": "Toyota Supra RZ '98 (AutoTopNL)", "title_known": false, "build": "45df8d0918f8",
+     "note": "score Acc 46 · Dec 50 · Idle 69; de opname gaat tot ongeveer 6200 rpm, de RST-racebank tot 8662 rpm",
+     "note_en": "score Acc 46 · Dec 50 · Idle 69; the recording reaches about 6200 rpm, the RST race bank 8662 rpm",
+     "roles": {
+       "Acc": {"verdict": "gebruikt",
+               "note": "gebruik het rustigere Acc-stuk uit de score: de volgas-trek heeft een onzekere toerentalschaal",
+               "note_en": "use the calmer Acc piece from the score: the full-throttle pull has an uncertain rpm scale"}}}
   ]
 }

@@ -1264,5 +1264,8 @@ I18N.phrases({
 "eigen kopie terug naar media-origineel": "own copy back to media original",
 "paint jobs: eigen decals": "paint jobs: own decals",
 "gevonden in mediapc (van vóór de lijst)": "found in mediapc (from before the list)",
-"verwijderen kan niet, terugzetten lukt niet": "cannot delete, restoring is not possible"
+"verwijderen kan niet, terugzetten lukt niet": "cannot delete, restoring is not possible",
+"Dec luider (dB)": "Dec louder (dB)",
+"toerental in dit idle-stuk loopt #% uiteen (typisch koude start of gas geven): kies een stuk met vast toerental, anders klinkt idle als een heel toerentalbereik": "the rpm in this idle part varies #% (typically a cold start or revving): choose a part with a steady rpm, otherwise idle sounds like a whole rpm range",
+"Extra niveau voor gas los (Dec-loops en Dec-sweep), bovenop de in-game maatstaf waarin Dec ongeveer # dB zachter is dan Acc. Standaard +#: in-game was Dec anders bijna niet te horen. # = zoals de maatstaf. Acc en Idle blijven gelijk": "Extra level for lift-off (Dec loops and Dec sweep), on top of the in-game standard in which Dec is about # dB quieter than Acc. Default +#: in-game, Dec was otherwise barely audible. # = as the standard. Acc and Idle stay the same"
 });
