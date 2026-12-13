@@ -154,6 +154,20 @@ def test_build():
     assert 'Name="AMB_Cam_DesertCan_BlownSand_01"' in x and '<Seasons Allow="Winter" />' in x and "\r\n" in x
     import xml.etree.ElementTree as ET
     ET.fromstring(x.lstrip("﻿").split("<!-- made")[0])
+    # W-3: 'stormen alleen toevoegen' houdt de bestaande effecten
+    xa = B.build_storm(STORM, B.validate({**B.preset("god"), "storm_mode": "add"}))
+    assert "WTHR_" in xa and xa.count("<!-- ModLab Weergod -->") == 2 and 'Name="AMB_Cam_DesertCan_BlownSand_01"' in xa
+    ET.fromstring(xa.lstrip("﻿").split("<!-- made")[0])
+    # W-1: onbekende speciale storm; W-2: Engelse tekst zonder Nederlands
+    for bad, en in (({"specials": {"lava": {"on": True}}}, "unknown special storm: lava"),
+                    ({"rain": 9}, "rain: must be between 0.3 and 3"),
+                    ({"storm_mode": "melt"}, "storms: unknown mode")):
+        try:
+            B.validate(bad)
+            raise AssertionError(f"ongeldig recept geaccepteerd: {bad}")
+        except B.BuildError as e:
+            assert en in e.en, e.en
+            assert not any(w in e.en for w in (" moet ", "tussen", "liggen", "onbekend")), e.en
     for bad in ({"lightning": {"chance": 500}}, {"lightning": {"bolt": "x"}}, {"lightning": {"tint": "red"}},
                 {"rain": 9}, {"specials": {"sand": {"on": True, "seasons": []}}},
                 {"specials": {"sand": {"seasons": ["Moon"]}}}, {"mix": {"on": True, "seasons": {"Summer": {"clear": 0}}}}, None):
@@ -195,7 +209,18 @@ def test_app():
     assert pv["files"]["Weather/StormEffects.xml"]["action"] == "write" and "ModLab Weergod" in pv["storm_xml"]
     assert pv["after"]["seasons"]["Summer"]["storm"] == 28 and pv["before"]["seasons"]["Summer"]["storm"] == 0
     assert not (game / "mediapc/Weather/WeatherManager.ppr").exists(), "voorbeeld schrijft niets"
-    assert c.post("/api/weergod/preview", json={"config": {"rain": 99}}).status_code == 400
+    r = c.post("/api/weergod/preview", json={"config": {"rain": 99}})
+    assert r.status_code == 400 and "must be between" in r.json()["detail"]["en"], r.text
+    r = c.post("/api/weergod/preview", json={"config": {**god, "specials": {**god["specials"], "lava": {"on": True}}}})
+    assert r.status_code == 400 and "lava" in r.json()["detail"]["en"], r.text
+    assert not any(w.get("vortex") for w in pv["warnings"]), "zonder Vortex-marker geen Vortex-melding"
+    (game / "mediapc/Weather/__folder_managed_by_vortex").write_bytes(b"")
+    pv = c.post("/api/weergod/preview", json={"config": god}).json()
+    vw = [w for w in pv["warnings"] if w.get("vortex")]
+    assert len(vw) == 1 and "Vortex-mod" in vw[0]["nl"] and "alleen toevoegen" in vw[0]["nl"] and "Vortex mod" in vw[0]["en"], vw
+    assert c.get("/api/weergod/status").json()["files"]["Weather/StormEffects.xml"]["vortex"]
+    pva = c.post("/api/weergod/preview", json={"config": {**god, "storm_mode": "add"}}).json()
+    assert "WTHR_" in pva["storm_xml"] and "alleen toevoegen" not in [w for w in pva["warnings"] if w.get("vortex")][0]["nl"]
 
     r = c.post("/api/weergod/install", json={"config": god})
     assert r.status_code == 200, r.text
