@@ -1189,5 +1189,8 @@ I18N.phrases({
 "downloaden mislukt": "download failed",
 "de site gaf #": "the site returned #",
 "FH# Textures-plugin niet geladen": "FH# Textures plugin not loaded",
-"terugzetten: back-up": "restore: backup"
+"terugzetten: back-up": "restore: backup",
+"Ongeldige aanvraag, parameter ontbreekt": "Invalid request, missing parameter",
+"Ongeldige aanvraag, ongeldige waarde": "Invalid request, invalid value",
+"Ongeldige aanvraag": "Invalid request"
 });

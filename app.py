@@ -14,7 +14,8 @@ from contextlib import closing
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 HERE = Path(__file__).resolve().parent
@@ -158,6 +159,22 @@ class Ctx:
 
 C = Ctx()
 app = FastAPI(title="ModLab")
+
+
+@app.exception_handler(RequestValidationError)
+async def readable_validation(request: Request, exc: RequestValidationError):
+    """Ontbrekende/ongeldige parameters: 400 met een leesbare tekst i.p.v. FastAPI's 422-lijst (die de pagina's als
+    [object Object] toonden). Bv. 'Ongeldige aanvraag, parameter ontbreekt: key'."""
+    missing, bad = [], []
+    for e in exc.errors():
+        name = str((e.get("loc") or ["?"])[-1])
+        (missing if e.get("type") == "missing" else bad).append(name)
+    parts = []
+    if missing:
+        parts.append("Ongeldige aanvraag, parameter ontbreekt: " + ", ".join(dict.fromkeys(missing)))
+    if bad:
+        parts.append("Ongeldige aanvraag, ongeldige waarde: " + ", ".join(dict.fromkeys(bad)))
+    return JSONResponse({"detail": "; ".join(parts) or "Ongeldige aanvraag", "fields": missing + bad}, status_code=400)
 
 with C.db() as c:
     c.execute("""CREATE TABLE IF NOT EXISTS jobs(

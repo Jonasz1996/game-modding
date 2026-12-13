@@ -61,6 +61,7 @@ details summary{cursor:pointer}
  <div class="section">
   <h2 data-i18n="addTitle"></h2>
   <div class="row"><input type="file" id="upfile" accept="image/*" multiple><button id="bup" data-i18n="upload"></button></div>
+  <div class="muted" data-i18n="upHint" style="font-size:12px"></div>
   <div class="row" style="margin-top:8px"><input id="url" style="flex:1;min-width:260px" data-i18n-ph="urlPh"><button id="burl" data-i18n="fetch"></button></div>
   <div id="addmsg"></div>
  </div>
@@ -155,7 +156,7 @@ I18N.add({
  posTip:{nl:'Welk deel zichtbaar blijft bij bijsnijden, of waar de afbeelding komt bij randen',en:'Which part stays visible when cropping, or where the image goes with borders'},
  bg:{nl:'rand',en:'border'},transparent:{nl:'transparant',en:'transparent'},
  tImages:{nl:'🖼️ Afbeeldingen',en:'🖼️ Images'},tSplash:{nl:'🚀 Splash',en:'🚀 Splash'},tUi:{nl:'🏷️ Logo\'s & UI',en:'🏷️ Logos & UI'},tVideos:{nl:'🎬 Laadvideo\'s',en:'🎬 Loading videos'},tOverview:{nl:'📋 In de game',en:'📋 In game'},
- addTitle:{nl:'Toevoegen',en:'Add'},upload:{nl:'Uploaden',en:'Upload'},urlPh:{nl:'of plak een link naar een afbeelding (https://…)',en:'or paste a link to an image (https://…)'},fetch:{nl:'Downloaden',en:'Download'},
+ addTitle:{nl:'Toevoegen',en:'Add'},upload:{nl:'Uploaden',en:'Upload'},upHint:{nl:'Kies een bestand op je eigen toestel: ModLab zet het eerst op de server. Via de API (/api/branding/library/upload) werkt alleen een pad in de container onder /data, zoals /api/uploads het teruggeeft; geen pad op de host of de game-pc.',en:'Pick a file on your own device: ModLab first puts it on the server. Through the API (/api/branding/library/upload) only a path inside the container under /data works, as returned by /api/uploads; not a path on the host or the game PC.'},urlPh:{nl:'of plak een link naar een afbeelding (https://…)',en:'or paste a link to an image (https://…)'},fetch:{nl:'Downloaden',en:'Download'},
  searchTitle:{nl:'Zoeken',en:'Search'},searchPh:{nl:'zoek bv. "neon logo", "mountain road sunset"',en:'search e.g. "neon logo", "mountain road sunset"'},search:{nl:'Zoeken',en:'Search'},more:{nl:'Meer',en:'More'},
  searchHelp:{nl:'Openverse en Wikimedia Commons: gratis, met licentie en maker. Google en Brave: eigen API-sleutel nodig, licentie onbekend. Alles alleen voor privégebruik.',en:'Openverse and Wikimedia Commons: free, with licence and author. Google and Brave: own API key needed, licence unknown. Everything for private use only.'},
  keysTitle:{nl:'🔑 API-sleutels (Google / Brave)',en:'🔑 API keys (Google / Brave)'},

@@ -110,6 +110,11 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   community-mod), dan bewaart ModLab dat en zet het bij 'Verwijderen' terug. 'Alles opschalen' toont eerst een plan
   (aantal, MB, extra videogeheugen); maskers en één-kanaals texturen (BC4/R8) tellen als 'overige', niet als kleur. AI: `MODLAB_UPSCALE_URL=http://<gpu-host>:7860` of het adres op de pagina.
   Test: `python tests/test_fh6_textures.py`.
+- **FH6 Logo's & laadschermen** (`plugins/fh6_branding.py`, `ui/fh6-branding.html`): splash, UI-afbeeldingen en
+  laadvideo's vervangen. Eigen afbeeldingen voeg je toe met **Uploaden** op de pagina. Via de API
+  (`POST /api/branding/library/upload {"upload": pad}`) werkt alleen een pad **in de container onder `/data`**, zoals
+  `POST /api/uploads` het teruggeeft; een pad op de host of de game-pc wordt geweigerd met die uitleg.
+  Test: `python tests/test_fh6_branding.py`.
 - **AI-assistent** (`plugins/ai_assistant.py`, `ai_core.py`, `ai_reshade.py`, `ai_audio.py`, `ui/ai.html`), derde kaart
   op de startpagina. Beheer: per plugin (ReShade, motorgeluid, textures) aan/uit, provider (lokaal **Ollama** op
   `http://192.168.10.151:11434` als standaard, of **cloud**: Anthropic of OpenAI-compatibel), model en een vaste
@@ -124,7 +129,11 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   **Motorgeluid**: beschrijving → zoekopdrachten, opname per rol (Idle/Acc/Dec per Exh/Eng/Int) uit de werksessie en
   mix; bewaard als plan in `data/ai/audio/` (werksessie blijft ongewijzigd). **Textures**: AI-opschaling via de
   AI-worker (`upscaler/`); FH6 Textures gebruikt dezelfde worker en hetzelfde GPU-venster als er geen eigen adres
-  is ingesteld. Test: `python tests/test_ai_assistant.py`. Uitrol op de AI-box: `upscaler/CT151.md`.
+  is ingesteld. Ollama krijgt `num_ctx` 8192 (instelbaar) en `think: false`; ModLab haalt alleen zijn eigen
+  Ollama-modellen uit het VRAM. GPU-venster ook als "minuten van elk uur" (bv. `15-20,35-45` op een gedeelde GPU).
+  Vóór een worker-taak controleert de wachtrij het vrije VRAM (standaard 2500 MB): te weinig = wachten, niet falen.
+  Test: `python tests/test_ai_assistant.py`. Uitrol op de AI-box: `upscaler/CT151.md` (ook zonder
+  nvidia-container-toolkit: `upscaler/docker-compose.nodriver.yaml`).
 - **ReShade** (`plugins/reshade.py`): preset-builder met INI-editor en bestandsbeheer.
 - **Audio-bibliotheek**: originele en gemodde bestanden naast elkaar bewaren en vergelijken.
 

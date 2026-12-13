@@ -25,7 +25,7 @@ CATALOG = {
             "LIGHTROOM_GLOBAL_CONTRAST": ("float", -1.0, 1.0, 0.0, "contrast"),
             "LIGHTROOM_GLOBAL_SATURATION": ("float", -1.0, 1.0, 0.0, "saturation"),
             "LIGHTROOM_GLOBAL_VIBRANCE": ("float", -1.0, 1.0, 0.0, "vibrance"),
-            "LIGHTROOM_GLOBAL_TEMPERATURE": ("float", -1.0, 1.0, 0.0, "warm(+)/cold(-)"),
+            "LIGHTROOM_GLOBAL_TEMPERATURE": ("float", -1.0, 1.0, 0.0, "white balance: warmer = +0.1..+0.3, cooler = negative; best tool for warm/cold"),
             "LIGHTROOM_GLOBAL_TINT": ("float", -1.0, 1.0, 0.0, "magenta(+)/green(-)"),
             "LIGHTROOM_GLOBAL_BLACK_LEVEL": ("float", -1.0, 1.0, 0.0, "black level"),
             "LIGHTROOM_GLOBAL_WHITE_LEVEL": ("float", -1.0, 1.0, 0.0, "white level"),
@@ -77,9 +77,9 @@ CATALOG = {
                    "Radius": ("float", -1.0, 3.0, 2.0, "radius")}},
     "LiftGammaGain@LiftGammaGain.fx": {
         "what": "shadows/midtones/highlights colour balance",
-        "params": {"RGB_Lift": ("float3", 0.0, 2.0, [1.0, 1.0, 1.0], "shadow colour"),
-                   "RGB_Gamma": ("float3", 0.1, 3.0, [1.0, 1.0, 1.0], "midtone colour"),
-                   "RGB_Gain": ("float3", 0.0, 2.0, [1.0, 1.0, 1.0], "highlight colour")}},
+        "params": {"RGB_Lift": ("float3", 0.0, 2.0, [1.0, 1.0, 1.0], "shadow colour [R,G,B]; channels must differ to tint"),
+                   "RGB_Gamma": ("float3", 0.1, 3.0, [1.0, 1.0, 1.0], "midtone colour [R,G,B]; channels must differ to tint"),
+                   "RGB_Gain": ("float3", 0.0, 2.0, [1.0, 1.0, 1.0], "highlight colour [R,G,B]; warm = [1.05,1.0,0.92], cool = [0.94,1.0,1.06]")}},
 }
 ORDER = ["MXAO@qUINT_mxao.fx", "AdaptiveFog@AdaptiveFog.fx", "Bloom@qUINT_bloom.fx",
          "Lightroom@qUINT_lightroom.fx", "LiftGammaGain@LiftGammaGain.fx", "Curves@Curves.fx", "DPX@DPX.fx",
@@ -112,8 +112,21 @@ def catalog_prompt(effects=None) -> str:
     return json.dumps(out, separators=(",", ":"))
 
 
+COLOUR_GUIDE = (
+    "Colour rules: 'warmer' means shifting the white balance towards orange: raise red, lower blue "
+    "(LIGHTROOM_GLOBAL_TEMPERATURE +0.1..+0.3, or LiftGammaGain RGB_Gain like [1.05,1.0,0.92]). 'Cooler' is the "
+    "opposite. NEVER give the three RGB channels the same value to change colour: [1.1,1.1,1.1] only makes the image "
+    "brighter and greyer, not warmer. 'More vivid' = Vibrance/Colourfulness, 'more contrast' = Curves or "
+    "LIGHTROOM_GLOBAL_CONTRAST, 'sharper' = CAS Sharpening 0.3..0.6, 'less sharp' = lower or remove sharpeners. "
+    "Change only what the description asks; keep other values. Examples: "
+    "'iets warmer' -> {\"technique\": \"Lightroom@qUINT_lightroom.fx\", \"params\": "
+    "{\"LIGHTROOM_GLOBAL_TEMPERATURE\": 0.15}}; "
+    "'warme zonsondergang' -> Lightroom TEMPERATURE 0.25 + LiftGammaGain RGB_Gain [1.06,1.0,0.9], RGB_Lift [1.02,1.0,0.97]; "
+    "'koel en helder' -> Lightroom TEMPERATURE -0.15, EXPOSURE 0.1.")
+
+
 def build_prompt(description: str, instruction: str, base_text: str | None, max_effects: int) -> tuple[str, str]:
-    system = (instruction or DEFAULT_INSTRUCTION) + "\n\n" + (
+    system = (instruction or DEFAULT_INSTRUCTION) + "\n\n" + COLOUR_GUIDE + "\n\n" + (
         "Answer ONLY with JSON: {\"name\": short file name, \"summary_nl\": Dutch 1-2 sentences, "
         "\"summary_en\": English 1-2 sentences, \"effects\": [{\"technique\": key from the catalogue, "
         "\"params\": {param: value}}], \"remove\": [catalogue keys or technique names to switch off]}. "
@@ -185,6 +198,9 @@ def normalize(plan: dict, max_effects: int, shader_info: dict | None = None) -> 
             if orig != cv:
                 warn.append(f"{k}: {real} begrensd tot {lo}..{hi}")
             vals[real] = cv
+            if typ == "float3" and len({round(x, 3) for x in cv}) == 1 and abs(cv[0] - 1.0) > 0.005:
+                warn.append(f"{k}: {real} heeft drie gelijke kanalen ({cv[0]:g}): dat verandert alleen de helderheid, "
+                            "niet de kleur")
         effects.append((k, vals))
     if len(effects) > max_effects:
         warn.append(f"{len(effects)} effecten voorgesteld, beperkt tot {max_effects}")
