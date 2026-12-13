@@ -355,7 +355,8 @@ class Channel:
                     continue
                 extra.append((sx - np.mean(sx), so))
             groups[key] = {'x': x - np.mean(x), 'offs': offs, 'extra': extra,
-                           'loops': [(r, int(cyc_over.get(r) or default_cycles(r, lo, hi))) for r in rpms]}
+                           'loops': [(r, int(cyc_over.get(r) or default_cycles(r, lo, hi))) for r in rpms],
+                           'decl': (c.get('rpm_start'), c.get('rpm_end'))}
         idle = self.cfg.get('Idle')
         idl = None
         if idle:

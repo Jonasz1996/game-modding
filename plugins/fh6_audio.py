@@ -287,6 +287,7 @@ def apply_fix(x, sr, op, amount, info):
 # detect_regions2; "old" = de vroegere autocorrelatie (curve + detect_regions), voor vergelijking.
 _CURVES = {}
 METHODS = ("new", "old")
+IDLE_SPREAD_MAX = 0.08  # p10-p90 van het toerental in een idle-loop; daarboven is het geen vast stationair
 
 
 def rpm_max_arg(v):
@@ -309,7 +310,7 @@ def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=0, octave="auto", me
     x = core.load_audio(str(p))
     if method == "old":
         c = rt.curve(x, int(cyl), engine, int(rpm_max or 12000), octave)
-        c["regions"] = rt.detect_regions(c["times"], c["rpms"])
+        c["regions"] = rt.detect_regions(c["times"], c["rpms"], rt.level_at(x, c["times"]), engine)
         c["rpm_max"] = int(rpm_max or 12000)
     else:
         c = rt.curve2(x, int(cyl), engine, int(rpm_max or 0) or None, octave)
@@ -568,6 +569,36 @@ def register(app, C):
             raise HTTPException(400, str(e))
         return curve_json(c, engine)
 
+    def usable_cycles(x, offs, r0, r1):
+        """Hoeveel cycli de in-game afwerking zou gebruiken (zelfde granule-tabel als de build) en welk
+        toerentalbereik die dekken, plus een waarschuwing als dat veel minder is dan de curve belooft
+        (bv. curve 8611 -> 1039 rpm maar maar 25 van 63 cycli bruikbaar tussen 4159 en 5496 rpm)."""
+        try:
+            import ingame
+            t = ingame.granule_table([(np.asarray(x, float) - float(np.mean(x)), offs)])
+            n, tot = int(t["use"].sum()), int(len(t["use"]))
+            lo = hi = None
+            if n >= 4:
+                lo, hi = ingame.usable_range(t)
+            out = {"n": n, "of": tot, "pct": round(100.0 * n / max(1, tot)),
+                   "lo": round(lo) if lo else None, "hi": round(hi) if hi else None, "warning": None}
+            want = sorted(v for v in (r0, r1) if v)
+            why = []
+            if tot >= 6 and n < 0.5 * tot:
+                why.append(f"maar {n} van {tot} cycli bruikbaar")
+            if lo and hi and len(want) == 2 and want[1] > want[0] * 1.3:
+                cover = math.log(hi / lo) / math.log(want[1] / want[0])
+                if cover < 0.6:
+                    why.append(f"de bruikbare cycli dekken {lo:.0f}-{hi:.0f} rpm, de curve zegt {r0}->{r1} rpm")
+            if n < 4:
+                why.append("te weinig bruikbare cycli voor de build")
+            if why:
+                out["warning"] = ("; ".join(why) + ". De build gebruikt alleen dat stuk: kies een rustiger stuk (minder "
+                                  "knallen/wind), controleer cilinders en RPM-schaal, of laat extra Acc/Dec-stukken meegaan.")
+            return out
+        except Exception:  # alleen informatie
+            return None
+
     @app.post("/api/audio/analyze-region")
     def analyze_region(body: dict):
         try:
@@ -623,7 +654,7 @@ def register(app, C):
                     "granules": int(len(L)), "ncc": round(float(np.mean(sc)), 2),
                     "weak": int(weak), "dur": round(len(x) / SR, 2), "mode": mode, "method": c.get("method"),
                     "octave": c["octave"], "octave_confidence": c["octave_confidence"],
-                    "rpm_spread": spread, "conf": conf,
+                    "rpm_spread": spread, "conf": conf, "usable": usable_cycles(x, offs, r0, r1),
                     "guide": {"t": [round(float(v), 3) for v in ct[mm] - a], "r": [round(float(v)) for v in cr[mm]]}}
         except HTTPException:
             raise
@@ -662,6 +693,10 @@ def register(app, C):
                 m = np.abs(np.fft.rfft(seg[:e] * win)) + 1e-9
                 edges = np.unique(np.geomspace(4, len(m) - 1, 40).astype(int))
                 return np.array([20 * np.log10(np.mean(m[i:j + 1])) for i, j in zip(edges[:-1], edges[1:])])
+            idle_lo, idle_hi = rt.ENGINE_TYPES[engine]["idle"]
+
+            def outside(med):  # hoe ver (in octaven) buiten het stationaire bereik van het motortype
+                return max(0.0, math.log2(idle_lo * 0.8 / med), math.log2(med / (idle_hi * 1.25)))
             best = None
             t = 0.0
             while t + length <= (b - start) + 1e-6:
@@ -675,14 +710,23 @@ def register(app, C):
                     med = float(np.median(cr[mm]))
                     spread = float((hi_ - lo_) / max(med, 1.0))
                     seam = float(np.mean(np.abs(spec(seg) - spec(seg[-e:]))))
-                    score = spread * 20 + seam / 3.0
+                    score = spread * 20 + seam / 3.0 + outside(med) * 10
                     if best is None or score < best[0]:
                         best = (score, a_, b_, med, spread, seam)
                 t += 0.25
             if best is None:
                 raise ValueError("geen bruikbaar stuk gevonden; controleer cilinders en RPM-schaal")
+            warnings = []
+            if best[4] > IDLE_SPREAD_MAX:
+                warnings.append(f"het toerental in de beste loop varieert {best[4] * 100:.0f} % (goed stationair: onder "
+                                f"{IDLE_SPREAD_MAX * 100:.0f} %): dit stuk is geen vast stationair (koude start, gas geven of "
+                                "verkeerde selectie). Kies bij Idle een stuk waar de motor rustig draait")
+            if outside(best[3]) > 0:
+                warnings.append(f"{best[3]:.0f} rpm ligt buiten het gebruikelijke stationair van dit motortype "
+                                f"({idle_lo}-{idle_hi} rpm): controleer de selectie, het motortype en de RPM-schaal")
             return {"start": round(best[1], 2), "end": round(best[2], 2), "rpm_median": round(best[3]),
-                    "rpm_spread": round(best[4], 3), "seam_db": round(best[5], 1), "length": round(length, 2)}
+                    "rpm_spread": round(best[4], 3), "seam_db": round(best[5], 1), "length": round(length, 2),
+                    "warnings": warnings}
         except HTTPException:
             raise
         except Exception as e:

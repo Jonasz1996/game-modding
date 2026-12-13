@@ -157,7 +157,44 @@ def test_app():
     print("OK   app: back-up op game-pc, diff, herstel, overzicht, tuning-blad")
 
 
+def test_smb_listdir():
+    """SMB-mapoverzicht: de grootte komt uit het overzicht zelf (geen extra stat per bestand; bij mediapc/Cars
+    met 700+ zips kostte dat ruim 10 s voor 'Per auto')."""
+    import types
+    calls = {"stat": 0}
+
+    class Ent:
+        def __init__(self, name, size, d=False):
+            self.name, self._d = name, d
+            self.smb_info = types.SimpleNamespace(end_of_file=size)
+
+        def is_dir(self):
+            return self._d
+
+        def stat(self):
+            calls["stat"] += 1
+            raise AssertionError("stat() per bestand mag niet meer nodig zijn")
+
+    fake = types.ModuleType("smbclient")
+    fake.register_session = lambda *a, **k: None
+    fake.scandir = lambda path, **k: iter([Ent(".", 0, True), Ent("B.zip", 1234), Ent("a", 0, True), Ent("A.zip.bak", 99)])
+    old = sys.modules.get("smbclient")
+    sys.modules["smbclient"] = fake
+    try:
+        from plugins.fh6_cars import SmbFS
+        got = SmbFS("server", "c", "u", "p").listdir("mediapc/Cars")
+    finally:
+        if old is not None:
+            sys.modules["smbclient"] = old
+        else:
+            sys.modules.pop("smbclient", None)
+    assert [(e.name, e.is_dir, e.size) for e in got] == [("a", True, 0), ("A.zip.bak", False, 99), ("B.zip", False, 1234)], got
+    assert calls["stat"] == 0
+    print("OK   SMB-mapoverzicht zonder stat per bestand")
+
+
 if __name__ == "__main__":
     test_pure()
+    test_smb_listdir()
     test_app()
     print("OK: alle handling-game-tests geslaagd")

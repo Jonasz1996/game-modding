@@ -133,8 +133,34 @@ def curve(x, cyl, engine="petrol", rpm_max=12000, octave="auto", **track_kw):
     return {"times": t, "rpms": raw * 2.0 ** k, "octave": int(k), "octave_confidence": sure, "octave_note": note}
 
 
-def detect_regions(times, rpms):
-    """Idle / Acc / Dec uit de curve. Drempels volgen het bereik van de opname (geen vaste 1200 rpm)."""
+def level_at(x, times, win=0.04):
+    """Niveau (dB, RMS over `win` s) van opname x (48 kHz) op de gegeven tijdstippen."""
+    x = np.asarray(x, dtype=float)
+    if not len(x):
+        return np.full(len(times), -120.0)
+    env = np.sqrt(np.maximum(uniform_filter1d(x * x, max(1, int(win * SR)), mode="nearest"), 0.0))
+    i = np.clip((np.asarray(times, dtype=float) * SR).astype(int), 0, len(x) - 1)
+    return 20 * np.log10(env[i] + 1e-6)
+
+
+def audible_mask(level_db, ok=None, below=30.0):
+    """Punten waar de motor hoorbaar is: niveau hoogstens `below` dB onder het luide deel (p95). Een stille
+    staart (einde van een video, motor uit, wegfading) telt zo niet als stationair."""
+    if level_db is None:
+        return None
+    lv = np.asarray(level_db, dtype=float)
+    ref = lv[ok] if ok is not None and np.any(ok) else lv
+    if not len(ref):
+        return None
+    return lv >= float(np.percentile(ref, 95)) - below
+
+
+def detect_regions(times, rpms, level_db=None, engine="petrol"):
+    """Idle / Acc / Dec uit de curve. Drempels volgen het bereik van de opname (geen vaste 1200 rpm).
+
+    level_db (optioneel, zie level_at): stille stukken tellen niet mee voor idle. Idle moet ook binnen het
+    stationaire bereik van het motortype liggen (ondergrens 0,75 x het laagste idle), anders wint een stille
+    staart onderaan de curve (bv. 339 rpm aan het einde van een video terwijl de motor op ~620 rpm draait)."""
     t = np.asarray(times, dtype=float)
     r = np.asarray(rpms, dtype=float)
     if len(t) < 10:
@@ -143,7 +169,11 @@ def detect_regions(times, rpms):
     sm = uniform_filter1d(r, max(1, int(round(0.25 / dt))), mode="nearest")
     lr = np.log(np.maximum(sm, 1.0))
     rate = uniform_filter1d(np.gradient(lr, t), max(1, int(round(0.5 / dt))), mode="nearest")  # 1/s (log)
-    lo, hi = float(np.percentile(sm, 3)), float(np.percentile(sm, 99))
+    aud = audible_mask(level_db)
+    if aud is None or aud.sum() < 10:
+        aud = np.ones(len(t), dtype=bool)
+    idle_lo, idle_hi = ENGINE_TYPES.get(engine, ENGINE_TYPES["petrol"])["idle"]
+    lo, hi = float(np.percentile(sm[aud], 3)), float(np.percentile(sm[aud], 99))
 
     def blocks(mask, gap=0.3):
         idx = np.where(mask)[0]
@@ -153,7 +183,8 @@ def detect_regions(times, rpms):
         return [b for b in np.split(idx, cut) if len(b)]
 
     idle = None
-    flat = (np.abs(rate) < 0.04) & (sm < lo * 1.3 + 50)
+    lo_i = max(lo, idle_lo * 0.75)
+    flat = (np.abs(rate) < 0.04) & aud & (sm >= idle_lo * 0.75) & (sm < lo_i * 1.3 + 50) & (sm <= idle_hi * 1.5)
     for b in sorted(blocks(flat), key=len, reverse=True):
         if (t[b[-1]] - t[b[0]]) >= 0.5:
             idle = {"start": round(float(t[b[0]]), 2), "end": round(float(t[b[-1]]), 2),
@@ -199,6 +230,14 @@ def segment_rpm(times, rpms, start, end, edge=0.3):
 # past (lijnen hoog, tussenposities laag). Het patroon ligt vast in absolute zin: bij de helft of het dubbele
 # van het echte toerental valt een deel van de tanden in dalen. Daarna kiest Viterbi een vloeiend pad, met
 # ruimte voor snelle toerentalsprongen (gas geven in vrij: ~5x per seconde).
+#
+# Afstelling op 292 tests uit 25 RST-banken (echte motoren, toerental exact bekend; scenario's sweep/schakelen/
+# terugval, storingen schoon/ruis/wind/telefoon): binnen 3 % van het echte toerental
+#   oude curve()                                     15 %
+#   curve2 Bn 0,6 / Dm 0,8, zonder dechirp, B 5      73 %
+#   curve2 Bn 0,6 / Dm 0,8, dechirp 2, B 4           55 %  (beter bij snel gas geven, slechter op V8/V12)
+#   curve2 Bn 1,0 / Dm 1,2, dechirp 2, B 4           78 %  <- standaard (V8 76 %, V12 73 %, wind 60 %)
+# De resterende fouten zitten vooral te laag (x0,5 / x0,25) of zijn stukken van een curve die fout zitten.
 from scipy.signal import resample_poly, butter as _butter, sosfiltfilt as _sosfiltfilt  # noqa: E402
 
 FS2 = 16000
@@ -215,7 +254,7 @@ def _prep16(x):
     return y / (np.std(y) + 1e-9)
 
 
-def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=0.8, Bn=0.6, P=0.5, low_gap=6.0,
+def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=1.2, Bn=1.0, P=0.5, low_gap=6.0,
                    clip=(-15.0, 30.0), local_floor=True, rate=None):
     """Past-score per frame en toerental, berekend in het ordedomein.
 
@@ -427,7 +466,7 @@ def _prim(c, o_lo, o_hi):
     return v[(v >= o_lo) & (v <= o_hi)]
 
 
-def lattice_scores(D, B_seg, cyl, factors=SC_FACTORS, o_lo=0.75, o_hi=40.0, wF=1.0, wP=1.0, wR=1.5, wL=0.5):
+def lattice_scores(D, B_seg, cyl, factors=SC_FACTORS, o_lo=0.75, o_hi=40.0, wF=0.0, wP=0.0, wR=2.0, wL=1.0):
     """Hoe goed past 'echt toerental = c x curve' bij het ordespectrum, voor elke factor c (alles in dB).
 
     Natuurkunde: een viertakt heeft alleen lijnen op veelvouden van zijn cyclusfrequentie, nooit ertussen.
@@ -438,7 +477,11 @@ def lattice_scores(D, B_seg, cyl, factors=SC_FACTORS, o_lo=0.75, o_hi=40.0, wF=1
       FC (ontsteking): lijnen op N x c x h sterker dan halverwege N x c x (h - 1/2). Met het aantal cilinders:
          een te hoog toerental mist de oneven ontstekingslijnen.
       LC (rooster): alle veelvouden van c min halverwege (de oude maat).
-    G = wF x FC + wP x P - wR x R + wL x LC. Alle factoren over hetzelfde ordebereik."""
+    G = wF x FC + wP x P - wR x R + wL x LC. Alle factoren over hetzelfde ordebereik.
+
+    Gewichten afgesteld op 980 gevallen uit 49 echte RST-opnames (ware curve x 0,25 / 1/3 / 0,5 / 1 / 2): met
+    alleen R en LC (wR 2, wL 1) en de grens uit scale_check kiest dit 100 % van de keren de juiste schaal; de
+    vroegere mix met FC en P (1 / 1 / 1,5 / 0,5) haalde 95 % bij een juiste curve en maar 76 % bij x0,25."""
     N = max(1, int(cyl))
     out = {}
     for c in factors:
@@ -629,7 +672,9 @@ def _runs(mask, t, gap):
 def detect_regions2(times, rpms, conf=None, level_db=None, engine="petrol", max_list=5):
     """Idle / Acc / Dec uit een curve van curve2, met de zekerheid per punt.
 
-    Idle: het langste vlakke stuk (>= 0,8 s) onderaan het toerentalbereik dat bij het motortype past.
+    Idle: het langste vlakke stuk (>= 0,8 s) onderaan het toerentalbereik dat bij het motortype past. Stille
+    stukken (level_db meer dan 30 dB onder het luide deel) en alles onder 0,75 x het laagste idle van het
+    motortype tellen niet mee.
     Acc / Dec: stukken waarin het toerental duidelijk stijgt of daalt (korte haperingen tot 0,15 s overbrugd).
     Van alle kandidaten wint het stuk met het grootste toerentalbereik dat ook lang genoeg duurt: een rustige
     sweep van 1500 naar 6500 rpm levert veel meer bruikbare cycli op dan een tik op het gas in 0,4 s.
@@ -649,8 +694,13 @@ def detect_regions2(times, rpms, conf=None, level_db=None, engine="petrol", max_
     good = c > 0.15
     if good.sum() < 10:
         good = np.ones_like(good)
-    lo_ref = float(np.percentile(r[good], 5))
+    aud = audible_mask(level_db, good)
+    if aud is None or (good & aud).sum() < 10:
+        aud = np.ones(len(t), dtype=bool)
     idle_lo, idle_hi = ENGINE_TYPES.get(engine, ENGINE_TYPES["petrol"])["idle"]
+    # laagste toerental waar de motor duidelijk en hoorbaar draait (stille staart / onder idle telt niet)
+    base = good & aud & (r >= idle_lo * 0.75)
+    lo_ref = float(np.percentile(r[base], 5)) if base.sum() >= 10 else float(np.percentile(r[good], 5))
 
     def info(b, kind):
         e = max(1, int(0.2 / dt))
@@ -663,11 +713,14 @@ def detect_regions2(times, rpms, conf=None, level_db=None, engine="petrol", max_
         d["conf"] = round(float(np.mean(c[b])), 2)
         return d
 
-    # idle
-    flat = (np.abs(rate) < 0.08) & good & (r <= max(lo_ref * 1.3, idle_lo)) & (r <= idle_hi * 1.5)
+    # idle: vlak, hoorbaar, en binnen het stationaire bereik van het motortype (ondergrens 0,75 x laagste idle:
+    # een stille staart of een half zo hoog gevolgd stuk onderaan de curve is geen stationair)
+    flat = ((np.abs(rate) < 0.08) & good & aud & (r >= idle_lo * 0.75)
+            & (r <= max(lo_ref * 1.3, idle_lo)) & (r <= idle_hi * 1.5))
     cands = [b for b in _runs(flat, t, 0.2) if t[b[-1]] - t[b[0]] >= 0.8]
     if cands:
-        b = max(cands, key=lambda b: (t[b[-1]] - t[b[0]]) * (1.0 / (1.0 + np.std(np.log(r[b])) * 20)))
+        b = max(cands, key=lambda b: (t[b[-1]] - t[b[0]]) * (1.0 / (1.0 + np.std(np.log(r[b])) * 20))
+                * (0.5 + float(np.mean(c[b]))))
         out["idle"] = info(b, "idle")
 
     def sweeps(mask, kind):

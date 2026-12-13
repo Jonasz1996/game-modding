@@ -689,7 +689,11 @@ def register(app, C):
                     warnings.append(f"De naam zegt {parsed['layout']} ({n} cilinders), maar de bank/instelling heeft {cyl} cilinders.")
         low = name.lower()
         if any(low == str(a).lower() for a in avoid if a):
-            warnings.append("Deze naam is al in gebruik (originele motor of eerdere bank): de build zou die motor overschrijven. Kies een eigen naam.")
+            if re.search(r"_mod_\d+$", low):
+                warnings.append("Deze naam is al in gebruik door een eerdere mod (in de game of als bank): installeren "
+                                "vervangt die versie (met back-up). Wil je beide houden, verhoog dan het nummer (_Mod_2).")
+            else:
+                warnings.append("Deze naam is al in gebruik (originele motor of eerdere bank): de build zou die motor overschrijven. Kies een eigen naam.")
         return problems, warnings, parsed
 
     @app.get("/api/workbench/name-check")
@@ -710,7 +714,11 @@ def register(app, C):
             avoid.append(name)
         problems, warnings, parsed = check_name(name, rcyl, avoid, code)
         base = (name or "").strip()
+        # hoort de naam bij deze auto? (de webinterface vervangt een naam van een vorige auto door het voorstel)
+        tail = re.sub(r"[^A-Za-z0-9]+", "_", str(vehicle or "")).strip("_").lower()
+        for_vehicle = (tail in base.lower()) if (tail and base) else None
         return {"valid": not problems, "problems": problems, "warnings": warnings, "parsed": parsed,
+                "for_vehicle": for_vehicle,
                 "suggestion": suggest_engine_name(vehicle, exhaust),
                 "part": code, "files": [f"{base}_{code}.zip", f"{base}_{code}.xml"] if not problems else [],
                 "car_xml": (re.sub(r"[^A-Za-z0-9._-]+", "_", vehicle) + "-Engine.xml") if vehicle else None}
@@ -799,9 +807,11 @@ def register(app, C):
         except OSError:
             return ""
 
-    def make_advice(built, refs, sources, log_text="", cyl=None, extra=None):
+    def make_advice(built, refs, sources, log_text="", cyl=None, extra=None, part="Exh"):
         """Vertaal de vergelijking build <-> origineel naar concrete voorstellen.
-        Elk voorstel: {severity: hoog|middel|laag, group, title, detail, fix}."""
+        Elk voorstel: {severity: hoog|middel|laag, group, title, detail, fix}. part = het onderdeel waarvan de
+        samples vergeleken zijn (Exh/Eng/Int): voorstellen en herbouwknoppen gaan alleen over dat onderdeel."""
+        part = part if part in ("Exh", "Eng", "Int") else "Exh"
         out = []
         def add(sev, grp, title, detail, fix=None):
             out.append({"severity": sev, "group": grp, "title": title, "detail": detail, "fix": fix})
@@ -887,8 +897,11 @@ def register(app, C):
                 add("hoog", grp, f"{grp}: klankkleur stijgt nauwelijks mee met het toerental",
                     f"Zwaartepunt van het spectrum gaat in de build van {sb[1]:.0f} naar {sb[2]:.0f} Hz, in het origineel van {sr0[1]:.0f} naar {sr0[2]:.0f} Hz. "
                     "Er zit waarschijnlijk veel laag, niet-toerentalgebonden geluid (dreun, wind, achtergrond) in de bron; dat klinkt als idle op elk toerental. "
-                    "Voorstel: herbouw met een hoogdoorlaat (bv. 200-300 Hz) op Eng/Int, of kies een bron waar de motor schoner te horen is.",
-                    {"param": "highpass_hz", "value": 250})
+                    + (f"Voorstel: herbouw met een lichte hoogdoorlaat op de uitlaat ({part}, bv. 80-120 Hz; hoger kost de grondtoon "
+                       "van de uitlaat), of kies een bron waar de motor schoner te horen is." if part == "Exh" else
+                       f"Voorstel: herbouw met een hoogdoorlaat (bv. 200-300 Hz) op {part}, of kies een bron waar de motor "
+                       "schoner te horen is."),
+                    {"param": "highpass_hz", "value": 100 if part == "Exh" else 250, "part": part})
         # 1) RPM-bereik: klopt het toerental/cilinderaantal nog met het origineel?
         for grp in sorted({r["group"] for r in built}):
             b = [r["rpm"] for r in built if r["group"] == grp and r.get("rpm")]
@@ -1024,8 +1037,10 @@ def register(app, C):
                                 "ref_centroid": round(float(np.mean([q["centroid"] for q in rr]))) if rr else None})
             except Exception as e:
                 sources.append({"role": s.get("role"), "error": str(e)[:120]})
-        return {"job": jid, "dir": pdirs[0].name, "built": built, "reference": refs, "summary": summary, "sources": sources,
-                "advice": make_advice(built, refs, sources, _joblog(jid), cyl, idle_extra)}
+        mp = re.search(r"_(Exh|Eng|Int)$", pdirs[0].name.rstrip("/"), re.I)
+        part = mp.group(1).capitalize() if mp else "Exh"
+        return {"job": jid, "dir": pdirs[0].name, "part": part, "built": built, "reference": refs, "summary": summary,
+                "sources": sources, "advice": make_advice(built, refs, sources, _joblog(jid), cyl, idle_extra, part)}
 
     def save_raw(jid, raw):
         """Bewaar de ruwe bronopnames (bv. de YouTube-wav's) bij de build, zodat je ze later opnieuw kunt knippen."""
@@ -1171,8 +1186,11 @@ def register(app, C):
                 raise HTTPException(400, "Ongeldige hoogdoorlaat")
             if not 0 <= hz <= 2000:
                 raise HTTPException(400, "Hoogdoorlaat moet tussen 0 en 2000 Hz liggen")
+            only_hp = str(body.get("highpass_part") or "")
+            if only_hp and only_hp not in config.get("channels", {}):
+                raise HTTPException(400, f"Deze build heeft geen onderdeel {only_hp}")
             for pc, ch in config.get("channels", {}).items():
-                if pc != "Exh" or body.get("highpass_all"):
+                if (pc == only_hp) if only_hp else (pc != "Exh" or body.get("highpass_all")):
                     if hz > 0:
                         ch["eq"] = {**(ch.get("eq") or {}), "highpass": hz}
                     else:

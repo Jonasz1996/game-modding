@@ -17,6 +17,7 @@ Waarom (gemeten met refcompare.py op 25 leesbare RST-zips t.o.v. de _Mod_-zips, 
 
 Alles is circulair voor loops (naad blijft naadloos). De .dat/.txt-structuur blijft zoals FH6 verwacht.
 """
+import math
 import os
 
 import numpy as np
@@ -513,6 +514,18 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
                     'sweep_granules': int(len(dat) - 1), 'sweep_rpm': [round(trs[0]), round(trs[-1])]}
         log(f'  [{ch} {key}] {rep[key]["bruikbaar"]}/{rep[key]["granules_bron"]} granules bruikbaar, '
             f'bereik {lo:.0f}-{hi:.0f} rpm -> sweep {len(dat)-1} granules oplopend {trs[0]:.0f}->{trs[-1]:.0f}')
+        # weinig bruikbaar of veel smaller dan opgegeven: ook als '!'-regel (de webinterface toont die apart)
+        decl = sorted(float(v) for v in (groups[key].get('decl') or ()) if v)
+        why = []
+        if rep[key]['granules_bron'] >= 6 and rep[key]['bruikbaar_pct'] < 50:
+            why.append(f'maar {rep[key]["bruikbaar"]} van {rep[key]["granules_bron"]} cycli bruikbaar')
+        if len(decl) == 2 and decl[1] > decl[0] * 1.3 and math.log(hi / lo) / math.log(decl[1] / decl[0]) < 0.6:
+            why.append(f'bruikbaar bereik {lo:.0f}-{hi:.0f} rpm terwijl de {key}-selectie '
+                       f'{decl[0]:.0f}-{decl[1]:.0f} rpm opgeeft')
+        if why:
+            msg = (f'{ch} {key}: ' + '; '.join(why) + ' (rommelige bron, knallen/wind, of verkeerde cilinders/RPM-schaal)')
+            rep[key]['waarschuwing'] = msg
+            log(f'     ! {msg}')
         thin = [f'{l[0]}({l[3]})' for l in loops if l[3] < min(l[1], 12)]
         if thin:
             log(f'     ! weinig verschillende cycli voor loop(s) {", ".join(thin)}: bron dun bij dat toerental')

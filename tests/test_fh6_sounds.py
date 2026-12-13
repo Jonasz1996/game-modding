@@ -232,6 +232,12 @@ def test_app():
     assert any(b["id"] == res["backup"] and b["label"].startswith("geluid") for b in c.get("/api/game/backups").json())
     rr = c.post("/api/game/restore", json={"id": res["backup"]})
     assert rr.status_code == 200, rr.text
+    # telling per bestand (niet per actie): .bak-kopieen apart, de melding noemt geen 'acties'
+    rj = rr.json()
+    n_back = sum(1 for t, _ in orig.values() if t == "mediapc")
+    assert rj["files_restored"] == n_back and rj["bak_removed"] == len(orig), rj
+    assert rj["files_removed"] == len(orig) - n_back, rj
+    assert "teruggezet" in rj["summary"] and "acties" not in rj["summary"], rj["summary"]
     for code, (tree, raw) in orig.items():
         f = mc / f"{code}-Engine.xml"
         if tree == "mediapc":
@@ -239,6 +245,24 @@ def test_app():
         else:
             assert not f.exists(), "nieuw toegevoegde xml moet weer weg zijn"
         assert not (mc / f"{code}-Engine.xml.bak").exists()
+
+    # installeren (alleen controleren): de melding zegt welke levels de nieuwe motor krijgen
+    jid = "abcdef012345"
+    jcfg = tmp / "data" / "jobs" / jid / "cfg"
+    (jcfg / "out" / "mediapc" / "Audio" / "EngineSynth").mkdir(parents=True)
+    (jcfg / "out" / "mediapc" / "Audio" / "EngineSynth" / "G_V8NM_Test_Mod_1_Exh.zip").write_bytes(b"PK\x05\x06" + b"\0" * 18)
+    (jcfg / "config.json").write_text('{"name": "G_V8NM_Test_Mod_1", "channels": {"Exh": {}}, "vehicle": "CAR_1", '
+                                      '"car": {"engine_xml": "CAR_1-Engine.xml", "levels": ["Stock", "Street", "Sport", "Race"]}}')
+    ri = c.post("/api/game/install", json={"job_id": jid, "dry_run": True, "manifest": False})
+    assert ri.status_code == 200, ri.text
+    eff = ri.json()["effect"]
+    assert eff["levels"] == ["Stock", "Street", "Sport", "Race"] and "alle 4 levels" in eff["text"] \
+        and "Sport- en Race" in eff["text"] and "G_V8NM_Test_Mod_1_Exh" in eff["text"], eff
+    (jcfg / "config.json").write_text('{"name": "G_V8NM_Test_Mod_1", "channels": {"Exh": {}}, '
+                                      '"car": {"engine_xml": "CAR_1-Engine.xml", "levels": ["Stock"]}}')
+    eff = c.post("/api/game/install", json={"job_id": jid, "dry_run": True, "manifest": False}).json()["effect"]
+    assert eff["levels"] == ["Stock"] and "Sport" not in eff["text"], eff
+    assert not (game / "mediapc" / "Audio" / "EngineSynth" / "G_V8NM_Test_Mod_1_Exh.zip").exists(), "dry run schrijft niets"
 
     # csv export -> reset -> import geeft dezelfde toewijzing terug
     csv_text = c.get("/api/sounds/export").text

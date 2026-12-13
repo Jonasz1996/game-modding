@@ -164,14 +164,16 @@ import buildsrc  # noqa: E402
 import core as fcore  # noqa: E402
 
 
-def engine_like(rpm_curve, cyl, sr=48000, seed=1):
-    """Eenvoudige maar realistische testmotor: gelijkmatige ontsteking, kleine verschillen per cilinder, en een
-    vaste klankkleur (gedempte resonanties) per ontsteking. Zo liggen de lijnen zoals bij een echte motor."""
+def engine_like(rpm_curve, cyl, sr=48000, seed=1, var=0.05):
+    """Eenvoudige maar realistische testmotor: gelijkmatige ontsteking, verschillen per cilinder (var), en een
+    vaste klankkleur (gedempte resonanties) per ontsteking. Zo liggen de lijnen zoals bij een echte motor.
+    Echte motoren hebben duidelijke lijnen tussen de ontstekingslijnen (RST-ordeprofielen: bij een I4 staat orde 1
+    maar ~2 dB onder de ontstekingslijn); met var 0,05 zijn die hier veel zwakker dan in het echt."""
     rng = np.random.default_rng(seed)
     phase = np.cumsum(np.asarray(rpm_curve) / 60.0 / sr) * 360.0
     ev = np.floor(phase / (720.0 / cyl))
     idx = np.nonzero(np.diff(ev) > 0)[0] + 1
-    amps = 1 + 0.05 * rng.standard_normal(cyl)
+    amps = 1 + var * rng.standard_normal(cyl)
     t = np.arange(int(0.04 * sr)) / sr
     base = sum(a * np.sin(2 * np.pi * f * t) * np.exp(-d * t) for f, d, a in
                ((110, 30, 1.0), (240, 60, 0.6), (520, 120, 0.35), (1300, 300, 0.2), (2600, 600, 0.1)))
@@ -194,7 +196,7 @@ rg = rpmtrack.detect_regions2(cv["times"], cv["rpms"], cv["conf"], cv["level_db"
 check("detect_regions2: idle, Acc en Dec gevonden",
       rg["idle"] and rg["acc"] and rg["dec"] and 2.0 <= rg["acc"]["start"] <= 4.0 and 6.0 <= rg["dec"]["start"] <= 8.0, str(rg)[:300])
 blip = np.concatenate([np.full(SRr, 800.0), seg(800, 5500, 0.45), seg(5500, 800, 1.3, 0.5), np.full(SRr, 800.0)])
-xb = engine_like(blip, 4, seed=2)
+xb = engine_like(blip, 4, seed=2, var=0.15)
 cb = rpmtrack.curve2(xb, 4, "petrol")
 a_, b_ = 1.45, 2.75  # terugval na de tik (1,3 s): de oude cyclusdetectie volgt dit niet
 mm = (cb["times"] >= a_ - 0.2) & (cb["times"] <= b_ + 0.2)
@@ -230,6 +232,34 @@ cfgx["out"] = "out_extra"
 r = run_tool("build", "config_extra.json", cwd=work)
 check("build met extra Acc-stuk als bronmateriaal", r.returncode == 0 and "Acc extra 1" in r.stdout
       and any(work.glob("out_extra/mediapc/Audio/EngineSynth/*.zip")), (r.stdout + r.stderr)[-400:])
+
+# 9. bevindingen uit de eindtest (ModLab, 13-12): idle niet op een stille staart, bruikbare cycli, idle-loop
+# curve zoals bij de video: idle ~620, optrekken, terugval, idle, en een lange stille staart waar de tracker op
+# ~339 rpm blijft hangen (einde van de video). Vroeger koos idle die staart (langste vlakke stuk onderaan).
+tt = np.arange(0, 60, 0.05)
+rr = np.interp(tt, [0, 5, 5.01, 9, 13, 15, 22, 22.01, 60], [620, 620, 620, 6800, 700, 640, 640, 339, 339])
+lv = np.where(tt < 22, -18.0, -62.0)
+old_rg = rpmtrack.detect_regions(tt, rr, lv, "petrol")
+check("oude detectie: idle niet in de stille staart (339 rpm)", old_rg["idle"] and 550 <= old_rg["idle"]["rpm"] <= 700
+      and old_rg["idle"]["end"] <= 22.5, str(old_rg["idle"]))
+loud = np.full(len(tt), -18.0)  # zelfs zonder niveauverschil (bv. muziek in de outro): onder het idle-bereik telt niet
+new_rg = rpmtrack.detect_regions2(tt, rr, np.full(len(tt), 0.8), loud, "petrol")
+check("nieuwe detectie: idle binnen het idle-bereik", new_rg["idle"] and 550 <= new_rg["idle"]["rpm"] <= 700, str(new_rg["idle"]))
+lv2 = rpmtrack.level_at(np.r_[np.ones(SRr), np.zeros(SRr)], [0.5, 1.5])
+check("level_at: geluid en stilte", lv2[0] > -1 and lv2[1] < -100, str(lv2))
+res = client.post("/api/audio/analyze-region", json={"path": str(revp), "start": 3.0, "end": 7.0, "cyl": 6, "rpm_max": ""})
+d = res.json() if res.status_code == 200 else {}
+u = d.get("usable") or {}
+check("analyze-region: bruikbare cycli zoals in de build", res.status_code == 200 and u.get("of") == d.get("granules")
+      and 0 < u.get("n", 0) <= u["of"] and u.get("lo") and u.get("hi") and u["lo"] < u["hi"], res.text[:300])
+res = client.post("/api/audio/best-idle-loop", json={"path": str(revp), "start": 0, "end": 12.5, "length": 2, "cyl": 6})
+d = res.json() if res.status_code == 200 else {}
+check("beste idle-loop: rustig stuk zonder waarschuwing", res.status_code == 200 and d.get("warnings") == []
+      and (d["end"] <= 3.1 or d["start"] >= 12.0) and d["rpm_spread"] < 0.08, res.text[:300])
+res = client.post("/api/audio/best-idle-loop", json={"path": str(revp), "start": 3.0, "end": 8.0, "length": 2, "cyl": 6})
+d = res.json() if res.status_code == 200 else {}
+check("beste idle-loop: waarschuwing als er geen vast stationair in de selectie zit",
+      res.status_code == 200 and any("varieert" in w for w in d.get("warnings", [])), res.text[:300])
 
 print()
 print(f"{len(fails)} fout(en)" if fails else "Alles OK")
