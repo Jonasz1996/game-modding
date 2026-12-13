@@ -295,37 +295,64 @@ def _lag_excess(C, seq, maxlag=12):
     return (max(lag[1:]) - lag[0] if len(lag) > 1 else 0.0), lag[0]
 
 
-def walk_order(t, cand, cycles, rng, tries=60, persist=0.7):
-    """Volgorde van `cycles` cycli uit weinig kandidaten zonder vaste periode.
+def _walk_persistent(n, cycles, rng, persist):
+    """Elke stap naar een buur in de keten; met kans `persist` dezelfde richting, aan de uiteinden omkeren."""
+    pos = int(rng.integers(0, n))
+    d = 1 if rng.random() < 0.5 else -1
+    seq = [pos]
+    for _ in range(cycles - 1):
+        if n == 3:
+            pos = int(rng.choice([i for i in range(3) if i != pos]))
+        else:
+            if rng.random() > persist:
+                d = -d
+            if not 0 <= pos + d < n:
+                d = -d
+            pos += d
+        seq.append(pos)
+    return seq
 
-    De kandidaten staan als keten (chain_order: buren lijken op elkaar). Elke stap gaat naar een buur, met kans
-    `persist` in dezelfde richting; aan de uiteinden keert hij om. Bij 3 kandidaten mag elke andere. Van `tries`
-    pogingen wint die met een naad die ook een burenstap is, de kleinste herhaling (zelfde maat als refcompare) en
-    zoveel mogelijk verschillende cycli."""
+
+def _walk_sweeps(n, cycles, rng):
+    """Eerst de hele keten door (alle cycli gebruikt), daarna heen en weer met keerpunten op een willekeurige plek
+    in het buitenste kwart: geen vaste periode, wel elke stap naar een buur."""
+    q = max(1, n // 4)
+    pos = 0 if rng.random() < 0.5 else n - 1
+    d = 1 if pos == 0 else -1
+    target = n - 1 if d == 1 else 0
+    seq = [pos]
+    while len(seq) < cycles:
+        if pos == target:
+            d = -d
+            target = int(rng.integers(0, q)) if d < 0 else int(rng.integers(n - q, n))
+            if target == pos:
+                target = pos + d
+        pos += d
+        seq.append(pos)
+    return seq
+
+
+def walk_order(t, cand, cycles, rng, tries=60):
+    """Volgorde van `cycles` cycli uit te weinig kandidaten, zonder vaste periode.
+
+    De kandidaten staan als keten (chain_order: buren lijken op elkaar) en elke stap gaat naar een buur (bij 3
+    kandidaten mag elke andere). Twee soorten pogingen: een wandeling die soms omkeert, en heen-en-weer met
+    willekeurige keerpunten (die gebruikt zeker alle cycli). Winnaar: naad ook een burenstap, (bijna) alle cycli
+    gebruikt, kleinste herhaling (zelfde maat als refcompare), dan de meest gelijkende buren."""
     ch = chain_order(t, cand)
     n = len(ch)
     if n == 2:
         return [ch[k % 2] for k in range(cycles)]
     sh = t['sh'][ch]
     C = sh @ sh.T
+    persist = float(np.clip(1 - 1.5 / n, 0.6, 0.9))
     best, best_key = None, None
-    for _ in range(tries):
-        pos = int(rng.integers(0, n))
-        d = 1 if rng.random() < 0.5 else -1
-        seq = [pos]
-        for _ in range(cycles - 1):
-            if n == 3:
-                pos = int(rng.choice([i for i in range(3) if i != pos]))
-            else:
-                if rng.random() > persist:
-                    d = -d
-                if not 0 <= pos + d < n:
-                    d = -d
-                pos += d
-            seq.append(pos)
+    for k in range(tries):
+        seq = _walk_sweeps(n, cycles, rng) if (n >= 5 and k % 2) else _walk_persistent(n, cycles, rng, persist)
         seam_ok = seq[-1] != seq[0] and (n == 3 or abs(seq[-1] - seq[0]) == 1)
         exc, adj = _lag_excess(C, seq)
-        key = (not seam_ok, round(exc, 2), -len(set(seq)), -adj)  # daarna: zoveel mogelijk kandidaten gebruikt
+        deficit = n - len(set(seq))
+        key = (not seam_ok, deficit > n // 8, round(exc, 2), deficit, -adj)
         if best_key is None or key < best_key:
             best, best_key = seq, key
     return [ch[i] for i in best]
