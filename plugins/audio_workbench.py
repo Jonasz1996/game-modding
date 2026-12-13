@@ -387,6 +387,26 @@ def register(app, C):
                 "suggested_name": got.get("suggested_name"), "engine": got["engine"], "zip_tree": got.get("zip_tree"),
                 "xml_tree": got.get("xml_tree"), "xml_only": bool(meta.get("xml_only")), "note": note}
 
+    @app.get("/api/workbench/preview-files")
+    def wb_preview_files(job_id: str):
+        """Preview-samples van een build per onderdeel (voor het A/B-beluisteren)."""
+        if not re.fullmatch(r"[0-9a-f]{12}", job_id or ""):
+            raise HTTPException(400, "Ongeldig job-id.")
+        base = C.JOBS / job_id / "cfg" / "out" / "preview"
+        out = []
+        for d in sorted(base.glob("*/")) if base.is_dir() else []:
+            part = d.name.rsplit("_", 1)[-1]
+            files = []
+            for w in sorted(d.glob("*.wav")):
+                m = re.match(r"^(Acc|Dec)_\d+_(?:Acc|Dec)_(\d+)\.wav$", w.name, re.I)
+                if m:
+                    files.append({"name": w.name, "group": m.group(1).capitalize(), "rpm": int(m.group(2)), "path": str(w)})
+                elif w.name.lower().startswith("idle"):
+                    mi = re.search(r"_(\d{3,5})(?:_ADPCM)?\.wav$", w.name)
+                    files.append({"name": w.name, "group": "Idle", "rpm": int(mi.group(1)) if mi else 0, "path": str(w)})
+            out.append({"part": part, "dir": d.name, "files": files})
+        return out
+
     @app.get("/api/workbench/build-parts")
     def wb_build_parts():
         """Eerder gebouwde mods waarvan een zip beschikbaar is, om opnieuw als basis te gebruiken (stap 02)."""
