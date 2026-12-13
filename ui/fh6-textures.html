@@ -49,18 +49,21 @@ details summary{cursor:pointer}
  <div class="section">
   <h2 data-i18n="sources"></h2>
   <input id="q" data-i18n-ph="search" style="width:100%;margin-bottom:6px">
+  <label class="inl" style="margin-bottom:6px"><input type="checkbox" id="qmod"> <span data-i18n="onlyCustom"></span></label>
   <div class="cars" id="cars"></div>
   <small id="carcount"></small>
  </div>
  <div>
   <div class="section" id="srcbox" style="display:none">
    <div class="row" style="justify-content:space-between"><h2 id="srcname"></h2><span id="srcinfo" class="muted"></span></div>
+   <div class="row" id="carlinks" style="margin-bottom:4px"></div>
    <div class="row" style="margin:6px 0">
     <select id="fkind"><option value="" data-i18n="kAll"></option><option value="color" data-i18n="kColor"></option><option value="light" data-i18n="kLight"></option><option value="normal" data-i18n="kNormal"></option><option value="other" data-i18n="kOther"></option></select>
     <label class="inl"><input type="checkbox" id="fedit" checked> <span data-i18n="onlyEditable"></span></label>
     <span id="tcount" class="muted"></span>
    </div>
    <div class="grid" id="grid"></div>
+   <div class="row" id="pager" style="margin-top:8px"></div>
   </div>
 
   <div class="section" id="detail" style="display:none">
@@ -83,11 +86,13 @@ details summary{cursor:pointer}
      <input type="file" id="upfile" accept="image/png,image/*" style="display:none">
      <button class="pri" id="bstage" data-i18n="stage"></button>
      <button id="bunstage" style="display:none" data-i18n="unstage"></button>
+     <button id="btrial" style="display:none" data-i18n="trial"></button>
     </div>
     <small id="dhint" class="muted"></small>
    </div>
    <div id="dnoedit" class="warn" style="display:none"></div>
    <div id="dmsg"></div>
+   <details id="ingame" class="tip" style="display:none"><summary><b data-i18n="ingameTitle"></b></summary><div data-i18n-html="ingameBody"></div></details>
   </div>
 
   <div class="section" id="batchbox" style="display:none">
@@ -103,8 +108,10 @@ details summary{cursor:pointer}
     <select id="bmethod"><option value="lanczos" data-i18n="mLanczos"></option><option value="ai" data-i18n="mAi"></option></select>
     <select id="bscale"><option value="2">2x</option><option value="4">4x</option></select>
     <label class="inl"><span data-i18n="minSide"></span> <select id="bmin"><option>32</option><option selected>64</option><option>128</option><option>256</option></select> px</label>
-    <button class="pri" id="bbatch" data-i18n="batchGo"></button>
+    <button id="bbplan" data-i18n="batchPlan"></button>
+    <button class="pri" id="bbatch" data-i18n="batchGo" disabled></button>
    </div>
+   <div id="bplanout"></div>
    <div class="bar"><i id="bbar"></i></div><div id="bstate" class="muted"></div>
   </div>
 
@@ -168,10 +175,23 @@ I18N.add({
  confirmClear:{nl:'Alle klaargezette texturen van deze bron wissen?',en:'Clear all staged textures of this source?'},
  tcount:{nl:'{n} texturen',en:'{n} textures'},carcount:{nl:'{n} auto\'s',en:'{n} cars'},
  batchState:{nl:'{d} van {t} klaar{cur}{err}',en:'{d} of {t} done{cur}{err}'},
+ onlyCustom:{nl:'alleen met aangepaste texturen',en:'only with custom textures'},
+ linkSounds:{nl:'🔊 Geluid van deze auto',en:'🔊 Sound of this car'},linkHandling:{nl:'🏎️ Handling van deze auto',en:'🏎️ Handling of this car'},
+ page:{nl:'pagina {p} van {n}',en:'page {p} of {n}'},prev:{nl:'← vorige',en:'← previous'},next:{nl:'volgende →',en:'next →'},
+ trial:{nl:'Proef: alleen deze in de game zetten',en:'Trial: put only this one in the game'},
+ confirmTrial:{nl:'Alleen "{n}" in de game zetten als proef? Er komt eerst een back-up.',en:'Put only "{n}" in the game as a trial? A backup is made first.'},
+ ingameTitle:{nl:'Zo test je het in de game',en:'How to test it in the game'},
+ ingameBody:{nl:`<ol><li>Start de game en kies deze auto in de garage of Autoshow.</li><li>Ga met Photo mode dichtbij het onderdeel (bv. de meters: binnencamera).</li><li>Scherper dan voorheen? Dan pikt de game losse texturen voor deze auto op en kun je meer installeren.</li><li>Niets veranderd of een vreemde texture? Sluit de game en klik "Verwijderen uit de game": het oude bestand komt terug.</li><li>Crasht de game bij het laden van de auto? Ook "Verwijderen uit de game", en meld welke texture het was.</li></ol>`,
+  en:`<ol><li>Start the game and pick this car in the garage or Autoshow.</li><li>Use Photo mode to get close to the part (e.g. gauges: interior camera).</li><li>Sharper than before? Then the game picks up loose textures for this car and you can install more.</li><li>Nothing changed or an odd texture? Close the game and click "Remove from game": the old file comes back.</li><li>Does the game crash when loading the car? Also "Remove from game", and report which texture it was.</li></ol>`},
+ batchPlan:{nl:'Plan tonen',en:'Show plan'},
+ batchPlanOut:{nl:'{n} texturen · nu {now} MB → {after} MB · ongeveer {vram} MB extra videogeheugen · {skip} overgeslagen',en:'{n} textures · now {now} MB → {after} MB · about {vram} MB extra video memory · {skip} skipped'},
+ actRestore:{nl:'terugzetten (stond er al)',en:'restore (was already there)'},actRemove:{nl:'verwijderen',en:'remove'},actNone:{nl:'staat er niet meer',en:'no longer there'},
+ foreign:{nl:'bestaat al: wordt bewaard en bij verwijderen teruggezet',en:'already exists: kept and restored on removal'},
+ changed:{nl:'sindsdien gewijzigd',en:'changed since'},
  newCap:{nl:'nieuw: {w}x{h} ({m})',en:'new: {w}x{h} ({m})'},
 });
 const $=i=>document.getElementById(i), t=(k,v)=>I18N.t(k,v), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let CARS=[],EXTRA=[],SRC=null,LIST=null,SEL=null,PLAN=null,UNPLAN=null;
+let CARS=[],EXTRA=[],SRC=null,LIST=null,SEL=null,PLAN=null,UNPLAN=null,STATUS=null,PAGE=0,BPLAN=null;const PER=36;
 const REASON={xbox:['Xbox-formaat (getegeld)','Xbox format (tiled)'],header:['onbekende header','unknown header'],transcoding:['getranscodeerd','transcoded'],volume:['volume/array','volume/array'],format:['formaat niet schrijfbaar','format not writable'],layout:['onverwachte indeling','unexpected layout'],mips:['mip-tabel klopt niet','mip table mismatch']};
 const reason=r=>I18N.pick(...(REASON[r]||[r,r]));
 async function api(u,o){const r=await fetch(u,o);let j=null;try{j=await r.json()}catch(e){}if(!r.ok)throw new Error((j&&j.detail)||r.status);return j}
@@ -180,19 +200,22 @@ const q=s=>encodeURIComponent(s);
 function msg(el,txt,cls){$(el).innerHTML=txt?`<div class="${cls||'muted'}" style="margin-top:6px">${esc(txt)}</div>`:''}
 
 async function loadStatus(){
- try{const s=await api('/api/textures/status');EXTRA=s.extra_sources||[];$('src').textContent=s.source;
-  const a=s.ai||{};$('aistate').innerHTML=!a.configured?`<span class="muted">${t('aiOff')}</span>`:a.ok?`<span class="ok">${t('aiOk')}</span>`:`<span class="bad">${t('aiBad')}</span>`;
-  if(a.url&&!$('aiurl').value)$('aiurl').value=a.url;renderCars()}catch(e){$('src').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+ try{STATUS=await api('/api/textures/status');EXTRA=STATUS.extra_sources||[];$('src').textContent=STATUS.source;
+  const a=STATUS.ai||{};if(a.url&&!$('aiurl').value)$('aiurl').value=a.url;renderAi();renderCars()}catch(e){$('src').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+function renderAi(){if(!STATUS)return;const a=STATUS.ai||{};$('aistate').innerHTML=!a.configured?`<span class="muted">${t('aiOff')}</span>`:a.ok?`<span class="ok">${t('aiOk')}</span>`:`<span class="bad">${t('aiBad')}</span>`}
+function customSet(){const m=new Map();if(STATUS){(STATUS.staged||[]).forEach(x=>m.set(x.src,(m.get(x.src)||'')+'·'));(STATUS.installed||[]).forEach(x=>m.set(x.src,'✓'))}return m}
 async function loadCars(){try{CARS=await api('/api/textures/cars')}catch(e){CARS=[];$('carcount').textContent=e.message}renderCars()}
 function renderCars(){
- const f=$('q').value.toLowerCase();
- const items=[...EXTRA.map(s=>({src:s,name:s.slice(6),extra:true})),...CARS].filter(c=>!f||c.name.toLowerCase().includes(f));
- $('cars').innerHTML=items.slice(0,800).map(c=>`<div data-src="${esc(c.src)}" class="${c.src===SRC?'sel':''}"><b>${esc(c.name)}</b>${c.size?`<small>${(c.size/1e6).toFixed(0)} MB</small>`:''}</div>`).join('');
+ const f=$('q').value.toLowerCase(),cm=customSet(),only=$('qmod').checked;
+ const items=[...EXTRA.map(s=>({src:s,name:s.slice(6),extra:true})),...CARS].filter(c=>(!f||c.name.toLowerCase().includes(f))&&(!only||cm.has(c.src)));
+ $('cars').innerHTML=items.slice(0,800).map(c=>{const m=cm.get(c.src);return `<div data-src="${esc(c.src)}" class="${c.src===SRC?'sel':''}"><b>${esc(c.name)}</b>${m?` <span class="${m==='✓'?'ok':'warn'}" title="${m==='✓'?t('installed'):t('staged')}">${m==='✓'?'✓':'●'}</span>`:''}${c.size?`<small>${(c.size/1e6).toFixed(0)} MB</small>`:''}</div>`}).join('');
  $('carcount').textContent=t('carcount',{n:CARS.length});
  $('cars').querySelectorAll('div').forEach(d=>d.onclick=()=>openSrc(d.dataset.src));
 }
 async function openSrc(src){
- SRC=src;SEL=null;renderCars();$('detail').style.display='none';$('srcbox').style.display='';$('srcname').textContent=src.split('/').pop();
+ if(src!==SRC)PAGE=0;SRC=src;SEL=null;BPLAN=null;$('bplanout').innerHTML='';$('bbatch').disabled=true;renderCars();
+ const car=src.startsWith('media/Cars/')?src.slice(11,-4):'';
+ $('carlinks').innerHTML=car?`<a href="/fh6-sounds.html?car=${q(car)}">${t('linkSounds')}</a><a href="/fh6-handling.html?car=${q(car)}">${t('linkHandling')}</a>`:'';$('detail').style.display='none';$('srcbox').style.display='';$('srcname').textContent=src.split('/').pop();
  $('grid').innerHTML=`<span class="muted">${t('working')}</span>`;$('plan').innerHTML='';$('ilog').style.display='none';
  try{LIST=await api('/api/textures/list?src='+q(src))}catch(e){$('grid').innerHTML=`<span class="bad">${esc(e.message)}</span>`;return}
  $('srcinfo').textContent=`${(LIST.zip_bytes/1e6).toFixed(1)} MB · → ${LIST.target_example?LIST.target_example.split('/').slice(0,3).join('/')+'/…':''}`;
@@ -202,11 +225,15 @@ function renderGrid(){
  const k=$('fkind').value,ed=$('fedit').checked;
  const rows=LIST.textures.filter(x=>(!k||x.kind===k)&&(!ed||x.editable));
  $('tcount').textContent=t('tcount',{n:rows.length});
- $('grid').innerHTML=rows.map(x=>`<div class="tile ${x.installed?'installed':x.staged?'staged':''} ${x.editable?'':'off'} ${SEL&&SEL.path===x.path?'sel':''}" data-p="${esc(x.path)}">
+ const pages=Math.max(1,Math.ceil(rows.length/PER));if(PAGE>=pages)PAGE=pages-1;
+ $('pager').innerHTML=pages>1?`<button id="pprev" ${PAGE?'':'disabled'}>${t('prev')}</button><span class="muted">${t('page',{p:PAGE+1,n:pages})}</span><button id="pnext" ${PAGE<pages-1?'':'disabled'}>${t('next')}</button>`:'';
+ if(pages>1){$('pprev').onclick=()=>{PAGE--;renderGrid()};$('pnext').onclick=()=>{PAGE++;renderGrid()}}
+ $('grid').innerHTML=rows.slice(PAGE*PER,PAGE*PER+PER).map(x=>`<div class="tile ${x.installed?'installed':x.staged?'staged':''} ${x.editable?'':'off'} ${SEL&&SEL.path===x.path?'sel':''}" data-p="${esc(x.path)}">
   ${x.installed?`<span class="badge ok">${t('installed')}</span>`:x.staged?`<span class="badge warn">${t('staged')}</span>`:''}
   ${x.readable?`<img loading="lazy" class="chk" src="/api/textures/tex.png?max=160&src=${q(SRC)}&path=${q(x.path)}" alt="">`:`<div style="aspect-ratio:1;display:flex;align-items:center;justify-content:center" class="muted">${esc(reason(x.reason))}</div>`}
   <div class="n">${esc(x.name)}</div><div class="m">${x.width||'?'}x${x.height||'?'} · ${esc(x.format||'')}</div></div>`).join('');
  $('grid').querySelectorAll('.tile').forEach(d=>d.onclick=()=>select(d.dataset.p));
+ $('grid').querySelectorAll('img').forEach(i=>i.onerror=()=>{i.replaceWith(Object.assign(document.createElement('div'),{className:'muted',style:'aspect-ratio:1',textContent:'!'}))});
 }
 function select(p){
  SEL=LIST.textures.find(x=>x.path===p);if(!SEL)return;renderGrid();
@@ -219,7 +246,8 @@ function select(p){
  showNew();hint();
 }
 function showNew(){
- const st=SEL.staged;$('dnewfig').style.display=st?'':'none';$('bunstage').style.display=st?'':'none';
+ const st=SEL.staged;$('dnewfig').style.display=st?'':'none';$('bunstage').style.display=st?'':'none';$('btrial').style.display=st?'':'none';
+ $('ingame').style.display=(st||SEL.installed)?'':'none';
  ['dnewdl','dnewbin'].forEach(i=>$(i).style.display=st?'':'none');
  if(st){const i=SEL.staged_info||{},b=`src=${q(SRC)}&path=${q(SEL.path)}`;$('dnew').src=`/api/textures/staged.png?max=680&${b}&t=${Date.now()}`;
   $('dnewcap').textContent=t('newCap',{w:i.width,h:i.height,m:i.method});$('dnewdl').href=`/api/textures/staged.png?download=1&${b}`;$('dnewbin').href=`/api/textures/staged.swatchbin?${b}`}
@@ -238,38 +266,50 @@ async function stage(){
   const r=await post('/api/textures/stage',body);SEL.staged=true;SEL.staged_info=r;msg('dmsg',t('done'),'ok');showNew();renderGrid();
  }catch(e){msg('dmsg',e.message,'bad')}finally{$('bstage').disabled=false}
 }
+async function trial(){
+ try{const p=await post('/api/textures/install',{src:SRC,paths:[SEL.path],dry_run:true});
+  if(p.game_running===true)throw new Error(t('running'));
+  if(!confirm(t('confirmTrial',{n:SEL.name})+(p.files[0]&&p.files[0].foreign?'\n'+t('foreign'):'')))return;
+  const r=await post('/api/textures/install',{src:SRC,paths:[SEL.path],dry_run:false});
+  const keep=SEL.path;await openSrc(SRC);select(keep);loadStatus();msg('dmsg',r.log.join(' · '),'ok');$('ingame').style.display='';$('ingame').open=true}catch(e){msg('dmsg',e.message,'bad')}}
 async function unstage(){try{await post('/api/textures/unstage',{src:SRC,path:SEL.path});SEL.staged=false;showNew();renderGrid()}catch(e){msg('dmsg',e.message,'bad')}}
 let btimer=null;
+function batchOpts(){return {src:SRC,kinds:[...document.querySelectorAll('.bk:checked')].map(x=>x.value),method:$('bmethod').value,scale:+$('bscale').value,min_side:+$('bmin').value}}
+async function batchPlan(){
+ try{BPLAN=await post('/api/textures/batch',{...batchOpts(),dry_run:true});const mb=v=>(v/1e6).toFixed(1);
+  $('bplanout').innerHTML=`<div style="margin:6px 0">${esc(t('batchPlanOut',{n:BPLAN.count,now:mb(BPLAN.bytes_now),after:mb(BPLAN.bytes_after),vram:mb(BPLAN.vram_extra),skip:BPLAN.skipped.length}))}</div>`+
+   (BPLAN.files.length?`<details><summary class="muted">${BPLAN.files.length} texturen</summary><table>${BPLAN.files.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.width}x${x.height} → ${x.new_width}x${x.new_height}</td><td>${esc(x.format)}</td><td>${(x.new_bytes/1e6).toFixed(2)} MB</td></tr>`).join('')}</table></details>`:'');
+  $('bbatch').disabled=!BPLAN.count}catch(e){$('bplanout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
 async function batch(){
- const kinds=[...document.querySelectorAll('.bk:checked')].map(x=>x.value);
- try{await post('/api/textures/batch',{src:SRC,kinds,method:$('bmethod').value,scale:+$('bscale').value,min_side:+$('bmin').value});pollBatch()}catch(e){$('bstate').innerHTML=`<span class="bad">${esc(e.message)}</span>`}
+ try{await post('/api/textures/batch',{...batchOpts(),dry_run:false});$('bbatch').disabled=true;pollBatch()}catch(e){$('bstate').innerHTML=`<span class="bad">${esc(e.message)}</span>`}
 }
 async function pollBatch(){
  clearTimeout(btimer);const b=await api('/api/textures/batch');if(b.state==='idle')return;
  $('bbar').style.width=(b.total?100*b.done/b.total:0)+'%';
  $('bstate').innerHTML=esc(t('batchState',{d:b.done||0,t:b.total||0,cur:b.current?' · '+b.current:'',err:(b.errors||[]).length?' · '+b.errors.length+I18N.pick(' fout(en)',' error(s)'):''}))+(b.error?` <span class="bad">${esc(b.error)}</span>`:'')+((b.errors||[]).length?`<pre>${esc(b.errors.join('\n'))}</pre>`:'');
- $('bbatch').disabled=b.state==='running';
- if(b.state==='running')btimer=setTimeout(pollBatch,1200);else if(b.src===SRC)openSrc(SRC);
+ if(b.state==='running')$('bbatch').disabled=true;
+ if(b.state==='running')btimer=setTimeout(pollBatch,1200);else if(b.src===SRC&&b.finished&&Date.now()/1000-b.finished<5){openSrc(SRC);loadStatus()}
 }
 function planTable(p,title){
  const mb=((p.bytes||0)/1e6).toFixed(1);
  return `${p.game_running?`<div class="bad">${t('running')}</div>`:''}<div style="margin:6px 0">${esc(title||t('planHead',{n:p.files.length,mb,src:p.source||''}))}</div>
-  <table><tr><th>texture</th><th>→ mediapc</th><th></th></tr>${p.files.map(x=>`<tr><td>${esc(x.name)}${x.width?` <small>${x.width}x${x.height}</small>`:''}</td><td><small>${esc(x.target)}</small></td><td>${x.exists?`<span class="warn">${I18N.pick('bestaat al','exists')}</span>`:''}</td></tr>`).join('')}</table>`;
+  <table><tr><th>texture</th><th>→ mediapc</th><th></th></tr>${p.files.map(x=>`<tr><td>${esc(x.name)}${x.width?` <small>${x.width}x${x.height}</small>`:''}</td><td><small>${esc(x.target)}</small></td><td>${x.action?`<span class="${x.action==='restore'?'warn':''}">${t(x.action==='restore'?'actRestore':x.action==='remove'?'actRemove':'actNone')}</span>${x.changed?` <span class="bad">${t('changed')}</span>`:''}`:x.foreign?`<span class="warn">${t('foreign')}</span>`:''}</td></tr>`).join('')}</table>`;
 }
 async function showPlan(){try{PLAN=await post('/api/textures/install',{src:SRC,dry_run:true});$('plan').innerHTML=planTable(PLAN);$('binstall').disabled=!PLAN.files.length||PLAN.game_running===true}catch(e){$('plan').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
 async function doInstall(){if(!PLAN||!confirm(t('confirmInstall',{n:PLAN.files.length})))return;$('binstall').disabled=true;
- try{const r=await post('/api/textures/install',{src:SRC,dry_run:false});$('ilog').style.display='';$('ilog').textContent=r.log.join('\n');openSrc(SRC)}catch(e){$('ilog').style.display='';$('ilog').textContent=e.message}}
+ try{const r=await post('/api/textures/install',{src:SRC,dry_run:false});$('ilog').style.display='';$('ilog').textContent=r.log.join('\n');openSrc(SRC);loadStatus()}catch(e){$('ilog').style.display='';$('ilog').textContent=e.message}}
 async function unPlan(){try{UNPLAN=await post('/api/textures/uninstall',{src:SRC,dry_run:true});$('plan').innerHTML=planTable(UNPLAN,UNPLAN.files.length+I18N.pick(' bestand(en)',' file(s)'));$('buninstall').disabled=!UNPLAN.files.length}catch(e){$('plan').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
 async function doUninstall(){if(!confirm(t('confirmUninstall')))return;$('buninstall').disabled=true;
- try{const r=await post('/api/textures/uninstall',{src:SRC,dry_run:false});$('ilog').style.display='';$('ilog').textContent=r.log.join('\n');openSrc(SRC)}catch(e){$('ilog').style.display='';$('ilog').textContent=e.message}}
+ try{const r=await post('/api/textures/uninstall',{src:SRC,dry_run:false});$('ilog').style.display='';$('ilog').textContent=r.log.join('\n');openSrc(SRC);loadStatus()}catch(e){$('ilog').style.display='';$('ilog').textContent=e.message}}
 async function clearStaged(){if(!confirm(t('confirmClear')))return;await post('/api/textures/unstage',{src:SRC,all:true});openSrc(SRC)}
 async function saveAi(){try{await post('/api/textures/config',{upscale_url:$('aiurl').value.trim()});loadStatus()}catch(e){$('aistate').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
 
 $('langsw').innerHTML=I18N.switcher();
-$('q').oninput=renderCars;$('fkind').onchange=renderGrid;$('fedit').onchange=renderGrid;
+$('q').oninput=renderCars;$('qmod').onchange=renderCars;$('btrial').onclick=trial;$('bbplan').onclick=batchPlan;
+document.querySelectorAll('.bk,#bmethod,#bscale,#bmin').forEach(el=>el.onchange=()=>{BPLAN=null;$('bbatch').disabled=true;$('bplanout').innerHTML=''});$('fkind').onchange=renderGrid;$('fedit').onchange=renderGrid;
 $('method').onchange=()=>{if($('method').value==='upload')$('scale').value='1';hint()};$('scale').onchange=hint;
 $('bstage').onclick=stage;$('bunstage').onclick=unstage;$('bbatch').onclick=batch;
 $('bplan').onclick=showPlan;$('binstall').onclick=doInstall;$('bunplan').onclick=unPlan;$('buninstall').onclick=doUninstall;$('bclear').onclick=clearStaged;$('aisave').onclick=saveAi;
-I18N.onchange(()=>{renderCars();if(LIST)renderGrid();if(SEL){select(SEL.path)}});
+I18N.onchange(()=>{renderAi();if(SRC)$('carlinks').querySelectorAll('a').forEach((a,i)=>a.textContent=t(i?'linkHandling':'linkSounds'));renderCars();if(LIST)renderGrid();if(SEL){select(SEL.path)}});
 loadStatus();loadCars();pollBatch().catch(()=>{});
 </script></body></html>

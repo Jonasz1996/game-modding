@@ -367,4 +367,5 @@ async function saveSheet(extra){const o=$('tuneSel').value;if(!o)return;const ba
  try{renderSheet(await post('/api/tuning/sheet/'+o,{name:$('tuneName').value,code:$('tuneCode').value,notes:$('tuneNotes').value,base,own,...(extra||{})}));say('tuneOut','<span class="ok">Opgeslagen.</span>');loadSheets()}catch(e){say('tuneOut',esc(e.message),'bad')}}
 async function delSheet(){const o=$('tuneSel').value;if(!o||!confirm('Tuning-blad van deze auto verwijderen?'))return;
  try{await api('/api/tuning/sheet/'+o,{method:'DELETE'});$('tuneBox').classList.add('hidden');loadSheets()}catch(e){say('tuneOut',esc(e.message),'bad')}}
+{const c=new URLSearchParams(location.search).get('car');if(c){$('carsQ').value=c;const b=document.querySelector('.tabs button[data-tab="cars"]');if(b)b.click()}}
 </script></body></html>

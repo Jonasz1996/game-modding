@@ -185,4 +185,5 @@ async function rescan(prefix){
  catch(e){msg('applyOut',esc(prefix)+' scan: '+esc(e.message),'bad')}
  await load()}
 load();backups();
+{const c=new URLSearchParams(location.search).get('car');if(c){$('q').value=c;if(typeof page!=='undefined')page=1}}
 </script></body></html>
