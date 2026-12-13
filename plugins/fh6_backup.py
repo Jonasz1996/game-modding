@@ -39,7 +39,8 @@ SECTIONS = {
 BACKUP_DIR = "ModLab-backups"
 # Gerichte back-ups (en herstel) mogen alleen hier komen: mediapc/ en de bestanden van Universal Radio (fh6_radio)
 # naast forzahorizon6.exe. Nooit de game-exe of andere bestanden in de hoofdmap.
-ROOT_EXTRA_FILES = {"version.dll", "splashscreen.png", "appwindowsplash.bmp"}  # splash: fh6_branding
+ROOT_EXTRA_FILES = {"version.dll", "splashscreen.png", "appwindowsplash.bmp",  # splash: fh6_branding
+                    "zipmanifest.user.xml"}  # fh6_map: kaart als zip
 ROOT_EXTRA_DIRS = ("fh6-radio/",)
 
 

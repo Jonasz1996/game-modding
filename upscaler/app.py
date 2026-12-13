@@ -1,4 +1,7 @@
-"""ModLab-AI-worker (ex-upscaler): kleine GPU-service voor de AI-box (CT 151), beheerd vanuit ModLab (/ai.html).
+"""ModLab-AI-worker (ex-upscaler): kleine GPU-service voor een AI-box met NVIDIA-GPU, beheerd vanuit ModLab (/ai.html).
+
+Configuratie (env): WORKER_PORT (7860), AI_WORKER_TOKEN (leeg = geen sleutel; anders vereist op alles behalve
+/health, als 'Authorization: Bearer <token>'), UPSCALE_TILE, UPSCALE_MODEL, DEMUCS_MODEL, CUDA_VISIBLE_DEVICES.
 
 Contract met ModLab (plugins/fh6_textures.py):
   GET  /health                       -> 200 {"ok": true, "model": ..., "device": ...}
@@ -37,7 +40,22 @@ TILE = int(os.environ.get("UPSCALE_TILE", "512"))
 PAD = 16
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
-app = FastAPI(title="ModLab upscaler")
+VERSION = os.environ.get("WORKER_VERSION", "dev")
+TOKEN = os.environ.get("AI_WORKER_TOKEN", "").strip()
+
+app = FastAPI(title="ModLab AI-worker", version=VERSION)
+
+
+@app.middleware("http")
+async def _auth(request, call_next):
+    """Met AI_WORKER_TOKEN: alles behalve /health vraagt de sleutel (vergelijking in constante tijd)."""
+    if TOKEN and request.url.path != "/health":
+        import hmac
+        from fastapi.responses import JSONResponse
+        got = request.headers.get("authorization", "")
+        if not hmac.compare_digest(got.encode(), ("Bearer " + TOKEN).encode()):
+            return JSONResponse({"detail": "sleutel ontbreekt of klopt niet (AI_WORKER_TOKEN)"}, status_code=401)
+    return await call_next(request)
 _model = None
 _lock = threading.Lock()   # één taak tegelijk op de GPU
 _busy = False
@@ -88,7 +106,8 @@ def unload():
 @app.get("/health")
 def health():
     ok = os.path.isfile(MODEL_PATH)
-    out = {"ok": ok, "model": os.path.relpath(MODEL_PATH, MODEL_DIR), "device": DEVICE, "loaded": _model is not None,
+    out = {"ok": ok, "version": VERSION, "auth": bool(TOKEN), "model": os.path.relpath(MODEL_PATH, MODEL_DIR),
+           "device": DEVICE, "loaded": _model is not None,
            "busy": _busy, "gpu": torch.cuda.get_device_name(0) if DEVICE == "cuda" else None,
            "audio": _has_audio(), "audio_loaded": _demucs.model is not None}
     if DEVICE == "cuda":

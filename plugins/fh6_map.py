@@ -11,10 +11,16 @@ Wat er in de game staat (gecontroleerd op FH6, 13-12-2026):
       richtingspunt (spelersicoon). Eén icoon voor alle auto's (niet per auto).
   media/UI/Textures/Data_Bound/HUD.zip -> Chevron.swatchbin (28x16 BC7, de HUD-pijl)
 
-Alles gaat via FH6 Textures (C.textures_stage / C.textures_install): ModLab schrijft losse bestanden in mediapc/
-(bv. mediapc/UI/Textures/Data_Bound/Map_Brio_Summer/3-3-3.swatchbin), media/ blijft onaangeroerd, met back-up,
-geweigerd als de game draait, en het verschijnt in Mijn eigen kopieën (soort Textuur) om terug te zetten.
-zipmanifest.user.xml wordt niet aangeraakt.
+Klaarzetten gaat via FH6 Textures (C.textures_stage). Installeren:
+  - kaart (standaard, sinds 13-12-2026 23:46): als volledige zip. Losse tegels in
+    mediapc/UI/Textures/Data_Bound/Map_Brio_<seizoen>/ gaven in de game een zwarte kaart met alleen de straten
+    (de tegels zelf waren byte voor byte in orde). Nu: een kopie van de originele Map_Brio_<seizoen>.zip met
+    dezelfde 85 namen en volgorde, alleen de tegels vervangen, als mediapc/UI/Textures/Data_Bound/Map_Brio_<seizoen>.zip
+    met een regel in zipmanifest.user.xml (vers gelezen, alleen toevoegen; zoals de werkende audiomods en
+    community-RST-zips in mediapc). Eventuele losse tegels van een eerdere installatie worden weggehaald.
+    mode="loose" = de oude manier (losse bestanden).
+  - spelersicoon: los bestand via FH6 Textures (C.textures_install).
+media/ blijft onaangeroerd, altijd eerst een back-up, geweigerd als de game draait.
 """
 from __future__ import annotations
 
@@ -47,6 +53,80 @@ CELL = 128
 CHEVRON_SRC = "media/UI/Textures/Data_Bound/HUD.zip"
 CHEVRON_MEMBER = "Chevron.swatchbin"
 LIB_RE = re.compile(r"[0-9a-f]{16}")
+MANIFEST = "zipmanifest.user.xml"
+ZIP_PRIORITY = 80
+
+
+def zip_target(src):
+    """media/UI/.../Map_Brio_Summer.zip -> mediapc/UI/.../Map_Brio_Summer.zip"""
+    return "mediapc/" + src[len("media/"):]
+
+
+def build_zip(orig: bytes, repl: dict) -> bytes:
+    """Kopie van de originele zip: zelfde namen, volgorde en methode; leden uit repl ({naam: bytes}) vervangen.
+    Elk lid in repl moet in het origineel bestaan (anders zou de game een onbekende tegel krijgen)."""
+    import zipfile
+    zin = zipfile.ZipFile(io.BytesIO(orig))
+    names = [i.filename for i in zin.infolist()]
+    extra = set(repl) - set(names)
+    if extra:
+        raise HTTPException(400, f"niet in de originele zip: {', '.join(sorted(extra)[:5])}")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zout:
+        for i in zin.infolist():
+            data = repl[i.filename] if i.filename in repl else zin.read(i)
+            zi = zipfile.ZipInfo(i.filename, date_time=i.date_time)
+            zi.compress_type = i.compress_type if i.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) \
+                else zipfile.ZIP_DEFLATED
+            zi.external_attr = i.external_attr
+            zout.writestr(zi, data)
+    return buf.getvalue()
+
+
+def manifest_entry(zip_bytes: bytes, rel: str, priority=ZIP_PRIORITY):
+    """(pad, regel) voor zipmanifest.user.xml, zelfde vorm als vendor/fh6synth/zipmanifest.entry."""
+    import struct
+    e = zip_bytes.rfind(b"PK\x05\x06")
+    if e < 0:
+        raise HTTPException(500, "geen geldige zip gebouwd")
+    n, size, off = struct.unpack_from("<HII", zip_bytes, e + 10)
+    p = ("game:\\" + rel.replace("/", "\\")).lower()
+    return p, (f'  <Zip version="1" path="{p}" priority="{priority}" dirstart="{off}" '
+               f'dirsize="{size + 22}" direntries="{n}" />')
+
+
+def manifest_add(raw: bytes, entries):
+    """Alleen toevoegen of de eigen regel bijwerken; andere regels blijven letterlijk staan. BOM blijft.
+    -> (nieuwe bytes, toegevoegd, bijgewerkt)"""
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    text = raw.decode("utf-8-sig")
+    nl = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(nl)
+    added = changed = 0
+    for path, line in entries:
+        idx = next((k for k, l in enumerate(lines) if f'path="{path}"' in l), None)
+        if idx is not None:
+            if lines[idx].strip() != line.strip():
+                lines[idx] = line
+                changed += 1
+            continue
+        end = next((k for k in range(len(lines) - 1, -1, -1) if "</ZipFiles>" in lines[k]), None)
+        if end is None:
+            raise HTTPException(502, f"{MANIFEST}: </ZipFiles> niet gevonden, niet aangepast")
+        lines.insert(end, line)
+        added += 1
+    new = nl.join(lines).encode("utf-8")
+    return (b"\xef\xbb\xbf" + new if bom else new), added, changed
+
+
+def manifest_drop(raw: bytes, paths):
+    """Alleen de eigen regels (deze paden) weghalen."""
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    text = raw.decode("utf-8-sig")
+    nl = "\r\n" if "\r\n" in text else "\n"
+    keep = [l for l in text.split(nl) if not any(f'path="{p}"' in l for p in paths)]
+    new = nl.join(keep).encode("utf-8")
+    return b"\xef\xbb\xbf" + new if bom else new
 
 # 'satelliet': minder verzadigd en iets meer contrast, zoals echte (Sentinel-2/Landsat) true-colour beelden;
 # 'origineel' laat de kleuren zoals ze zijn (handig met een eigen referentiebeeld)
@@ -306,9 +386,12 @@ def register(app, C):
         mine = {src: len(files) for src, files in inst.items()
                 if src in {x["src"] for x in seasons} | {SHEET_SRC, CHEVRON_SRC}}
         meta_of = tex("staged_meta")
+        zips_ = load_state().get("zips", {})
         parts = {
             "map": {"staged": [x["season"] for x in seasons if meta_of(x["src"])],
-                    "installed": [x["season"] for x in seasons if inst.get(x["src"])]},
+                    "installed": [x["season"] for x in seasons if inst.get(x["src"]) or x["src"] in zips_],
+                    "installed_as": {x["season"]: ("zip" if x["src"] in zips_ else "loose")
+                                     for x in seasons if inst.get(x["src"]) or x["src"] in zips_}},
             "marker": {"staged": SHEET_MEMBER in meta_of(SHEET_SRC),
                        "installed": SHEET_MEMBER in inst.get(SHEET_SRC, {})},
         }
@@ -460,11 +543,141 @@ def register(app, C):
             return [SHEET_SRC]
         raise HTTPException(400, "wat: map of marker")
 
+    def staged_tiles(src):
+        """{tegelnaam: bytes} van de klaargezette tegels van één seizoen (FH6 Textures-map op de server)."""
+        key = src[len("media/"):-len(".zip")]
+        d = C.DATA / "textures" / "staged" / key
+        out = {}
+        for m in sorted(tex("staged_meta")(src)):
+            p = d / m
+            if p.is_file():
+                out[m] = p.read_bytes()
+        return out
+
+    def original_zip(f, src):
+        """Originele zip: de kopie op de server (eerste installatie), anders uit media/ (en dan meteen bewaren)."""
+        for b in reversed(load_state().get("orig_backups", [])):
+            p = root / "originals" / b["id"] / src
+            if src in b.get("srcs", []) and p.is_file():
+                return p.read_bytes()
+        real = f.find(src)
+        if not real:
+            raise HTTPException(404, f"{src} niet gevonden in de game-map")
+        data = f.read_bytes(real)
+        if len(data) != f.size(real):
+            raise HTTPException(502, f"{src} onvolledig gelezen")
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        dst = root / "originals" / stamp / src
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(data)
+        st = load_state()
+        st["orig_backup_srcs"] = sorted(set(st.get("orig_backup_srcs", [])) | {src})
+        st.setdefault("orig_backups", []).append({"id": stamp, "srcs": [src], "when": time.time()})
+        save_state(st)
+        return data
+
+    def write_file(f, rel, data):
+        with G.open_write(f, rel) as out:
+            out.write(data)
+        if f.size(rel) != len(data):
+            raise HTTPException(502, f"controle mislukt: {rel} heeft na het schrijven een andere grootte")
+
+    def install_zip(srcs, dry):
+        """Kaart als volledige zip in mediapc + regel in zipmanifest.user.xml (zie de uitleg bovenaan)."""
+        f = fs()
+        inst = tex("installed")()
+        plan = []
+        for src in srcs:
+            tiles_ = staged_tiles(src)
+            if not tiles_:
+                continue
+            tgt = zip_target(src)
+            real = f.find(src)
+            plan.append({"src": src, "target": tgt, "tiles": len(tiles_), "exists": bool(f.find(tgt)),
+                         "loose": len(inst.get(src, {})), "size": f.size(real) if real else 0})
+        if not plan:
+            raise HTTPException(400, "nog niets klaargezet: eerst 'Klaarzetten'")
+        mreal = f.find(MANIFEST)
+        running = G.game_running(f)
+        out = {"what": "map", "mode": "zip", "dry_run": dry, "files": plan, "manifest": MANIFEST if mreal else None,
+               "game_running": running,
+               "note": "kaart als volledige zip + regel in zipmanifest.user.xml; losse tegels worden weggehaald",
+               "results": [{"files": plan + ([{"target": MANIFEST, "size": 0}] if mreal else []),
+                            "game_running": running}]}
+        if dry:
+            return out
+        if not mreal:
+            raise HTTPException(404, f"{MANIFEST} niet gevonden in de game-map: zonder die regel laadt de game de zip niet")
+        G.refuse_if_running(f)
+        if not getattr(C, "backup_to_game", None):
+            raise HTTPException(503, "Back-up alles is niet geladen: ModLab installeert niets zonder back-up")
+        rels = [p["target"] for p in plan] + [MANIFEST]
+        for p in plan:
+            rels += [x["target"] for x in inst.get(p["src"], {}).values()]
+        bid = C.backup_to_game(rels, f"kaart als zip ({len(plan)} seizoen(en))")["id"]
+        built, ents = [], []
+        for p in plan:
+            data = build_zip(original_zip(f, p["src"]), staged_tiles(p["src"]))
+            ents.append(manifest_entry(data, p["target"]))
+            built.append((p, data))
+        raw = f.read_bytes(mreal)       # vers gelezen, vlak voor het schrijven
+        (root / f"zipmanifest_{bid}.xml").write_bytes(raw)
+        new, added, changed = manifest_add(raw, ents)
+        st = load_state()
+        zst = st.setdefault("zips", {})
+        for (p, data), (path, _) in zip(built, ents):
+            write_file(f, p["target"], data)
+            zst[p["src"]] = {"target": p["target"], "manifest_path": path, "size": len(data), "backup": bid,
+                             "installed": time.time()}
+            save_state(st)
+        if added or changed:
+            write_file(f, mreal, new)
+        loose = []
+        for p in plan:   # losse tegels van de oude manier weghalen (zitten in de back-up)
+            if inst.get(p["src"]):
+                loose.append(tex("uninstall")({"src": p["src"], "dry_run": False}))
+        n_loose = sum(len(r.get("files", [])) for r in loose)
+        log = [f"back-up (game-pc): {bid}"] + [f"geschreven: {p['target']} ({len(d) / 1e6:.1f} MB, {p['tiles']} tegels)"
+                                                for p, d in built]
+        log.append(f"{MANIFEST}: {added} regel(s) toegevoegd, {changed} bijgewerkt")
+        if n_loose:
+            log.append(f"{n_loose} losse tegel(s) van de vorige installatie weggehaald")
+        return {**out, "backup": bid, "backups": [bid], "manifest_added": added, "manifest_changed": changed,
+                "loose_removed": n_loose, "results": [{"files": out["results"][0]["files"], "log": log}]}
+
+    def uninstall_zip(srcs, dry):
+        f = fs()
+        st = load_state()
+        zst = st.get("zips", {})
+        todo = [(s, zst[s]) for s in srcs if s in zst]
+        files = [{"src": s, "target": z["target"], "action": "remove", "size": z.get("size", 0)} for s, z in todo]
+        out = {"what": "map", "mode": "zip", "dry_run": dry, "files": files, "game_running": G.game_running(f)}
+        if dry or not todo:
+            return out
+        G.refuse_if_running(f)
+        mreal = f.find(MANIFEST)
+        bid = C.backup_to_game([z["target"] for _, z in todo] + ([MANIFEST] if mreal else []), "kaart-zip verwijderd")["id"]
+        if mreal:
+            raw = f.read_bytes(mreal)
+            new = manifest_drop(raw, [z["manifest_path"] for _, z in todo])
+            if new != raw:
+                write_file(f, mreal, new)
+        for s, z in todo:
+            if f.find(z["target"]):
+                f.remove(z["target"])
+            zst.pop(s, None)
+        save_state(st)
+        return {**out, "backup": bid, "log": [f"back-up (game-pc): {bid}"] + [f"verwijderd: {z['target']}" for _, z in todo]
+                + [f"{MANIFEST}: eigen regel(s) weggehaald"]}
+
     @app.post("/api/map/install")
     def install(body: dict):
-        """dry_run (standaard): plan. Anders: losse bestanden in mediapc via FH6 Textures, met back-up."""
+        """dry_run (standaard): plan. Kaart: als volledige zip (mode 'zip', standaard) of losse tegels ('loose').
+        Spelersicoon: los bestand via FH6 Textures. Altijd met back-up."""
         what = str(body.get("what") or "map")
         dry = bool(body.get("dry_run", True))
+        if what == "map" and str(body.get("mode") or "zip") == "zip":
+            return install_zip(srcs_for(what, body.get("seasons")), dry)
         meta_of = tex("staged_meta")
         srcs = [s for s in srcs_for(what, body.get("seasons")) if meta_of(s)]
         if not srcs:
@@ -506,12 +719,16 @@ def register(app, C):
     def uninstall(body: dict):
         what = str(body.get("what") or "map")
         dry = bool(body.get("dry_run", True))
+        zip_res = uninstall_zip(srcs_for(what, body.get("seasons")), dry) if what == "map" else None
         inst = tex("installed")()
         srcs = [s for s in srcs_for(what, body.get("seasons")) if inst.get(s)]
         if what == "marker":
             srcs = [s for s in srcs if SHEET_MEMBER in inst.get(s, {})]
         out = [tex("uninstall")({"src": s, "dry_run": dry, **({"paths": [SHEET_MEMBER]} if what == "marker" else {})})
                for s in srcs]
-        return {"what": what, "dry_run": dry, "results": out}
+        if zip_res and zip_res["files"]:
+            out = [zip_res] + out
+        return {"what": what, "dry_run": dry, "results": out, "zip": zip_res,
+                "game_running": (zip_res or {}).get("game_running")}
 
     C.map_tiles = tiles

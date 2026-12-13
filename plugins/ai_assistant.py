@@ -231,7 +231,7 @@ def register(app, C):
         url = load()["worker"]["url"].rstrip("/")
         if url:
             try:
-                A.http_json("POST", url + "/unload", timeout=20)
+                A.http_json("POST", url + "/unload", timeout=20, headers=A.worker_headers())
             except Exception:
                 pass
 
@@ -302,7 +302,7 @@ def register(app, C):
         if load().get("free_vram"):
             free_ollama()
         url = load()["worker"]["url"].rstrip("/")
-        r = A.http_json("POST", url + "/upscale", timeout=900,
+        r = A.http_json("POST", url + "/upscale", timeout=900, headers=A.worker_headers(),
                         files={"image": ("in.png", src.read_bytes(), "image/png")}, data={"scale": str(prm["scale"])})
         if r.status_code in (500, 503) and "out of memory" in r.text.lower():
             raise A.AIBusy("te weinig vrij VRAM (CUDA out of memory); de taak wacht en probeert het opnieuw")
@@ -337,7 +337,7 @@ def register(app, C):
             dest = clean_target(p, prm["voice"], prm["denoise"])
             if not dest.is_file():
                 with open(p, "rb") as fh:
-                    r = A.http_json("POST", url + "/audio/clean", timeout=900,
+                    r = A.http_json("POST", url + "/audio/clean", timeout=900, headers=A.worker_headers(),
                                     files={"audio": (Path(p).name, fh.read(), "audio/wav")},
                                     data={"voice": "1" if prm["voice"] else "0", "denoise": str(prm["denoise"])})
                 if r.status_code == 404:
@@ -701,7 +701,7 @@ def register(app, C):
             return {"reachable": False, "configured": h.get("configured", False)}
         models = []
         try:
-            r = A.http_json("GET", load()["worker"]["url"].rstrip("/") + "/models", timeout=5)
+            r = A.http_json("GET", load()["worker"]["url"].rstrip("/") + "/models", timeout=5, headers=A.worker_headers())
             if r.status_code == 200:
                 models = r.json().get("models", [])
         except A.AIUnavailable:
@@ -716,7 +716,7 @@ def register(app, C):
         if not url:
             raise HTTPException(400, "worker-adres niet ingesteld")
         try:
-            r = A.http_json("POST", url + "/" + action, json=body or {}, timeout=60)
+            r = A.http_json("POST", url + "/" + action, json=body or {}, timeout=60, headers=A.worker_headers())
         except A.AIUnavailable:
             return {"ok": False, "unreachable": True, "msg_nl": UNREACHABLE["nl"], "msg_en": UNREACHABLE["en"]}
         health.forget()

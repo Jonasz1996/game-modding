@@ -2,6 +2,7 @@
 
 Bronscheiding wordt nagebootst: de nep-scheider weet welk deel 'stem' is. Getest wordt wat ModLab
 belooft: motorgeluid blijft (grondtoon en harmonischen), stem en ruis gaan eruit, vorm en lengte blijven."""
+import re
 import sys
 from pathlib import Path
 
@@ -136,6 +137,26 @@ check("worker: denoise > 1 -> 400", wc.post("/audio/clean", files={"audio": ("a.
                                            data={"denoise": "3"}).status_code == 400)
 h = wc.get("/health").json()
 check("worker: health meldt audio-onderdelen", "audio" in h and "audio_loaded" in h, h)
+check("worker: versie en sleutelstatus in health", "version" in h and h["auth"] is False, h)
+W.TOKEN = "geheim123"
+check("sleutel: /health blijft open", wc.get("/health").status_code == 200)
+check("sleutel: zonder sleutel 401", wc.get("/models").status_code == 401)
+check("sleutel: verkeerde sleutel 401", wc.get("/models", headers={"Authorization": "Bearer fout"}).status_code == 401)
+check("sleutel: juiste sleutel ok", wc.post("/audio/clean", headers={"Authorization": "Bearer geheim123"},
+      files={"audio": ("a.wav", b.getvalue(), "audio/wav")}, data={"voice": "0", "denoise": "0.3"}).status_code == 200)
+check("sleutel: niet in foutmelding", "geheim123" not in wc.get("/models").text)
+W.TOKEN = ""
+import os  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from plugins import ai_core  # noqa: E402
+os.environ.pop("MODLAB_AI_WORKER_TOKEN", None)
+check("ModLab: zonder sleutel geen header", ai_core.worker_headers() == {})
+os.environ["MODLAB_AI_WORKER_TOKEN"] = " abc "
+check("ModLab: sleutel als Bearer-header", ai_core.worker_headers() == {"Authorization": "Bearer abc"})
+os.environ.pop("MODLAB_AI_WORKER_TOKEN")
+txt = "".join((Path(__file__).resolve().parents[1] / "upscaler" / f).read_text() for f in ("compose.yml", "Dockerfile"))
+check("publieke compose/Dockerfile: geen interne IP's of latest-tag",
+      not re.search(r"192\.168|10\.\d+\.\d+\.\d+|\.151|:latest", txt) and "modlab-ai-worker:${WORKER_VERSION:-1.0.0}" in txt)
 
 print()
 print("ALLES OK" if not fails else f"{len(fails)} FOUT(EN): {fails}")
