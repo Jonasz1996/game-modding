@@ -6,6 +6,11 @@ Universele webinterface voor modding-tools. Draait in Docker achter nginx.
 
 - **fh6_audio** — Forza Horizon 6 Engine Audio: RPM-curve-analyse, loop-knip, MS-ADPCM, Freesound-zoeker, automod
 - **reshade** — ReShade preset builder met live preview, INI-editor en bestandsbeheer
+- **fh6_handling** — Forza Horizon 6 handling: live telemetrie via de officiële Data Out (UDP) met tuning-advies, editor voor grip/stuurgevoel per ondergrond (`NatalSurfaceTypes.xml`) en force feedback per stuur, en "Inpakken en installeren" van een automap naar `mediapc/Cars` (zoals FTS Zipper). Versleutelde game-bestanden (o.a. `gamedbRC.slt`) worden bewust niet ontsleuteld. Test: `python tests/test_fh6_handling.py`
+
+### FH6 telemetrie aanzetten
+
+In FH6: Settings → HUD and Gameplay → Data Out = On, IP = de machine waar ModLab draait, poort 5685 (`MODLAB_TELEMETRY_PORT`, 0 = uit). `docker-compose.yaml` zet UDP 5685 open; staat er een firewall op de server, laat UDP 5685 vanaf de game-pc toe.
 
 ## Architectuur
 
