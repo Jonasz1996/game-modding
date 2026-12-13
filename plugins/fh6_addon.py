@@ -133,11 +133,11 @@ def inspect_modzip(data: bytes):
 def register(app, C):
     CFG = C.DATA / "fh6_addon.json"
 
-    def load_cfg():
+    def load_cfg(lang="nl"):
         try:
             return json.loads(CFG.read_text())
         except (OSError, ValueError):
-            return B.default_config("nl")
+            return B.default_config(lang)
 
     def need(attr):
         if not getattr(C, attr, None):
@@ -270,8 +270,9 @@ def register(app, C):
         return out
 
     @app.get("/api/addon/config")
-    def get_config():
-        return {"config": load_cfg(), "actions": {"tile": list(B.TILE_ACTIONS), "page": list(B.PAGE_ACTIONS) + B.TIME_CHOICES},
+    def get_config(lang: str = "nl"):
+        # R5-6: nog niets bewaard -> standaardindeling in de taal van de pagina (in-game teksten NL of EN)
+        return {"config": load_cfg("en" if lang == "en" else "nl"), "saved": CFG.is_file(), "actions": {"tile": list(B.TILE_ACTIONS), "page": list(B.PAGE_ACTIONS) + B.TIME_CHOICES},
                 "icons": list(B.ICONS), "limits": {"items": B.MAX_ITEMS, "pages": B.MAX_PAGES,
                                                      "tiles": B.MAX_TILES}}
 

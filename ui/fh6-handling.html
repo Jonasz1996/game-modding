@@ -27,6 +27,7 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
 </style></head><body><main>
 <div class="top"><div><h1>🏎️ FH6 Handling</h1><div class="muted">Telemetrie en tuning-advies, ondergrond-grip en force feedback</div></div>
 <a href="/fh6.html">← Forza Horizon 6</a></div>
+<div id="brokenBanner" class="panel" style="display:none;border:2px solid var(--bad,#ff5d5d);font-size:1.05rem"></div>
 <div class="tabs"><button data-tab="tel" class="on">Telemetrie</button><button data-tab="surf">Ondergrond</button><button data-tab="ffb">Force feedback</button><button data-tab="pack">Auto inpakken</button><button data-tab="cars">Per auto</button><button data-tab="tune">Tuning-blad</button><button data-tab="bak">Back-ups</button></div>
 
 <!-- ================================================================ TELEMETRIE -->
@@ -247,6 +248,7 @@ async function loadAnalysis(){try{const sel=$('telCarSel').value;const d=await a
 }catch(e){$('telSummary').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}
 async function telReset(){await post('/api/handling/telemetry/reset',{});loadAnalysis()}
 async function toggleRec(){await post('/api/handling/telemetry/record',{on:!recOn});telTick();loadAnalysis()}
+api('/api/handling/surfaces').then(d=>showBroken(d.mediapc)).catch(()=>{});  // R5-5: meteen zichtbaar, ook buiten het tabblad Ondergrond
 setInterval(telTick,250);setInterval(()=>{if(tab==='tel')loadAnalysis()},5000);telTick();loadAnalysis();
 
 /* ------------------------------------------------------------------ ondergrond */
@@ -256,6 +258,7 @@ async function loadSurf(){try{say('surfStatus','Game-map lezen…','muted');cons
  if(!m.exists)st+='<span class="ok">Geen eigen versie in mediapc: de game gebruikt het origineel.</span>';
  else if(m.valid)st+=`<span class="warn">Er staat al een eigen versie in <code>${esc(m.path)}</code>; die waarden zie je in de kolom "nu".</span>`;
  else st+=`<span class="bad">De versie in <code>${esc(m.path)}</code> is kapot (${esc(m.error)}): de game leest dan mogelijk geen grip-waarden. Installeren vervangt hem door een geldige versie; "Eigen versie verwijderen" zet het origineel terug (met back-up).</span> <button class="danger" onclick="surfRemove()">Kapotte versie weghalen</button>`;
+ showBroken(m);
  say('surfStatus',st,'');renderSurf()}catch(e){say('surfStatus',esc(e.message),'bad')}}
 $('surfAll').onchange=()=>renderSurf();
 function renderSurf(){if(!SURF)return;const all=$('surfAll').checked;const list=SURF.filter(s=>all||s.driving);
@@ -283,6 +286,15 @@ async function surfDownload(){try{await dl('/api/handling/download',{kind:'surfa
 async function surfInstall(){try{const b={kind:'surfaces',edits:clean(EDIT)};const d=await post('/api/handling/install',{...b,dry_run:true});
  if(!confirm('Dit schrijft naar de game-map:\n'+d.files.map(f=>f.target+' ('+f.changes.length+' wijzigingen)').join('\n')+'\n\nEen bestaand bestand gaat eerst naar een back-up op de game-pc. Doorgaan?'))return;
  const r=await post('/api/handling/install',{...b,dry_run:false});say('surfOut',`<span class="ok">Geïnstalleerd.</span> Back-up: ${esc(r.backup)} (${r.where==='game-pc'?'op de game-pc':'op de server'}). Herstart de game om het te testen.`);loadSurf()}catch(e){say('surfOut',esc(e.message),'bad')}}
+// R5-5: kapotte NatalSurfaceTypes.xml groot bovenaan, met de foute regel en "herstel uit media"
+function showBroken(m){const b=$('brokenBanner');if(!b)return;if(!m||!m.exists||m.valid!==false){b.style.display='none';return}
+ const ctx=(m.context||[]).map(l=>`<div${l.n===m.line?' style="background:#4a1f25"':''}><small>${l.n}</small> ${esc(l.text)}</div>`).join('');
+ b.innerHTML=`<b class="bad">⚠ Kapotte ondergrond-instellingen in de game</b><br><code>${esc(m.path)}</code> is geen geldige XML (${esc(m.error)}). De game leest dan mogelijk geen grip-waarden. Vaak komt dit van een mod (bv. via Vortex).`+
+  (ctx?`<pre style="white-space:pre-wrap;margin:8px 0">${ctx}</pre>`:'')+
+  `<button class="primary" onclick="surfRepair()">Herstel uit media (origineel als eigen kopie)</button> <button class="danger" onclick="surfRemove()">Eigen versie weghalen</button> <span id="repairOut"></span>`;
+ b.style.display=''}
+async function surfRepair(){if(!confirm('De kapotte versie vervangen door het origineel uit media (als eigen kopie in mediapc, met back-up van de kapotte)? Sluit eerst de game.'))return;
+ try{const r=await post('/api/handling/repair',{kind:'surfaces'});say('repairOut',r.repaired?`<span class="ok">Hersteld.</span> Back-up: ${esc(r.backup)}`:esc(r.note||''),r.repaired?'':'muted');loadSurf()}catch(e){say('repairOut',esc(e.message),'bad')}}
 async function surfRemove(){if(!confirm('De eigen versie in mediapc/Physics verwijderen (met back-up)? De game gebruikt dan het origineel.'))return;
  try{const r=await post('/api/handling/remove',{kind:'surfaces'});say('surfOut',r.removed?`<span class="ok">Verwijderd.</span> Back-up: ${esc(r.backup)}`:esc(r.note));loadSurf()}catch(e){say('surfOut',esc(e.message),'bad')}}
 
