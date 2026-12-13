@@ -253,4 +253,5 @@ async function ocBackups(){try{const l=(await api('/api/game/backups')).filter(b
 async function ocRestore(id){if(!confirm(P(`Eigen kopieën van ${id} verwijderen en de auto-xml's terugzetten?`,`Remove the own copies of ${id} and restore the car xmls?`)))return;
  try{const r=await api('/api/game/restore',{id});await rescan(`Teruggezet: ${r.summary}.`);ocBackups()}catch(e){alert(e.message)}}
 api('/api/owncopy/status').then(s=>{if(s.state==='running')ocPoll()}).catch(()=>{});ocBackups();
+{const c=new URLSearchParams(location.search).get('car');if(c){$('q').value=c;if(typeof page!=='undefined')page=1}}
 </script></body></html>

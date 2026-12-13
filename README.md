@@ -66,7 +66,9 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   `mediapc/<zipmap>/<pad in de zip>` (zoals community-mods, bv. `mediapc/WeatherTextures/raindrops/swatches/…`), met
   eerst een gerichte back-up op de game-pc; weigert als de game draait, ook weer te verwijderen. Xbox-texturen
   (header-versie 2, getegeld) en versleutelde zips worden alleen herkend. Losse texturen voor auto's zijn nog niet
-  in-game getest. AI: `MODLAB_UPSCALE_URL=http://<gpu-host>:7860` of het adres op de pagina.
+  in-game getest: gebruik eerst 'Proef: alleen deze in de game zetten' (met checklist). Stond er al een bestand (bv. een
+  community-mod), dan bewaart ModLab dat en zet het bij 'Verwijderen' terug. 'Alles opschalen' toont eerst een plan
+  (aantal, MB, extra videogeheugen); maskers en één-kanaals texturen (BC4/R8) tellen als 'overige', niet als kleur. AI: `MODLAB_UPSCALE_URL=http://<gpu-host>:7860` of het adres op de pagina.
   Test: `python tests/test_fh6_textures.py`.
 - **ReShade** (`plugins/reshade.py`): preset-builder met INI-editor en bestandsbeheer.
 - **Audio-bibliotheek**: originele en gemodde bestanden naast elkaar bewaren en vergelijken.
