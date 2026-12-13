@@ -847,7 +847,7 @@ def register(app, C, carindex, fsmod):
         for m in sorted(BACKUPS.glob("*/manifest.json"), reverse=True):
             try:
                 j = json.loads(m.read_text())
-                out.append({"id": j["id"], "job": j.get("job"), "source": j.get("source"),
+                out.append({"id": j["id"], "job": j.get("job"), "label": j.get("label"), "source": j.get("source"),
                             "overwritten": len(j.get("backed_up", [])), "added": len(j.get("added", [])),
                             "restored": bool(j.get("restored")), "error": j.get("error")})
             except (OSError, ValueError, KeyError):
