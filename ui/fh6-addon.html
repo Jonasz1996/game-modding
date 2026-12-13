@@ -72,6 +72,13 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
 
 <div class="section hidden" id="pvBox"><h2 data-i18n="pvT"></h2><div id="pvBody"></div></div>
 
+<div class="section"><h2 data-i18n="mzT"></h2>
+ <p class="muted" data-i18n="mzD"></p>
+ <div id="mzState" class="muted"></div>
+ <div class="row"><input type="file" id="mzFile" accept=".zip"><button id="mzCheck" data-i18n="mzCheck"></button><button class="pri" id="mzInstall" data-i18n="mzInstall"></button><button id="mzRemove" data-i18n="mzRemove"></button></div>
+ <div id="mzOut" style="margin-top:8px"></div>
+</div>
+
 <div class="section"><h2 data-i18n="bakT"></h2>
  <table><thead><tr><th data-i18n="when"></th><th data-i18n="what"></th><th></th></tr></thead><tbody id="bak"></tbody></table></div>
 </main>
@@ -81,8 +88,8 @@ I18N.add({
  subtitle:{nl:'Eigen tab in het pauzemenu en eigen pauzepagina\'s, bovenop de Season Changer-mod',en:'Your own pause-menu tab and pause pages, on top of the Season Changer mod'},
  back:{nl:'← FH6-tools',en:'← FH6 tools'},
  howT:{nl:'Hoe werkt het?',en:'How does it work?'},
- howB:{nl:'<p>De Season Changer-mod (in <code>mediapc</code>) voegt een tab toe aan het pauzemenu en een eigen pagina. Deze addon bouwt daarop verder:</p><ul><li><b>Tab</b>: tot 10 tegels. Elke tegel gebruikt een bestaand commando van het pauzemenu (bv. fotomodus voor weer &amp; tijd, instellingen, drone). De tegel <i>Eigen pagina</i> opent jouw pagina.</li><li><b>Pagina\'s</b>: tot 5 kaarten per pagina (plus Terug). Een kaart wisselt het seizoen, zet het live seizoen terug, opent fotomodus, instellingen, drone, kaart, foto\'s, garage, claxon of statistieken, of opent een subpagina.</li><li><b>Weer na fotomodus</b>: offline blijven het gekozen weer en de tijd staan nadat je fotomodus sluit (jouw aanpassing); online altijd het standaardgedrag.</li></ul><p><b>Installeren</b> schrijft via de game-bron (SMB-share of lokaal) naar <code>mediapc/Stateflow/pause.xml</code>, <code>mediapc/UI/Scenes/Anthem/A_PauseMenu.xaml</code> en <code>A_Placeholder.xaml</code>. De eerste keer worden die drie bewaard als <i>basis</i>; elke installatie bouwt opnieuw vanuit die basis en maakt eerst een back-up. Weigert als de game draait. <b>Verwijderen</b> zet de basis terug.</p><p class="warn">Nog niet in-game getest: subpagina\'s en de nieuwe kaartnamen. Werkt iets niet, zet dan de basis terug met Verwijderen.</p>',
-  en:'<p>The Season Changer mod (in <code>mediapc</code>) adds a tab to the pause menu and a page of its own. This addon builds on it:</p><ul><li><b>Tab</b>: up to 10 tiles. Each tile uses an existing pause-menu command (e.g. photo mode for weather &amp; time, settings, drone). The <i>Own page</i> tile opens your page.</li><li><b>Pages</b>: up to 5 cards per page (plus Back). A card switches the season, restores the live season, opens photo mode, settings, drone, map, photos, garage, horn or stats, or opens a sub-page.</li><li><b>Weather after photo mode</b>: offline, the weather and time you picked stay after you close photo mode (your tweak); online always the stock behaviour.</li></ul><p><b>Install</b> writes through the game source (SMB share or local) to <code>mediapc/Stateflow/pause.xml</code>, <code>mediapc/UI/Scenes/Anthem/A_PauseMenu.xaml</code> and <code>A_Placeholder.xaml</code>. The first time those three are kept as the <i>base</i>; every install rebuilds from that base and makes a backup first. Refuses while the game runs. <b>Uninstall</b> puts the base back.</p><p class="warn">Not tested in-game yet: sub-pages and the new card names. If something does not work, put the base back with Uninstall.</p>'},
+ howB:{nl:'<p>De Season Changer-mod (in <code>mediapc</code>) voegt een tab toe aan het pauzemenu en een eigen pagina. Deze addon bouwt daarop verder:</p><ul><li><b>Tab</b>: tot 10 tegels. Elke tegel gebruikt een bestaand commando van het pauzemenu (bv. fotomodus voor weer &amp; tijd, instellingen, drone). De tegel <i>Eigen pagina</i> opent jouw pagina.</li><li><b>Pagina\'s</b>: tot 9 kaarten per pagina (plus Terug; vanaf 6 kaarten worden ze kleiner). Een kaart wisselt het seizoen, zet het weer (helder, bewolkt, regen, storm) of de tijd, zet verkeer uit of aan (alleen offline; online gebeurt er niets), zet live weer en tijd terug, opent fotomodus, instellingen, drone, kaart, foto\'s, garage, claxon of statistieken, of opent een subpagina.</li><li><b>Weer na fotomodus</b>: offline blijven het gekozen weer en de tijd staan nadat je fotomodus sluit (jouw aanpassing); online altijd het standaardgedrag.</li></ul><p><b>Installeren</b> schrijft via de game-bron (SMB-share of lokaal) naar <code>mediapc/Stateflow/pause.xml</code>, <code>mediapc/UI/Scenes/Anthem/A_PauseMenu.xaml</code> en <code>A_Placeholder.xaml</code>. De eerste keer worden die drie bewaard als <i>basis</i>; elke installatie bouwt opnieuw vanuit die basis en maakt eerst een back-up. Weigert als de game draait. <b>Verwijderen</b> zet de basis terug.</p><p class="warn">Nog niet in-game getest: subpagina\'s, eigen kaartnamen, weer/tijd/verkeer en meer dan 5 kaarten. Werkt iets niet, zet dan de basis terug met Verwijderen.</p>',
+  en:'<p>The Season Changer mod (in <code>mediapc</code>) adds a tab to the pause menu and a page of its own. This addon builds on it:</p><ul><li><b>Tab</b>: up to 10 tiles. Each tile uses an existing pause-menu command (e.g. photo mode for weather &amp; time, settings, drone). The <i>Own page</i> tile opens your page.</li><li><b>Pages</b>: up to 9 cards per page (plus Back; from 6 cards on they get smaller). A card switches the season, sets the weather (clear, cloudy, rain, storm) or the time, turns traffic off or on (offline only; online nothing happens), restores live weather and time, opens photo mode, settings, drone, map, photos, garage, horn or stats, or opens a sub-page.</li><li><b>Weather after photo mode</b>: offline, the weather and time you picked stay after you close photo mode (your tweak); online always the stock behaviour.</li></ul><p><b>Install</b> writes through the game source (SMB share or local) to <code>mediapc/Stateflow/pause.xml</code>, <code>mediapc/UI/Scenes/Anthem/A_PauseMenu.xaml</code> and <code>A_Placeholder.xaml</code>. The first time those three are kept as the <i>base</i>; every install rebuilds from that base and makes a backup first. Refuses while the game runs. <b>Uninstall</b> puts the base back.</p><p class="warn">Not tested in-game yet: sub-pages, custom card names, weather/time/traffic and more than 5 cards. If something does not work, put the base back with Uninstall.</p>'},
  tabT:{nl:'Tab in het pauzemenu',en:'Pause-menu tab'},tabName:{nl:'Naam van de tab',en:'Tab name'},addTile:{nl:'+ tegel',en:'+ tile'},
  action:{nl:'Actie',en:'Action'},heading:{nl:'Titel',en:'Title'},desc:{nl:'Uitleg',en:'Description'},icon:{nl:'Afbeelding',en:'Image'},label:{nl:'Naam op de kaart',en:'Card name'},
  pvTab:{nl:'Voorbeeld van de tab',en:'Tab preview'},
@@ -98,7 +105,8 @@ I18N.add({
  pvT:{nl:'Wat er verandert',en:'What changes'},bakT:{nl:'Back-ups',en:'Backups'},when:{nl:'Wanneer',en:'When'},what:{nl:'Wat',en:'What'},restore:{nl:'Terugzetten',en:'Restore'},
  a_addon_page:{nl:'Eigen pagina',en:'Own page'},a_weather_time:{nl:'Weer & tijd (fotomodus)',en:'Weather & time (photo mode)'},a_settings:{nl:'Instellingen',en:'Settings'},
  a_drone:{nl:'Drone',en:'Drone'},a_photos:{nl:'Foto\'s',en:'Photos'},a_my_cars:{nl:'Mijn auto\'s',en:'My cars'},a_horn:{nl:'Claxon',en:'Horn'},a_stats:{nl:'Statistieken',en:'Stats'},
- a_map:{nl:'Kaart',en:'Map'},a_back_to_game:{nl:'Terug naar de game',en:'Back to the game'},
+ a_map:{nl:'Kaart',en:'Map'},a_time:{nl:'Tijd: {t} (offline)',en:'Time: {t} (offline)'},
+ a_weather_clear:{nl:'Weer: helder (offline)',en:'Weather: clear (offline)'},a_weather_cloudy:{nl:'Weer: bewolkt (offline)',en:'Weather: cloudy (offline)'},a_weather_rain:{nl:'Weer: regen/sneeuw (offline)',en:'Weather: rain/snow (offline)'},a_weather_storm:{nl:'Weer: storm (offline)',en:'Weather: storm (offline)'},a_world_live:{nl:'Live weer en tijd terug',en:'Restore live weather and time'},a_traffic_off:{nl:'Verkeer uit (offline)',en:'Traffic off (offline)'},a_traffic_on:{nl:'Verkeer aan',en:'Traffic on'},a_plates:{nl:'Nummerplaat',en:'License plate'},a_back_to_game:{nl:'Terug naar de game',en:'Back to the game'},
  a_season_spring:{nl:'Seizoen: lente',en:'Season: spring'},a_season_summer:{nl:'Seizoen: zomer',en:'Season: summer'},a_season_autumn:{nl:'Seizoen: herfst',en:'Season: autumn'},
  a_season_winter:{nl:'Seizoen: winter',en:'Season: winter'},a_season_live:{nl:'Live seizoen terug',en:'Restore live season'},a_page:{nl:'Open pagina {p}',en:'Open page {p}'},
  i_spring:{nl:'lente',en:'spring'},i_summer:{nl:'zomer',en:'summer'},i_autumn:{nl:'herfst',en:'autumn'},i_winter:{nl:'winter',en:'winter'},i_none:{nl:'geen',en:'none'},
@@ -112,6 +120,14 @@ I18N.add({
  restored:{nl:'Teruggezet: {f}. Back-up van daarvoor: {b}.',en:'Restored: {f}. Backup from before: {b}.'},
  noChange:{nl:'Niets te veranderen: dit staat er al.',en:'Nothing to change: this is already installed.'},
  confirmUn:{nl:'De bestanden terugzetten naar de basis (zoals vóór de addon)?',en:'Put the files back to the base (as before the addon)?'},
+ foreign:{nl:'Er staat een andere menu-mod in mediapc (bv. Endgame Mod Menu). Verwijder die onderaan eerst voor je de addon installeert.',en:'Another menu mod is in mediapc (e.g. Endgame Mod Menu). Remove it below before you install the addon.'},
+ mzT:{nl:'Menu-mod uit een zip (ongewijzigd)',en:'Menu mod from a zip (unchanged)'},
+ mzD:{nl:'Voor een menu-mod die je zelf gedownload hebt (bv. Endgame Mod Menu van Nexus). ModLab zet de bestanden ongewijzigd in mediapc, met eerst een back-up, en kan ze weer verwijderen. Alleen XML, XAML en swatchbin; dll\'s, exe\'s en scripts worden geweigerd. Zo\'n mod gebruikt dezelfde bestanden als de addon: er staat er altijd maar één tegelijk.',en:'For a menu mod you downloaded yourself (e.g. Endgame Mod Menu from Nexus). ModLab puts the files into mediapc unchanged, makes a backup first, and can remove them again. Only XML, XAML and swatchbin; dlls, exes and scripts are refused. Such a mod uses the same files as the addon: only one of them can be installed at a time.'},
+ mzCheck:{nl:'Controleren',en:'Check'},mzInstall:{nl:'Installeren',en:'Install'},mzRemove:{nl:'Verwijderen',en:'Remove'},
+ mzNone:{nl:'Geen menu-mod via ModLab geïnstalleerd.',en:'No menu mod installed through ModLab.'},mzIs:{nl:'Geïnstalleerd: {n} ({f} bestanden), back-up {b}.',en:'Installed: {n} ({f} files), backup {b}.'},
+ mzOk:{nl:'In orde: {n} bestanden voor mediapc ({s} MB).',en:'OK: {n} files for mediapc ({s} MB).'},mzBad:{nl:'Geweigerd:',en:'Refused:'},mzSkip:{nl:'Overgeslagen:',en:'Skipped:'},
+ mzOver:{nl:'overschrijft',en:'overwrites'},mzNew:{nl:'nieuw',en:'new'},mzAddon:{nl:'Vervangt de addon-bestanden: {f}. De addon kan pas terug na Verwijderen.',en:'Replaces the addon files: {f}. The addon can only come back after Remove.'},
+ mzPick:{nl:'Kies eerst een zip.',en:'Pick a zip first.'},mzDone:{nl:'Geïnstalleerd, back-up {b}.',en:'Installed, backup {b}.'},mzGone:{nl:'Verwijderd: {n}.',en:'Removed: {n}.'},mzConfirm:{nl:'{n} verwijderen en de bestanden van daarvoor terugzetten?',en:'Remove {n} and put the earlier files back?'},
  confirmRe:{nl:'Back-up {b} terugzetten?',en:'Restore backup {b}?'},del:{nl:'weg',en:'remove'},up:{nl:'omhoog',en:'up'},
 });
 const T=(k,v)=>I18N.t(k,v);const $=id=>document.getElementById(id);
@@ -121,7 +137,7 @@ const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json
 let CFG=null,META=null,ST=null;
 $('langsw').innerHTML=I18N.switcher();
 
-function aname(a){return a.startsWith('page:')?T('a_page',{p:a.slice(5)}):T('a_'+a)}
+function aname(a){return a.startsWith('page:')?T('a_page',{p:a.slice(5)}):a.startsWith('time:')?T('a_time',{t:a.slice(5)}):T('a_'+a)}
 function iconSel(v,cls){return `<select class="${cls}">${META.icons.map(i=>`<option value="${i}"${i===v?' selected':''}>${esc(T('i_'+i))}</option>`).join('')}</select>`}
 function renderStatus(){
  const s=ST;if(!s){return}
@@ -131,7 +147,7 @@ function renderStatus(){
  const files=Object.entries(s.files||{}).map(([f,x])=>`<div><code>${esc(x.path)}</code> ${x.exists?`<small>${x.size} B${x.is_installed?' · addon':x.is_basis?' · basis':''}</small>`:`<span class="bad">${T('missing')}</span>`}</div>`).join('');
  $('stat').innerHTML=`<div class="row"><span>${T('src')}: <b>${esc(s.source)}</b></span> · ${run}</div>
   <div class="row" style="margin-top:4px">${d.season_changer?`<span class="ok">✓ ${T('sc')}</span>`:`<span class="bad">${T('noSc')}</span>`} · ${s.installed?`<span class="ok">✓ ${T('inst')}</span>`:`<span>${T('notInst')}</span>`}${s.basis?` · <small>${T('basis',{d:new Date(s.basis_at*1000).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE')})}</small>`:''}</div>
-  ${s.changed_elsewhere&&s.changed_elsewhere.length?`<div class="warn">${T('changed',{f:s.changed_elsewhere.join(', ')})}</div>`:''}
+  ${d.foreign_menu?`<div class="warn">${T('foreign')}</div>`:''}${s.changed_elsewhere&&s.changed_elsewhere.length?`<div class="warn">${T('changed',{f:s.changed_elsewhere.join(', ')})}</div>`:''}
   <div style="margin-top:6px">${files}</div>`;
  $('btnInstall').disabled=$('btnUninstall').disabled=s.game_running===true;
 }
@@ -151,7 +167,7 @@ function render(){
  const ids=CFG.pages.map(p=>p.id);
  const parent={};CFG.pages.forEach(p=>p.items.forEach(it=>{if(String(it.action).startsWith('page:'))parent[it.action.slice(5)]=p.id}));
  $('pages').innerHTML=CFG.pages.map((p,pi)=>{
-  const acts=META.actions.page.concat(ids.filter(x=>x!=='main'&&x!==p.id).map(x=>'page:'+x));
+  const acts=META.actions.page.concat(ids.filter(x=>x!=='main'&&x!==p.id).map(x=>'page:'+x));p.items.forEach(it=>{if(!acts.includes(it.action))acts.push(it.action)});
   const head=p.id==='main'?T('mainPage'):(parent[p.id]?`${T('subOf')} ← ${esc(parent[p.id])}`:`<span class="warn">${T('notLinked')}</span>`);
   return `<div class="page" data-id="${esc(p.id)}"><h3><code>${esc(p.id)}</code> <small>${head}</small><span style="flex:1"></span>
    ${p.items.length<META.limits.items?`<button class="mini" data-addc="${pi}">${T('addCard')}</button>`:''}${p.id!=='main'?` <button class="mini" data-delp="${pi}">${T('delPage')}</button>`:''}</h3>
@@ -191,7 +207,17 @@ $('btnInstall').onclick=async()=>{try{msg('…');const r=await post('/api/addon/
 $('btnUninstall').onclick=async()=>{if(!confirm(T('confirmUn')))return;try{const r=await post('/api/addon/uninstall');msg(T('uninstalled',{n:r.written.length,b:r.backup}),'ok');await refresh()}catch(e){msg(e.message,'bad')}};
 async function loadBackups(){try{const l=await api('/api/addon/backups');$('bak').innerHTML=l.map(b=>`<tr><td>${new Date(b.created*1000).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE')}</td><td>${esc(b.label)}<br><small>${b.files.map(esc).join(', ')}</small></td><td><button class="mini" data-rest="${esc(b.id)}">${T('restore')}</button></td></tr>`).join('')||'<tr><td colspan="3" class="muted">—</td></tr>';
  document.querySelectorAll('[data-rest]').forEach(b=>b.onclick=async()=>{if(!confirm(T('confirmRe',{b:b.dataset.rest})))return;try{const r=await post('/api/addon/restore',{id:b.dataset.rest});msg(T('restored',{f:r.files.join(', '),b:r.auto_backup}),'ok');await refresh()}catch(e){msg(e.message,'bad')}})}catch(e){$('bak').innerHTML=`<tr><td colspan="3" class="bad">${esc(e.message)}</td></tr>`}}
-async function refresh(){ST=await api('/api/addon/status');renderStatus();loadBackups()}
+async function refresh(){ST=await api('/api/addon/status');renderStatus();loadBackups();loadMz()}
+let MZ=null;
+async function loadMz(){try{MZ=(await api('/api/addon/modzip')).installed;$('mzState').textContent=MZ?T('mzIs',{n:MZ.name,f:MZ.files.length,b:MZ.backup}):T('mzNone');$('mzRemove').disabled=!MZ;$('mzInstall').disabled=!!MZ||(ST&&ST.game_running===true)}catch(e){$('mzState').textContent=e.message}}
+function mzForm(){const f=$('mzFile').files[0];if(!f)throw new Error(T('mzPick'));const fd=new FormData();fd.append('file',f);return fd}
+$('mzCheck').onclick=async()=>{try{const r=await api('/api/addon/modzip/inspect',{method:'POST',body:mzForm()});
+ $('mzOut').innerHTML=(r.problems.length?`<div class="bad">${T('mzBad')} ${r.problems.map(esc).join('<br>')}</div>`:`<div class="ok">${T('mzOk',{n:r.files.length,s:(r.total/1e6).toFixed(1)})}</div>`)+
+ (r.touches_addon_files.length?`<div class="warn">${T('mzAddon',{f:r.touches_addon_files.map(esc).join(', ')})}</div>`:'')+
+ (r.skipped.length?`<div class="muted">${T('mzSkip')} ${r.skipped.map(esc).join(', ')}</div>`:'')+
+ `<pre>${r.files.map(x=>esc(x.rel)+'  '+(x.exists?T('mzOver'):T('mzNew'))).join('\n')}</pre>`}catch(e){$('mzOut').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('mzInstall').onclick=async()=>{try{msg('…');const r=await api('/api/addon/modzip/install',{method:'POST',body:mzForm()});msg(T('mzDone',{b:r.backup}),'ok');await refresh()}catch(e){msg(e.message,'bad')}};
+$('mzRemove').onclick=async()=>{if(!MZ||!confirm(T('mzConfirm',{n:MZ.name})))return;try{const r=await post('/api/addon/modzip/uninstall');msg(T('mzGone',{n:r.name}),'ok');await refresh()}catch(e){msg(e.message,'bad')}};
 I18N.onchange(()=>{document.title='ModLab · '+T('title');renderStatus();if(CFG){readForm();render()}loadBackups()});
 (async()=>{const c=await api('/api/addon/config');META=c;CFG=c.config;I18N.apply();render();refresh()})();
 </script></body></html>

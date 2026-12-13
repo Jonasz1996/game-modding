@@ -324,9 +324,26 @@ function initEditor(rec){buildHandles();
  box.addEventListener('mouseleave',()=>{$('wavePos').textContent=''});
  new ResizeObserver(()=>drawFor(rec)).observe(box)}
 function recRoles(r){const g=id=>{const e=r.root&&r.root.querySelector('#'+id);return e&&e.checked};return [['Idle','includeIdle'],['Acc','includeAcc'],['Dec','includeDec']].filter(([n,k])=>g(k)).map(x=>x[0])}
-function updateBadges(){document.querySelectorAll('.recCard').forEach(c=>{const r=recordings.find(x=>x.path===c.dataset.rec);if(!r)return;const roles=recRoles(r),cut=['Idle','Acc','Dec'].filter(k=>splitInfo[k]&&splitInfo[k].path===r.path);c.querySelector('.recBadge').innerHTML=(roles.length?'<span class="ok">knipt: '+roles.join(' + ')+'</span>':'<span class="muted">knipt niets</span>')+(cut.length?' <span class="muted">· al geknipt: '+cut.join(', ')+'</span>':'');c.style.borderColor=cur===r?'#ff7a3c':'';c.style.opacity=r.unused?.6:'';if(r.unused)c.querySelector('.recBadge').innerHTML='<span class="muted">ongebruikt · ingeklapt</span>'})}
+function updateBadges(){document.querySelectorAll('.recCard').forEach(c=>{const r=recordings.find(x=>x.path===c.dataset.rec);if(!r)return;const roles=recRoles(r),cut=['Idle','Acc','Dec'].filter(k=>splitInfo[k]&&splitInfo[k].path===r.path);c.querySelector('.recBadge').innerHTML=(roles.length?'<span class="ok">knipt: '+roles.join(' + ')+'</span>':'<span class="muted">knipt niets</span>')+(cut.length?' <span class="muted">· al geknipt: '+cut.join(', ')+'</span>':'');{const f=roleFit(r);if(f)c.querySelector('.recBadge').insertAdjacentHTML('beforeend',' <small class="fit">· '+fitText(f)+'</small>')}c.style.borderColor=cur===r?'#ff7a3c':'';c.style.opacity=r.unused?.6:'';if(r.unused)c.querySelector('.recBadge').innerHTML='<span class="muted">ongebruikt · ingeklapt</span>'})}
+// K5: per opname zien voor welke rol ze bruikbaar is (na de RPM-curve), en welke opname de beste bron per rol is
+const FIT_MIN={Acc:2.5,Dec:2.0,Idle:1.5};
+function roleFit(r){const d=r===cur?rpmResult:r.rpmResult;if(!d||!d.regions)return null;const R=d.regions,sure=SURE(d.octave_confidence);
+ const dur=x=>x?Math.max(0,(+x.end)-(+x.start)):0,longest=l=>(l||[]).slice().sort((a,b)=>dur(b)-dur(a))[0]||null;
+ const span=x=>x&&x.rpm_start>0&&x.rpm_end>0?Math.abs(Math.log(x.rpm_end/x.rpm_start)):0;
+ const out={sure};
+ for(const [role,x] of [['Acc',longest(R.acc_all||(R.acc?[R.acc]:[]))],['Dec',longest(R.dec_all||(R.dec?[R.dec]:[]))],['Idle',R.idle||null]]){
+  const t=dur(x),ok=!!x&&t>=FIT_MIN[role]&&(role==='Idle'||sure);
+  let why='';if(!x)why=role==='Idle'?'geen stationair stuk':'geen '+role+'-stuk herkend';else if(t<FIT_MIN[role])why=(role==='Acc'?'alleen korte gasstoten':'te kort')+' (langste '+t.toFixed(1)+' s, nodig '+FIT_MIN[role]+' s)';else if(!ok)why='RPM-schaal onzeker';
+  out[role]={ok,dur:t,why,lo:x&&Math.round(Math.min(x.rpm_start||0,x.rpm_end||0)),hi:x&&Math.round(Math.max(x.rpm_start||0,x.rpm_end||0)),
+   score:x?t*(sure||role==='Idle'?1:0.3)*(role==='Idle'?1:(0.3+span(x))):0}}
+ return out}
+function fitText(f){if(!f)return '<span class="muted">bruikbaarheid volgt na de RPM-curve</span>';
+ return ['Acc','Dec','Idle'].map(k=>{const v=f[k];return v.ok?'<span class="ok">'+k+' ✓ '+v.dur.toFixed(1)+' s'+(k!=='Idle'&&v.hi?' ('+v.lo+'–'+v.hi+' rpm)':'')+'</span>':'<span class="warn" title="'+esc(v.why)+'">'+k+' ✗</span>'}).join(' · ')}
+function bestPerRole(){const res={};for(const k of ['Acc','Dec','Idle']){let b=null;for(const r of recordings){if(r.unused)continue;const f=roleFit(r);if(f&&f[k].ok&&(!b||f[k].score>b.s))b={r,s:f[k].score}}res[k]=b&&b.r}return res}
+function bestSummary(){if(recordings.filter(r=>!r.unused).length<2)return '';const b=bestPerRole();if(!Object.values(b).some(Boolean))return '';
+ return '<div class="fileline"><span><b>Beste bron per rol:</b> '+['Acc','Dec','Idle'].map(k=>k+' → '+(b[k]?esc(b[k].label):'<span class="warn">geen geschikte opname</span>')).join(' · ')+'</span></div>'}
 function renderSourceList(){const box=document.getElementById('sourceList');if(!box)return;
- box.innerHTML=recordings.length?recordings.map(r=>'<div class="fileline" style="flex-wrap:wrap;align-items:center;gap:10px'+(r.unused?';opacity:.6':'')+'"><div style="flex:1;min-width:240px"><b>'+esc(r.label)+'</b><br><small class="muted">'+r.dur+' s · '+r.sr+' Hz'+(r.unused?' · ongebruikt':'')+'</small></div><audio controls preload="none" style="height:34px;max-width:360px" src="/api/audio/stream?path='+encodeURIComponent(r.path)+'"></audio><button type="button" data-src-go="'+esc(r.path)+'">Naar editor</button><button type="button" data-src-del="'+esc(r.path)+'">Verwijderen</button></div>').join(''):'<div class="muted">Nog niets geladen. Download een YouTube-opname of upload een bestand.</div>'}
+ box.innerHTML=bestSummary()+(recordings.length?recordings.map(r=>'<div class="fileline" style="flex-wrap:wrap;align-items:center;gap:10px'+(r.unused?';opacity:.6':'')+'"><div style="flex:1;min-width:240px"><b>'+esc(r.label)+'</b><br><small class="muted">'+r.dur+' s · '+r.sr+' Hz'+(r.unused?' · ongebruikt':'')+'</small><br><small class="fit">'+fitText(roleFit(r))+'</small></div><audio controls preload="none" style="height:34px;max-width:360px" src="/api/audio/stream?path='+encodeURIComponent(r.path)+'"></audio><button type="button" data-src-go="'+esc(r.path)+'">Naar editor</button><button type="button" data-src-del="'+esc(r.path)+'">Verwijderen</button></div>').join(''):'<div class="muted">Nog niets geladen. Download een YouTube-opname of upload een bestand.</div>')}
 document.addEventListener('click',e=>{const g=e.target.closest('button[data-src-go]');if(g){const r=recordings.find(x=>x.path===g.dataset.srcGo);if(r){activate(r);r.root.scrollIntoView({behavior:'smooth',block:'start'})}}const d=e.target.closest('button[data-src-del]');if(d)removeRecording(d.dataset.srcDel)});
 function renderRecordings(){recordings.sort((a,b)=>(a.unused?1:0)-(b.unused?1:0));renderSourceList();const cards=document.getElementById('recCards');if(!cards)return;recordings.forEach(r=>r.root.remove());
  cards.innerHTML=recordings.map((r,i)=>'<div class="panel recCard" data-rec="'+esc(r.path)+'"><div class="row" style="align-items:center"><b style="flex:1">'+esc(r.label)+'</b><small class="muted">'+r.dur+' s</small><span class="recBadge"></span><button type="button" data-rec-unused="'+esc(r.path)+'" title="Klapt de editor in en zet de opname onderaan; ze telt niet mee bij de bronkeuze">'+(r.unused?'Toch gebruiken':'Ongebruikt')+'</button><button type="button" data-rec-del="'+esc(r.path)+'">Verwijderen</button></div><div class="recBody" data-i="'+i+'"'+(r.unused?' style="display:none"':'')+'></div></div>').join('')+(recordings.some(r=>r.unused)?'<div class="row"><button type="button" data-rec-delunused="1">Alle ongebruikte opnames verwijderen ('+recordings.filter(r=>r.unused).length+')</button></div>':'')||'<div class="panel muted">Nog geen opname geladen: zoek of upload er een in stap 03. Je kunt er meerdere laden; elke opname krijgt hier een eigen editor.</div>';
@@ -456,6 +473,7 @@ function rpmSummaryText(d){const [lo,hi]=lohi(d.rpms);return d.rpms.length+' RPM
 const rpmSummaryCls=d=>SURE(d.octave_confidence)&&!(d.quality&&d.quality.warnings&&d.quality.warnings.length)?'ok':'warn';
 async function calculateRpm(){try{if(!sourcePath)throw Error('Laad eerst een bronopname.');say('rpmSummary','RPM-curve berekenen… (kan even duren)');const rec=cur,cyl=recCyl(),key=rpmKey();const d=await api('/api/audio/rpm-curve?'+new URLSearchParams({path:sourcePath,cyl,...rpmOpts()}));d.cyl=cyl;d.key=key;
  if(rec){rec.rpmResult=d;rec.rpmWant=null}
+ if(!rec||cur===rec)rpmResult=d;try{renderSourceList();updateBadges()}catch(_){}
  const show=()=>{$('rpmData').textContent=JSON.stringify(d,null,2);say('rpmSummary',rpmSummaryText(d),rpmSummaryCls(d));const fx=scaleFixButton(d);if(fx)$('rpmSummary').appendChild(fx)};
  if(!rec||cur===rec){rpmResult=d;show();drawWave()}else{withRec(rec,show);drawFor(rec)}  // intussen een andere opname gekozen
 }catch(e){say('rpmSummary',e.message,'bad')}}
@@ -469,6 +487,7 @@ async function loadRpmFor(rec,key,bg){
   if(!recordings.includes(rec))return;
   const have=cur===rec?rpmResult:rec.rpmResult;if(have&&have.key!==q.key)return;  // intussen met andere instellingen berekend
   rec.rpmResult=d;rec.rpmWant=null;if(cur===rec)rpmResult=d;
+  try{renderSourceList();updateBadges()}catch(_){}
   withRec(rec,()=>{$('rpmData').textContent=JSON.stringify(d,null,2);say('rpmSummary',rpmSummaryText(d),rpmSummaryCls(d));const fx=scaleFixButton(d);if(fx)$('rpmSummary').appendChild(fx)});drawFor(rec)
  }catch(e){withRec(rec,()=>say('rpmSummary','RPM-curve opnieuw laden mislukt ('+e.message+'): klik op "Bereken RPM".','warn'))}
  finally{rec.rpmLoading=false}}
@@ -491,7 +510,9 @@ const SWEEP_MAX_S=30;
 function guideFor(a,b){if(!rpmResult||rpmResult.key!==rpmKey()||!rpmResult.times)return null;const t=[],r=[];rpmResult.times.forEach((v,i)=>{if(v>=a-.05&&v<=b+.05){t.push(+(v-a).toFixed(3));r.push(rpmResult.rpms[i])}});return t.length>=2?{t,r}:null}
 function extraSegs(segs){const ex=[];if(!$('useExtra')||!$('useExtra').checked||!rpmResult||rpmResult.key!==rpmKey()||!rpmResult.regions)return ex;
  for(const [R,k] of [['Acc','acc'],['Dec','dec']]){const m=segs.find(s=>s.name===R);if(!m)continue;let n=0;
-  for(const c of (rpmResult.regions[k+'_all']||[])){if(n>=3)break;if(c.start<m.end&&c.end>m.start)continue;if(!(c.rpm_start>0&&c.rpm_end>0))continue;n++;ex.push({name:R+'X'+n,role:R,start:+c.start,end:+c.end,rpm_start:c.rpm_start,rpm_end:c.rpm_end})}}
+  // K6: bij Dec eerst de stukken die het hoogst beginnen, zodat de Dec-sweep tot aan het redline kan doorlopen
+  const all=(rpmResult.regions[k+'_all']||[]).slice();if(R==='Dec')all.sort((a,b)=>Math.max(b.rpm_start||0,b.rpm_end||0)-Math.max(a.rpm_start||0,a.rpm_end||0));
+  for(const c of all){if(n>=3)break;if(c.start<m.end&&c.end>m.start)continue;if(!(c.rpm_start>0&&c.rpm_end>0))continue;n++;ex.push({name:R+'X'+n,role:R,start:+c.start,end:+c.end,rpm_start:c.rpm_start,rpm_end:c.rpm_end})}}
  return ex}
 async function splitSource(){try{if(!sourcePath)throw Error('Laad eerst een opname.');const segs=[['Idle','idle','includeIdle'],['Acc','acc','includeAcc'],['Dec','dec','includeDec']].filter(([r,k,c])=>$(c).checked&&+$(k+'End').value>+$(k+'Start').value).map(([r,k])=>({name:r,start:+$(k+'Start').value,end:+$(k+'End').value}));if(!segs.length)throw Error('Vink minstens één segment aan (Idle, Acc of Dec) om uit deze opname te knippen.');
  const sweeps=segs.filter(x=>x.name!=='Idle'),long=sweeps.filter(x=>x.end-x.start>SWEEP_MAX_S),why=[];

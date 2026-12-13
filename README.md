@@ -56,7 +56,11 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   kaarten (seizoen wisselen, live seizoen, snelkoppelingen, subpagina's). Optie: weer en tijd uit fotomodus blijven
   offline staan. Installeert via de game-bron (SMB of lokaal) vanuit een bewaarde basis, met back-up in
   `ModLab-backups/addon/`, weigert als de game draait; Verwijderen zet de basis terug. Gebruikt alleen states die al in
-  `pause.xml` staan, niets online. Test: `python tests/test_fh6_addon.py`.
+  `pause.xml` of in de game zelf zitten, niets online. Kaarten voor weer (helder, bewolkt, regen, storm), tijd van de
+  dag, verkeer uit/aan, nummerplaat en live weer/tijd terug: alleen buiten een netwerksessie (online doet de kaart
+  niets). Tot 9 kaarten per pagina. **Menu-mod uit een zip**: een zelf gedownloade menu-mod (bv. Endgame Mod Menu)
+  ongewijzigd in `mediapc` zetten en weer verwijderen, met back-up; alleen XML/XAML/swatchbin, dll/exe geweigerd.
+  Test: `python tests/test_fh6_addon.py`.
 - **FH6 Radio** (`plugins/fh6_radio.py`, `ui/fh6-radio.html`): installeert de mod **FH6 Universal Radio** (g0ldyy,
   Nexus 215, GPLv3): eigen radiozender via Streamer Mode met YouTube-links, internetradio, eigen muziek, Spotify en
   Jellyfin (dashboard op poort 8420 van de game-pc). Versie 1.1.10 zit ongewijzigd in `vendor/universal-radio/` met
