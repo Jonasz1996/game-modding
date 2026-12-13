@@ -8,7 +8,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
   const browser = await chromium.launch();
-  const ctx = await browser.newContext();
+  const nl = c => c.addInitScript(() => { if (!sessionStorage.getItem('t2')) { sessionStorage.setItem('t2', '1'); localStorage.setItem('modlab-lang', 'nl'); } });
+  const ctx = await browser.newContext({ locale: 'nl-BE' });
+  await nl(ctx);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
@@ -38,7 +40,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(4000);
   const srv = await (await page.request.get(URL + '/api/workbench/session')).json();
   check('U4: sessie op de server', srv.data && srv.data.recs && srv.data.recs.length === 1 && srv.data.recs[0].unused === true, JSON.stringify(srv).slice(0, 200));
-  const ctx2 = await browser.newContext();
+  const ctx2 = await browser.newContext({ locale: 'nl-BE' });
+  await nl(ctx2);
   const p2 = await ctx2.newPage();
   await p2.goto(URL + '/fh6-audio.html');
   await p2.waitForFunction(() => sessReady === true && recordings.length === 1, null, { timeout: 20000 }).catch(() => {});
@@ -70,6 +73,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('U8: Eng/Exh/Int aangevinkt', JSON.stringify(res.boxes) === JSON.stringify(['Eng', 'Exh', 'Int']), JSON.stringify(res));
   check('U8: melding noemt referentie', /Referentie: G_V8_Tst_Eng/.test(res.msg || ''), res.msg);
 
+  // EN: nieuwe teksten vertaald
+  await page.evaluate(() => I18N.set('en'));
+  await page.evaluate(() => pollJob('abcabcabcabc'));
+  await page.waitForFunction(() => /Done · build/.test(document.getElementById('buildState').textContent), null, { timeout: 5000 }).catch(() => {});
+  const en = await page.evaluate(() => ({ bs: document.getElementById('buildState').textContent, btn: document.querySelector('button[data-rec-unused]').textContent, bulk: document.querySelector('button[data-rec-delunused]').textContent }));
+  check('EN: eindstatus en knoppen vertaald', /Done · build .* finished after/.test(en.bs) && /You can now compare or install/.test(en.bs) && en.btn === 'Use anyway' && /Remove all unused recordings/.test(en.bulk), JSON.stringify(en));
   check('geen JavaScript-fouten op de pagina', !errors.length, errors.join(' | '));
   await browser.close();
   console.log(fails.length ? fails.length + ' FOUT: ' + fails.join(', ') : 'Alles OK');
