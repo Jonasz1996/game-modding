@@ -1341,5 +1341,12 @@ I18N.phrases({
 "te weinig vrij VRAM (CUDA out of memory); de taak wacht en probeert het opnieuw": "not enough free VRAM (CUDA out of memory); the task waits and retries",
 "Dec luider (dB)": "Dec louder (dB)",
 "toerental in dit idle-stuk loopt #% uiteen (typisch koude start of gas geven): kies een stuk met vast toerental, anders klinkt idle als een heel toerentalbereik": "the rpm in this idle part varies #% (typically a cold start or revving): choose a part with a steady rpm, otherwise idle sounds like a whole rpm range",
-"Extra niveau voor gas los (Dec-loops en Dec-sweep), bovenop de in-game maatstaf waarin Dec ongeveer # dB zachter is dan Acc. Standaard +#: in-game was Dec anders bijna niet te horen. # = zoals de maatstaf. Acc en Idle blijven gelijk": "Extra level for lift-off (Dec loops and Dec sweep), on top of the in-game standard in which Dec is about # dB quieter than Acc. Default +#: in-game, Dec was otherwise barely audible. # = as the standard. Acc and Idle stay the same"
+"Extra niveau voor gas los (Dec-loops en Dec-sweep), bovenop de in-game maatstaf waarin Dec ongeveer # dB zachter is dan Acc. Standaard +#: in-game was Dec anders bijna niet te horen. # = zoals de maatstaf. Acc en Idle blijven gelijk": "Extra level for lift-off (Dec loops and Dec sweep), on top of the in-game standard in which Dec is about # dB quieter than Acc. Default +#: in-game, Dec was otherwise barely audible. # = as the standard. Acc and Idle stay the same",
+"geen bruikbare video's gevonden (1-15 min), ook niet met eenvoudiger zoektermen: geef bij 'wens' de gangbare naam (bv. 'Supra MK4 A80 2JZ-GTE')": "no usable videos found (1-15 min), not even with simpler search terms: give the common name as 'wish' (e.g. 'Supra MK4 A80 2JZ-GTE')",
+"AI nu niet beschikbaar": "AI not available right now",
+"GPU in gebruik door een andere dienst": "GPU in use by another service",
+"AI niet bereikbaar (Ollama op de AI-box antwoordt niet)": "AI not reachable (Ollama on the AI box does not answer)",
+"niets bruikbaars gevonden, eenvoudiger zoeken": "nothing usable found, simpler search",
+"samenvatting noemde getallen die niet in de gegevens staan": "summary mentioned numbers that are not in the data",
+"geen cloud-sleutel ingesteld": "no cloud key set"
 });
