@@ -305,7 +305,14 @@ def register(app, C):
         inst = tex("installed")()
         mine = {src: len(files) for src, files in inst.items()
                 if src in {x["src"] for x in seasons} | {SHEET_SRC, CHEVRON_SRC}}
-        return {"seasons": seasons, "tiles": sum(1 for _ in tiles()), "tile_size": TILE, "full_size": FULL,
+        meta_of = tex("staged_meta")
+        parts = {
+            "map": {"staged": [x["season"] for x in seasons if meta_of(x["src"])],
+                    "installed": [x["season"] for x in seasons if inst.get(x["src"])]},
+            "marker": {"staged": SHEET_MEMBER in meta_of(SHEET_SRC),
+                       "installed": SHEET_MEMBER in inst.get(SHEET_SRC, {})},
+        }
+        return {"parts": parts, "seasons": seasons, "tiles": sum(1 for _ in tiles()), "tile_size": TILE, "full_size": FULL,
                 "levels": LEVELS, "presets": PRESETS, "sheet": {"src": SHEET_SRC, "member": SHEET_MEMBER, "cell": CELL},
                 "chevron": {"src": CHEVRON_SRC, "member": CHEVRON_MEMBER}, "installed": mine,
                 "state": load_state(), "game_running": G.game_running(f), "job": dict(job)}
@@ -463,15 +470,28 @@ def register(app, C):
         if not srcs:
             raise HTTPException(400, "nog niets klaargezet: eerst 'Klaarzetten'")
         paths = [SHEET_MEMBER] if what == "marker" else None
+        orig_backup = None
         if not dry:
-            G.refuse_if_running(fs())
+            f = fs()
+            G.refuse_if_running(f)
+            st = load_state()
+            done = set(st.get("orig_backup_srcs", []))
+            todo = [s for s in srcs if s not in done]
+            if todo:
+                if not getattr(C, "backup_to_game", None):
+                    raise HTTPException(503, "Back-up alles is niet geladen: ModLab installeert niets zonder back-up")
+                real = [f.find(s) or s for s in todo]
+                orig_backup = C.backup_to_game(real, "kaart: originele bestanden vóór FH6 Kaart")["id"]
+                st["orig_backup_srcs"] = sorted(done | set(todo))
+                st.setdefault("orig_backups", []).append({"id": orig_backup, "srcs": todo, "when": time.time()})
+                save_state(st)
         out = []
         for s in srcs:
             r = tex("install")({"src": s, "dry_run": dry, **({"paths": paths} if paths else {})})
             out.append(r)
         return {"what": what, "dry_run": dry, "results": out, "files": sum(len(r.get("files", [])) for r in out),
                 "bytes": sum(r.get("bytes", 0) for r in out), "game_running": out[0].get("game_running"),
-                "backups": [r.get("backup") for r in out if r.get("backup")]}
+                "backups": [r.get("backup") for r in out if r.get("backup")], "orig_backup": orig_backup}
 
     @app.post("/api/map/uninstall")
     def uninstall(body: dict):

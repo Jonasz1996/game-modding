@@ -20,10 +20,18 @@ label.inl{display:flex;gap:6px;align-items:center}
 .chk{background-image:linear-gradient(45deg,#2a2735 25%,transparent 25%,transparent 75%,#2a2735 75%),linear-gradient(45deg,#2a2735 25%,transparent 25%,transparent 75%,#2a2735 75%);background-size:16px 16px;background-position:0 0,8px 8px}
 pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
 progress{width:260px}
+.sw{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}.sw button{border:0;border-radius:0;padding:8px 16px}
+.sw button.on{background:var(--ac);color:#1a1010;font-weight:700}.toggles .row{margin:8px 0}.toggles b{min-width:130px;display:inline-block}
 </style></head><body><main>
 <div class="top"><div><h1>🗺️ <span data-i18n="title"></span></h1><div class="muted" data-i18n="sub"></div></div>
 <div class="row"><a href="/fh6-mycopies.html">🗂️ <span data-i18n="copies"></span></a><a href="/fh6-backup.html">💾 Back-up</a><a href="/fh6.html">← Forza Horizon 6</a><span id="langsw"></span></div></div>
 <div id="status" class="muted"></div>
+<div class="section toggles">
+ <h2 data-i18n="swT"></h2>
+ <div class="row"><b data-i18n="swMap"></b><span class="sw"><button id="mapOff" data-i18n="swOrig"></button><button id="mapOn" data-i18n="swOwn"></button></span><span id="mapSt" class="muted"></span></div>
+ <div class="row"><b data-i18n="swCar"></b><span class="sw"><button id="carOff" data-i18n="swOrig"></button><button id="carOn" data-i18n="swOwn"></button></span><span id="carSt" class="muted"></span></div>
+ <small data-i18n="swTip"></small>
+</div>
 <details class="section"><summary><b data-i18n="howT"></b></summary><div data-i18n-html="howB" style="margin-top:8px"></div></details>
 
 <div class="section">
@@ -87,6 +95,10 @@ progress{width:260px}
 <script>
 I18N.add({
  title:{nl:'FH6 Kaart',en:'FH6 Map'},
+ swT:{nl:'Aan / uit',en:'On / off'},swMap:{nl:'Wereldkaart',en:'World map'},swCar:{nl:'Spelersicoon',en:'Player icon'},
+ swOrig:{nl:'Origineel',en:'Original'},swOwn:{nl:'Eigen versie',en:'Own version'},
+ swTip:{nl:'Eén klik: "Origineel" haalt de eigen bestanden uit mediapc (met back-up), "Eigen versie" zet de klaargezette kopie terug, zonder opnieuw te bouwen. Crasht de game of bevalt het niet, klik hier op Origineel. Sluit de game eerst af.',en:'One click: "Original" removes the own files from mediapc (with a backup), "Own version" puts the staged copy back, without rebuilding. If the game crashes or you do not like it, click Original here. Close the game first.'},
+ swNone:{nl:'nog niets klaargezet',en:'nothing staged yet'},swStaged:{nl:'klaargezet: {l}',en:'staged: {l}'},swInst:{nl:'actief: {l}',en:'active: {l}'},
  sub:{nl:'Wereldkaart een andere look geven en het spelersicoon op de minimap vervangen door een auto',en:'Give the world map a different look and replace the player icon on the minimap with a car'},
  copies:{nl:'Mijn eigen kopieën',en:'My own copies'},
  howT:{nl:'Wat kan wel en wat niet?',en:'What is and is not possible?'},
@@ -141,6 +153,12 @@ async function load(){
  if(!$('ztile').children.length){let h='';for(let r=0;r<8;r++)for(let c=0;c<8;c++)h+=`<option value="3-${r}-${c}">3-${r}-${c}</option>`;$('ztile').innerHTML='<option value="0-0-0">0-0-0 (hele kaart)</option>'+h;$('ztile').value='3-3-3'}
  const inst=Object.entries(INFO.installed||{}).map(([k,n])=>k.split('/').pop()+' ('+n+')');
  $('status').textContent=t('src',{s:'smb',r:INFO.game_running?t('yes'):t('no')})+(inst.length?' · '+t('inst',{l:inst.join(', ')}):'');
+ const P=INFO.parts||{map:{staged:[],installed:[]},marker:{}};
+ $('mapOn').classList.toggle('on',P.map.installed.length>0);$('mapOff').classList.toggle('on',!P.map.installed.length);
+ $('mapOn').disabled=!P.map.staged.length;
+ $('mapSt').textContent=P.map.staged.length?(P.map.installed.length?t('swInst',{l:P.map.installed.map(x=>t(x)).join(', ')}):t('swStaged',{l:P.map.staged.map(x=>t(x)).join(', ')})):t('swNone');
+ $('carOn').classList.toggle('on',!!P.marker.installed);$('carOff').classList.toggle('on',!P.marker.installed);$('carOn').disabled=!P.marker.staged;
+ $('carSt').textContent=P.marker.staged?'':t('swNone');
  $('sOrig').src='/api/map/sheet.png?max=512';
  if(INFO.state&&INFO.state.marker)$('sNew').src='/api/map/sheet.png?staged=true&t='+Date.now();
 }
@@ -149,8 +167,8 @@ function preview(){const sea=seasonsSel()[0]||'Summer',z=$('ztile').value,st=enc
 async function poll(){const j=await api('/api/map/job');$('prog').hidden=false;$('prog').max=j.total||1;$('prog').value=j.done||0;
  if(j.running){$('jobmsg').textContent=t('jobRun',{d:j.done||0,t:j.total||'?'});setTimeout(poll,1500);return}
  $('stageMap').disabled=false;$('jobmsg').innerHTML=j.state==='fout'?`<span class="bad">${esc(t('jobErr',{e:tr(j.error)}))}</span>`:`<span class="ok">${esc(t('jobDone',{t:j.total}))}</span>`;load()}
-async function doInstall(what,un){
- const base={what,seasons:what==='map'?seasonsSel():undefined};
+async function doInstall(what,un,all){
+ const base={what,seasons:what==='map'?(all?undefined:seasonsSel()):undefined};
  try{const plan=await api(un?'/api/map/uninstall':'/api/map/install',{...base,dry_run:true});
   const files=un?plan.results.flatMap(r=>r.files.filter(f=>f.action!=='none')):plan.results.flatMap(r=>r.files);
   if(!files.length)return log([t('nothing')]);
@@ -165,6 +183,8 @@ $('reffile').onchange=async()=>{const f=$('reffile').files[0];REF=f?await upload
 $('bigfile').onchange=async()=>{const f=$('bigfile').files[0];BIG=f?await upload(f):null};
 $('stageMap').onclick=async()=>{const body={...style(),seasons:seasonsSel()};if($('usebig').checked&&BIG)body.image=BIG;
  try{$('stageMap').disabled=true;await api('/api/map/stage',body);poll()}catch(e){$('stageMap').disabled=false;$('jobmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('mapOff').onclick=()=>doInstall('map',true,true);$('mapOn').onclick=()=>doInstall('map',false,true);
+$('carOff').onclick=()=>doInstall('marker',true);$('carOn').onclick=()=>doInstall('marker',false);
 $('instMap').onclick=()=>doInstall('map');$('unMap').onclick=()=>doInstall('map',true);
 $('instCar').onclick=()=>doInstall('marker');$('unCar').onclick=()=>doInstall('marker',true);
 $('stageCar').onclick=async()=>{const src=document.querySelector('input[name=csrc]:checked').value;

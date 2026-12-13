@@ -209,6 +209,10 @@ def main():
     r = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"], "dry_run": False}).json()
     out = game / "mediapc/UI/Textures/Data_Bound/Map_Brio_Summer"
     check(len(list(out.glob("*.swatchbin"))) == 85 and r["backups"], "85 tegels in mediapc, met back-up")
+    check(r["orig_backup"] and any("originele" in b["label"] and any("Map_Brio_Summer.zip" in x for x in b["rels"])
+                                   for b in backups), "eerst back-up van de originele kaart-zip")
+    st = cl.get("/api/map/info").json()["parts"]
+    check(st["map"] == {"staged": ["Summer"], "installed": ["Summer"]}, "status: kaart klaargezet en geïnstalleerd")
     t = T.parse((out / "2-1-3.swatchbin").read_bytes())
     check((t["width"], t["height"], t["format"], t["mips"]) == (S, S, "BC1", 1), "tegel: zelfde formaat (BC1, 1 mip)")
     check((game / "media/UI/Textures/Data_Bound/Map_Brio_Summer.zip").read_bytes() == orig_zip, "media/ onaangeroerd")
@@ -245,6 +249,12 @@ def main():
     check(not sheet.exists(), "icoon teruggezet naar origineel")
     cl.post("/api/map/uninstall", json={"what": "map", "seasons": ["Summer"], "dry_run": False})
     check(not list(out.glob("*.swatchbin")), "kaart teruggezet naar origineel")
+    st = cl.get("/api/map/info").json()["parts"]
+    check(st["map"]["installed"] == [] and st["map"]["staged"] == ["Summer"], "na terugzetten blijft de kopie klaargezet")
+    n = len(backups)
+    r = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"], "dry_run": False}).json()
+    check(len(list(out.glob("*.swatchbin"))) == 85 and not r["orig_backup"], "met één klik weer aan, zonder opnieuw te bouwen")
+    check(len(backups) == n + 1, "originelen maar één keer geback-upt")
     print("\nalle FH6 Kaart-tests geslaagd")
 
 
