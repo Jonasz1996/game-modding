@@ -7,6 +7,7 @@
      I18N.split('Laag|Low')         -> 'Laag' of 'Low'
      <span data-i18n="save"></span>, <input data-i18n-ph="search">, <b data-i18n-title="tip">
      I18N.switcher()                -> HTML voor de NL | EN-knop; I18N.onchange(fn) om opnieuw te tekenen
+     I18N.err(serverfout)          -> serverfout in de gekozen taal (laad i18n.js met data-phrases of data-auto)
    De keuze staat in localStorage 'modlab-lang' en geldt voor alle ModLab-pagina's. */
 (function () {
   const saved = localStorage.getItem('modlab-lang');
@@ -52,6 +53,8 @@
      ingevoegd. Getallen tellen niet mee bij het opzoeken (sleutel '12 bestanden' = '# bestanden'). */
   const me = document.currentScript;
   const AUTO = !!(me && me.hasAttribute('data-auto'));
+  // data-phrases: alleen het woordenboek laden (voor I18N.err), zonder de pagina zelf te vertalen
+  const PHRASES = AUTO || !!(me && me.hasAttribute('data-phrases'));
   const PH = {}, PHL = {}, frags = [], cache = new Map(), orig = new WeakMap(), oattr = new WeakMap();
   let fragRe = null;
   const NUM = /\d+(?:[.,]\d+)?/g;
@@ -170,16 +173,24 @@
       restore(document.body);
     }
   }
+  // Foutmelding van de server (die is Nederlands) in de gekozen taal.
+  I.err = msg => (I.lang === 'en' && msg != null ? (I.tr(String(msg)) ?? String(msg)) : msg);
+  if (PHRASES) {
+    const sc = document.createElement('script');
+    sc.src = '/i18n-en.js';
+    sc.onload = () => {
+      if (document.readyState !== 'loading') autoApply();
+      // pagina's met eigen teksten tekenen opnieuw, zodat al getoonde serverfouten ook vertaald worden
+      if (!AUTO && I.lang === 'en') I.cbs.forEach(f => { try { f(I.lang); } catch (e) { console.error(e); } });
+    };
+    document.head.appendChild(sc);
+  }
   if (AUTO) {
     for (const f of ['alert', 'confirm', 'prompt']) {
       const o = window[f].bind(window);
       window[f] = (msg, ...rest) => o(I.lang === 'en' && msg != null ? (I.tr(String(msg)) ?? msg) : msg, ...rest);
     }
     I.onchange(autoApply);
-    const sc = document.createElement('script');
-    sc.src = '/i18n-en.js';
-    sc.onload = () => { if (document.readyState !== 'loading') autoApply(); };
-    document.head.appendChild(sc);
     document.addEventListener('DOMContentLoaded', () => {
       if (!document.querySelector('.i18n-sw')) {
         const d = document.createElement('div');
