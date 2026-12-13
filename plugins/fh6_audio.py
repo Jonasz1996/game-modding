@@ -542,7 +542,7 @@ def register(app, C):
             start = float(body.get("start") or 0.0)
             end = body.get("end")
             end = float(end) if end not in (None, "") else None
-            length = max(1.0, min(float(body.get("length") or 3.0), 10.0))
+            length = max(1.0, min(float(body.get("length") or 6.0), 20.0))
             cyl = int(body.get("cyl", 8))
             if not 1 <= cyl <= 16:
                 raise ValueError("cilinders moet tussen 1 en 16 liggen")

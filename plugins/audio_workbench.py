@@ -387,6 +387,46 @@ def register(app, C):
                 "suggested_name": got.get("suggested_name"), "engine": got["engine"], "zip_tree": got.get("zip_tree"),
                 "xml_tree": got.get("xml_tree"), "xml_only": bool(meta.get("xml_only")), "note": note}
 
+    @app.get("/api/workbench/build-parts")
+    def wb_build_parts():
+        """Eerder gebouwde mods waarvan een zip beschikbaar is, om opnieuw als basis te gebruiken (stap 02)."""
+        with closing(C.db()) as c:
+            rows = [dict(r) for r in c.execute(
+                "SELECT * FROM jobs WHERE plugin=? AND op IN ('workbench-build','workbench-clone') AND status='done' "
+                "ORDER BY created DESC LIMIT 100", (ID,))]
+        out = []
+        for r in rows:
+            es = C.JOBS / r["id"] / "cfg" / "out" / "mediapc" / "Audio" / "EngineSynth"
+            for z in sorted(es.glob("*.zip")) if es.is_dir() else []:
+                out.append({"job_id": r["id"], "zip": z.name, "created": r["created"], "size": z.stat().st_size})
+        return out
+
+    @app.post("/api/workbench/import-build")
+    async def wb_import_build(body: dict):
+        """Een eerder gebouwde mod (zip uit een afgeronde build) als basisbank importeren, zodat je er verder op bouwt of vergelijkt."""
+        jid = str(body.get("job_id") or "")
+        zname = str(body.get("zip") or "")
+        if not re.fullmatch(r"[0-9a-f]{12}", jid) or not re.fullmatch(r"[A-Za-z0-9_.-]+\.zip", zname):
+            raise HTTPException(400, "Ongeldige build of zip.")
+        es = C.JOBS / jid / "cfg" / "out" / "mediapc" / "Audio" / "EngineSynth"
+        z = es / zname
+        if not z.is_file():
+            raise HTTPException(404, "Deze zip bestaat niet (meer) in de build.")
+        cyl, veh = None, None
+        cf = C.JOBS / jid / "cfg" / "config.json"
+        if cf.is_file():
+            try:
+                cj = json.loads(cf.read_text())
+                cyl = cj.get("cylinders")
+                veh = clean(cj.get("vehicle") or "", "") or None
+            except ValueError:
+                pass
+        meta = await import_bank(PathUpload(z), z.stem, cyl, veh or clean(engine_base(z.stem), ""))
+        xml = z.with_suffix(".xml")
+        if xml.is_file():
+            (BANKS / meta["id"] / "engine.xml").write_bytes(xml.read_bytes())
+        return {"bank": bank_summary(meta), "vehicle": veh, "errors": meta["errors"]}
+
     @app.post("/api/workbench/clone")
     async def wb_clone(body: dict):
         """Eigen kopie van het originele motoronderdeel van een auto (bij stap 01, naast 'Importeer als basis').
