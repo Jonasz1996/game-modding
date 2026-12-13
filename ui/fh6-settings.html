@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ModLab · FH6 Game-instellingen</title>
-<script src="/i18n.js"></script>
+<script src="/i18n.js" data-phrases></script>
 <style>
 :root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b;--blue:#5db0ff;--mod:#b98cff}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
@@ -139,7 +139,7 @@ I18N.add({
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const T=(k,v)=>I18N.t(k,v), P=(a,b)=>I18N.pick(a,b);
-async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error((j&&j.detail)||t||r.status);return j}
+async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error(I18N.err((j&&j.detail)||t||r.status));return j}
 const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 $('langsw').innerHTML=I18N.switcher();
 I18N.onchange(()=>{document.title='ModLab · '+T('title');renderStatus();renderGfx();for(const k of Object.keys(G)){renderList(k);renderFile(k)}loadBackups(true)});
@@ -157,7 +157,7 @@ let STATUS=null;
 async function loadStatus(){try{STATUS=await api('/api/settings/status')}catch(e){STATUS={error:e.message}}renderStatus()}
 function renderStatus(){
  const s=STATUS;if(!s)return;let h=[];
- if(s.error)h.push(`<span class="bad">${esc(s.error)}</span> <a href="/fh6-audio.html">${T('setSource')}</a>`);
+ if(s.error)h.push(`<span class="bad">${esc(I18N.err(s.error))}</span> <a href="/fh6-audio.html">${T('setSource')}</a>`);
  else h.push(`${T('source')}: <b>${esc(s.source)}</b>`);
  h.push(s.game_running===true?`<span class="bad">${T('running')}</span>`:s.game_running===false?`<span class="ok">${T('closed')}</span>`:`<span class="warn">${T('unknownRun')}</span>`);
  h.push(s.userconfig?`${T('ucFound')}: <code>${esc(s.userconfig)}</code>`:`<span class="warn">${T('ucMissing')}: ${esc(s.userconfig_note||'')}</span>`);
