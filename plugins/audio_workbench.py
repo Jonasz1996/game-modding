@@ -1379,6 +1379,29 @@ def register(app, C):
                 g_ = dict(ch.get("gain_db") or {})
                 g_[role] = round(float(g_.get(role, 0.0)) + db, 2)
                 ch["gain_db"] = g_
+        io = body.get("ingame_opts")  # stap 7 (Audiomod-simulator): RELATIEF, opgeteld bij wat er al staat
+        if io not in (None, "", {}):
+            if not isinstance(io, dict):
+                raise HTTPException(400, "ingame_opts moet per onderdeel een object zijn")
+            for pc, o in io.items():
+                ch = config.get("channels", {}).get(pc)
+                if ch is None or not isinstance(o, dict):
+                    raise HTTPException(400, f"Deze build heeft geen onderdeel {pc}")
+                cur = dict(ch.get("ingame_opts") or {})
+                try:
+                    te = dict(cur.get("tilt_extra") or {})
+                    for k, v in (o.get("tilt_extra") or {}).items():
+                        if k not in ("Acc", "Dec", "Idle"):
+                            raise HTTPException(400, f"tilt_extra: onbekend {k}")
+                        te[k] = round(max(-3.0, min(3.0, float(te.get(k, 0.0)) + float(v))), 2)
+                    if te:
+                        cur["tilt_extra"] = te
+                    if o.get("slope_extra") not in (None, ""):
+                        cur["slope_extra"] = round(max(-2.0, min(2.0, float(cur.get("slope_extra") or 0.0)
+                                                                 + float(o["slope_extra"]))), 2)
+                except (TypeError, ValueError):
+                    raise HTTPException(400, "Ongeldige ingame_opts")
+                ch["ingame_opts"] = cur
         if body.get("idle_scale") not in (None, ""):  # relatief t.o.v. de bewaarde waarde (bv. 2 = dubbel zo luid)
             try:
                 f_ = float(body["idle_scale"])

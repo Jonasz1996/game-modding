@@ -231,3 +231,14 @@ werkt hier als niveauverschuiving t.o.v. -3. Alle opties en doelwaarden: [INGAME
 "In-game afwerking" bij stap 06 en een keuze bij "Herbouwen".
 De build-log noemt loops waar de opname te dun is ("weinig verschillende cycli") of buiten het opgenomen bereik ligt:
 daar helpt alleen een betere/langere opname. Meet na met `refcompare.py --ref <RST-zips> --test <jouw zips>`.
+
+## Stap 7: simulator + vergelijken met de opname (`sim.py`)
+
+Speelt een gebouwde EngineSynth-bank offline af over een toerental/gas-verloop (benadering van de game-engine op
+basis van FORMAT.md en de kanaal-xml), vergelijkt per toerentalvak niveau, klank (1/3-octaaf) en harmonischen
+(motorordes) met de echte opname, en zoekt bouwinstellingen die dichter bij de opname komen (klankhelling Acc/Dec,
+Dec-/idle-niveau, niveau-helling; grenzen blijven in het RST-bereik). Vertaling naar de herbouw: `gain_db`, idle,
+`ingame_opts.tilt_extra` / `slope_extra` (nieuw in `ingame.py`). In ModLab: plugin `fh6_audiosim`
+(pagina Audiomod-simulator, vinkje "7." op Automatische audiomod). Test: `python tests/test_fh6_audiosim.py`.
+Aannames die een ijkrit in de game kan verfijnen: RPMSmoothing (tijdconstante in ms), de Throttle-volumecurve
+(Dec klinkt daardoor in-game zachter), overgang idle-loop/granules.

@@ -88,7 +88,17 @@ DEFAULTS = {
                               # de grondtoon erboven door (idles: 70-90 % energie onder 80 Hz)
     'hp_order': 4,            # 4 = 24 dB/oct: steil onder de bodem, zoals RST
     'q_min': 0.5,             # granule-kwaliteit (correlatie met buren) waaronder een granule niet gebruikt wordt
+    'tilt_extra': None,       # stap 7 (sim.py): extra klankhelling dB/oct bovenop de correctie, per 'Acc'/'Dec'/'Idle'
+    'slope_extra': 0.0,       # stap 7 (sim.py): extra niveau-helling dB per 1000 rpm bovenop het doel
 }
+
+
+def _extra_tilt(o, key):
+    te = o.get('tilt_extra') or {}
+    try:
+        return float(np.clip(float(te.get(key, 0.0)), -3.0, 3.0)) if isinstance(te, dict) else 0.0
+    except (TypeError, ValueError):
+        return 0.0
 
 
 # ----------------------------------------------------------------------------- granules
@@ -618,6 +628,11 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
         else:
             cur = tilt_of(_fft_gain(r['sweep'], hp_only, circular=False))
         corr, target = tilt_correction(cur, prof, key, o)
+        ex = _extra_tilt(o, key)
+        if ex:
+            log(f'  [{ch} {key}] stap 7: extra klankhelling {ex:+.2f} dB/oct')
+            corr += ex
+            target += ex
         fn0 = tone_fn(hp, corr, order=o['hp_order'])
         fn = fn0 if extra is None else (lambda f, a=fn0: a(f) * extra(f))
         r['sweep'] = _fft_gain(r['sweep'], fn, circular=False)
@@ -640,6 +655,7 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
             y0 = _fft_gain(y0, extra)
         cur = tilt_of(_fft_gain(y0, tone_fn(hp, 0.0, order=o['hp_order'])))
         corr, _ = tilt_correction(cur, prof, 'Idle', o)
+        corr += _extra_tilt(o, 'Idle')
         idle_y = _fft_gain(y0, tone_fn(hp, corr, order=o['hp_order']))
         rep['idle_klank'] = {'hoogdoorlaat_hz': round(hp), 'helling_voor': round(cur, 2), 'helling_correctie': round(corr, 2)}
 
@@ -657,6 +673,13 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
         slope_c = float(prof['slope_med'])
     else:
         slope_c = float(slope)
+    try:
+        sx = float(np.clip(float(o.get('slope_extra') or 0.0), -2.0, 2.0))
+    except (TypeError, ValueError):
+        sx = 0.0
+    if sx:
+        log(f'  [{ch}] stap 7: extra niveau-helling {sx:+.2f} dB/krpm')
+        slope_c += sx
     top = max(xs) if xs else 6
     base = o['target_lufs'] - slope_c * top
     t_acc = lambda r: base + slope_c * r / 1000
