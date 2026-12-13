@@ -39,6 +39,19 @@ MAKES = {
     "MIN": "Mini", "RAM": "Ram", "JEE": "Jeep", "TES": "Tesla", "CAD": "Cadillac", "BUI": "Buick",
     "PON": "Pontiac", "PLY": "Plymouth", "SHE": "Shelby", "HEN": "Hennessey", "RUF": "RUF", "NOB": "Noble",
 }
+
+
+def car_matches(q, code, extra=""):
+    """Zoeken op auto: elk woord van q moet voorkomen in de code (ook met spaties i.p.v. _), de merknaam
+    (AUD -> Audi) of extra (bv. motornamen). 'audi r8' vindt AUD_R8_..."""
+    words = (q or "").lower().split()
+    if not words:
+        return True
+    make = MAKES.get(code.partition("_")[0].upper(), "")
+    hay = f"{code} {code.replace('_', ' ')} {make} {extra}".lower()
+    return all(w in hay for w in words)
+
+
 ASP_EN = {"atmosferisch": "naturally aspirated", "turbo": "turbo", "biturbo": "twin turbo",
           "compressor": "supercharged", "RST-mod": ""}
 
@@ -490,6 +503,11 @@ def register(app, C, carindex, fsmod):
                 "exhaust": c["Exhaust_Stock"], "engines": len(c["parts"]),
                 "missing": sum(1 for p in c["parts"] if not part_files(d, p["name"])["zip"])}
 
+    @app.get("/api/cars/makes")
+    def cars_makes():
+        """Merkcodes -> merknaam, voor het zoekveld op alle autolijsten (ui/carsearch.js)."""
+        return MAKES
+
     @app.get("/api/cars")
     def cars_list(q: str = "", make: str = "", layout: str = "", asp: str = "", page: int = 1, limit: int = 50):
         d = load_index()
@@ -502,7 +520,7 @@ def register(app, C, carindex, fsmod):
                 continue
             if asp and c["aspiration"] != asp:
                 continue
-            if ql and ql not in (c["code"] + " " + c["family"] + " " + " ".join(p["name"] for p in c["parts"])).lower():
+            if ql and not car_matches(ql, c["code"], c["family"] + " " + " ".join(p["name"] for p in c["parts"])):
                 continue
             out.append(c)
         limit = max(1, min(int(limit), 200))

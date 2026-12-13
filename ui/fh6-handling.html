@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ModLab · FH6 Handling</title><script src="/i18n.js" data-auto></script>
+<title>ModLab · FH6 Handling</title><script src="/i18n.js" data-auto></script><script src="/carsearch.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b;--blue:#5db0ff}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
@@ -341,8 +341,9 @@ async function loadCars(){say('carsInfo','lezen…','muted');try{CARS=await api(
   (CARS.game_running?' · <span class="bad">game draait</span>':''),'muted');
  $('carsGlobal').innerHTML='<table><tr><th>bestand</th><th>wat</th><th>eigen versie</th></tr>'+CARS.global.map(g=>`<tr><td><code>${esc(g.path)}</code></td><td>${esc(g.label)}</td><td>${g.override?'<span class="ok">ja</span>'+(g.count!=null?` (${g.count})`:g.size?` (${kb(g.size)})`:''):'<span class="muted">nee (origineel)</span>'}</td></tr>`).join('')+'</table>';
  renderCars()}catch(e){say('carsInfo',esc(e.message),'bad')}}
+CarSearch.attach('carsQ',()=>renderCars());
 function renderCars(){if(!CARS)return;const q=$('carsQ').value.trim().toLowerCase(),m=$('carsMod').checked;
- const l=CARS.cars.filter(c=>(!q||c.code.toLowerCase().includes(q))&&(!m||c.car_zip||c.audio_xml));
+ const l=CARS.cars.filter(c=>CarSearch.test(q,c.code)&&(!m||c.car_zip||c.audio_xml));
  $('carsList').innerHTML='<table><tr><th>auto</th><th>eigen car-zip (mediapc/Cars)</th><th>oudere versies (.bak)</th><th>eigen motorgeluid</th></tr>'+l.slice(0,800).map(c=>`<tr><td>${esc(c.code)}${c.in_index?'':' <small class="muted">(niet in autolijst)</small>'}</td>
   <td>${c.car_zip?esc(c.car_zip.name)+' <small>'+kb(c.car_zip.size)+'</small>':'<span class="muted">—</span>'}</td><td>${c.baks||''}</td><td>${c.audio_xml?'<a href="/fh6-sounds.html">ja</a>':'<span class="muted">—</span>'}</td></tr>`).join('')+'</table>'}
 

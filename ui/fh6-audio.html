@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ModLab · FH6 Audio Workbench</title><script src="/i18n.js" data-auto></script>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ModLab · FH6 Audio Workbench</title><script src="/i18n.js" data-auto></script><script src="/carsearch.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--accent:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
@@ -643,6 +643,7 @@ $('srcBrowse').addEventListener('click',e=>{const a=e.target.closest('a[data-b]'
 function pickPath(p){$('srcPath').value=p;$('srcBrowse').innerHTML='';say('srcState','Map gekozen: '+p+' · klik op Opslaan.','ok')}
 async function scanCars(){try{await post('/api/cars/scan');say('srcState','Autolijst scannen…');for(;;){await new Promise(r=>setTimeout(r,1000));const s=await api('/api/cars/scan');if(s.state==='running'){say('srcState','Scannen… '+s.done+'/'+s.total+' '+s.message);continue}if(s.state==='error')throw Error(s.error);say('srcState',s.message,'ok');$('carsBox').style.display='';carsLoad(1);break}}catch(e){say('srcState',e.message,'bad')}}
 let carTimer=null,carPage=1;
+CarSearch.attach('carQ',()=>{if($('carsBox').style.display!=='none')carsLoad(1)});
 function carsDebounce(){clearTimeout(carTimer);carTimer=setTimeout(()=>carsLoad(1),250)}
 async function carsLoad(page){
  carPage=page;try{const d=await api('/api/cars?'+new URLSearchParams({q:$('carQ').value,page,limit:25}));
