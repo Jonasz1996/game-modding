@@ -7,7 +7,7 @@ waar ze vandaan komen en laat ze vanaf één pagina terugzetten of verwijderen.
 Voor plugins:
   C.owncopy_register(kind, names, origin, car=None, **extra)
       meldt dat een plugin eigen kopieën (names) heeft gemaakt of bijgewerkt. kind: audio, texture, decal, wheel,
-      preset, video. origin: korte omschrijving ('eigen kopie per auto', 'build <job>', 'textures: Cars/X.zip', ...).
+      preset, video, mod (community-mod via Modbeheer), sky (Lucht & tijd). origin: korte omschrijving ('eigen kopie per auto', 'build <job>', 'textures: Cars/X.zip', ...).
       Oude vorm C.owncopy_register(names, job, car) (Bouw naar eigen kopie) werkt nog: kind audio.
   C.owncopy_handler(kind, list=fn, revert=fn, delete=fn, on_register=fn)
       list() -> [{id, name, car, names, files, size, when, in_game, actions, note}]
@@ -30,7 +30,7 @@ ID = "fh6_mycopies"
 NAME = "Mijn eigen kopieën"
 OPS = []
 
-KINDS = ("audio", "texture", "decal", "wheel", "preset", "video")
+KINDS = ("audio", "texture", "decal", "wheel", "preset", "video", "mod", "sky")
 HISTORY_MAX = 10
 REVERTED = "teruggezet naar origineel"
 

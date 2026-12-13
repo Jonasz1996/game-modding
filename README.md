@@ -144,6 +144,27 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   (experiment) met effecten uit `media/PopcornFX.zip`. Presets met eigen waarden, basis + back-up in
   `ModLab-backups/weergod/`, weigert als de game draait. Ook "weer-mod uit een zip" (ongewijzigd, met back-up).
   Test: `python tests/test_fh6_weergod.py` (optioneel `FH6_WEATHERMANAGER=<pad>` voor het echte bestand).
+- **Lucht & tijd** (`plugins/fh6_lucht.py`, `fh6_lucht_build.py`, `ui/fh6-lucht.html`, experiment): bewerkt
+  `TimeOfDay/TimeOfDay_Brio.ppr` (lucht, mist, zon, maan, wolken over de dag; via `fh6_ppr`). Presets (helder,
+  donkere nachten, gouden uur, somber, fotomodus), schuifjes die velden op naam aanpassen (het voorbeeld telt per schuif
+  hoeveel velden hij raakt) en eigen regels (patroon op type/blok/veld, mul/add/set/tint, optioneel een uurvenster) met
+  een inhoudsopgave van het bestand. Zelfde basis/back-up-aanpak als Weergod (`ModLab-backups/lucht/`), eigen kopie in
+  `mediapc/TimeOfDay/`, in Mijn eigen kopieën als soort `sky`. Of de game een .ppr uit mediapc laadt, is nog niet
+  in-game bevestigd. Test: `python tests/test_fh6_lucht.py` (met `FH6_TIMEOFDAY=<pad>` ook het echte bestand).
+- **FH6 Modbeheer & gezondheidscheck** (`plugins/fh6_mods.py`, `ui/fh6-mods.html`): alleen-lezen controle van
+  `mediapc/` en `zipmanifest.user.xml` op de achtergrond (kapotte XML/.ppr, zipmanifest-regels die niet kloppen met
+  de zip, zips zonder regel, regels naar ontbrekende zips, lege bestanden, `.modlab-part`, restanten, mappen die niet in
+  `media/` bestaan, conflicten tussen mods). Herstel alleen voor zipmanifest, met voorbeeld en back-up
+  (`ModLab-backups/modbeheer/_manifest/`). Community-mods (zip) **ongewijzigd** installeren in `mediapc/` met back-up van
+  wat er stond, nieuwe zips krijgen een zipmanifest-regel; aan/uit/verwijderen, conflicten vragen bevestiging (laatste
+  wint) en bij uitzetten gaat de back-up naar de mod die nu wint. Nooit in `media/`, nooit .exe/.dll/scripts. Mod-zips en
+  register in `data/mods/`; in Mijn eigen kopieën als soort `mod`. Test: `python tests/test_fh6_mods.py`.
+- **FH6 Telemetrie 2.0** (`plugins/fh6_telemetry2.py`, `ui/fh6-telemetry.html`, `ui/fh6-dash.html`): bouwt op de
+  Data Out-ontvanger van FH6 Handling (luistert via `C.telemetry.listeners`). Telefoon-dashboard (toeren met
+  schakellicht, versnelling, snelheid, pedalen, G-krachten, banden, ronde en delta), ritten met de gereden lijn
+  (`data/telemetry2/sessions/`, CSV-export), rondes uit de race zelf of over een eigen start/finish-lijn in de vrije
+  wereld, delta t.o.v. je beste ronde (zelfde auto en lijn) op dezelfde afstand, en de lijn op de kaarttegels van FH6
+  Kaart na een ijking met 2-3 punten. Raakt geen gamebestanden. Test: `python tests/test_fh6_telemetry2.py`.
 - **AI-assistent** (`plugins/ai_assistant.py`, `ai_core.py`, `ai_reshade.py`, `ai_audio.py`, `ui/ai.html`), derde kaart
   op de startpagina. Beheer: per plugin (ReShade, motorgeluid, textures) aan/uit, provider (lokaal **Ollama** op
   `http://192.168.10.151:11434` als standaard, of **cloud**: Anthropic of OpenAI-compatibel), model en een vaste

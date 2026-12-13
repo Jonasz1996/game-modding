@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · Lucht & tijd</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1200px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}h3{font-size:14px;margin:12px 0 6px;color:var(--ac)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 9px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+button.mini{padding:2px 8px;font-size:12px}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-weight:600}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px 18px}
+.ctl{display:flex;flex-direction:column;gap:2px}.ctl .lbl{display:flex;justify-content:space-between;gap:8px}.ctl input[type=range]{width:100%;padding:0}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.preset{background:#17151f;border:1px solid var(--line);border-radius:10px;padding:10px;cursor:pointer;text-align:left}
+.preset b{display:block;font-size:15px}.preset.on{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac) inset;background:#2a1e1a}
+.badge{font-size:11px;border:1px solid var(--warn);color:var(--warn);border-radius:9px;padding:0 6px;margin-left:6px}
+.note{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0;font-size:13px}
+.sticky{position:sticky;bottom:0;background:var(--panel);padding:10px 0;border-top:1px solid var(--line);margin-top:10px;z-index:2}
+.hit{font-size:12px}.hit.zero{color:var(--warn)}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:300px;overflow:auto;font-size:12px}
+td input{width:100%}
+</style></head><body><main>
+<div class="top"><div><h1>🌅 <span data-i18n="title"></span><span class="badge" data-i18n="experiment"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
+<div class="row"><span id="langsw"></span><a href="/fh6.html" data-i18n="back"></a></div></div>
+
+<div id="stat" class="section muted">…</div>
+<details class="section"><summary><b data-i18n="howT"></b></summary><div data-i18n-html="howB" style="margin-top:8px"></div></details>
+
+<div class="section"><h2 data-i18n="presetsT"></h2><div class="presets" id="presets"></div></div>
+
+<div class="section">
+ <h2>🎚️ <span data-i18n="slidersT"></span></h2>
+ <small data-i18n="slidersHelp"></small>
+ <div class="grid2" style="margin-top:10px" id="sliders"></div>
+</div>
+
+<div class="section">
+ <details><summary><b data-i18n="advT"></b></summary>
+ <div class="note" data-i18n-html="advHelp"></div>
+ <table><thead><tr><th data-i18n="rType"></th><th data-i18n="rBlock"></th><th data-i18n="rField"></th><th data-i18n="rOp"></th><th data-i18n="rValue"></th><th data-i18n="rHours"></th><th></th><th></th></tr></thead><tbody id="rules"></tbody></table>
+ <div class="row" style="margin-top:6px"><button id="baddrule" data-i18n="addRule"></button><button id="bcat" data-i18n="showCat"></button></div>
+ <div id="cat"></div>
+ </details>
+</div>
+
+<div class="section sticky">
+ <div class="row">
+  <button id="bprev" data-i18n="preview"></button>
+  <button id="binst" class="pri" data-i18n="install"></button>
+  <button id="buninst" data-i18n="uninstall"></button>
+  <label class="row"><input type="checkbox" id="rebase"> <small data-i18n="rebase"></small></label>
+  <span id="msg"></span>
+ </div>
+</div>
+<div id="pv" class="section" style="display:none"></div>
+
+<div class="section">
+ <h2>💾 <span data-i18n="bakT"></span></h2>
+ <table><tbody id="bak"></tbody></table>
+</div>
+
+<script>
+I18N.add({
+ title:{nl:'Lucht & tijd',en:'Sky & time'},experiment:{nl:'experiment',en:'experiment'},
+ subtitle:{nl:'Mist, lucht, zon, nachten, wolken en sterren van Forza Horizon 6 bijregelen (TimeOfDay_Brio.ppr)',en:'Adjust the fog, sky, sun, nights, clouds and stars of Forza Horizon 6 (TimeOfDay_Brio.ppr)'},
+ back:{nl:'← FH6-plugins',en:'← FH6 plugins'},
+ howT:{nl:'Hoe werkt het, en wat is nog onzeker?',en:'How does it work, and what is still uncertain?'},
+ howB:{nl:`<p>De lucht over de dag staat in <code>TimeOfDay/TimeOfDay_Brio.ppr</code>, een binaire parameterlijst (niet versleuteld) met ±2350 blokken voor lucht, mist, zon, maan en wolken. De meeste waarden zijn curves over de tijd van de dag. ModLab schrijft een eigen kopie in <code>mediapc/TimeOfDay/</code>; het origineel in <code>media/</code> blijft staan. Eerst een back-up, en geweigerd als de game draait. De eerste keer wordt het bestand zoals het nu is de <b>basis</b>; elke installatie bouwt daarop verder (stapelt nooit).</p>
+<p>De schuifjes passen velden aan op hun naam (bv. alles met "fog" en "density"). Het <b>voorbeeld</b> toont per schuif hoeveel velden hij in jouw bestand raakt: 0 betekent dat die naam niet voorkomt, en dan doet die schuif niets. Met "Eigen regels" kun je zelf velden kiezen uit de inhoudsopgave.</p>
+<p><b>Nog onzeker:</b> of de game een .ppr uit mediapc laadt, is nog niet in-game bevestigd (dezelfde test als bij Weergod). Test het met een duidelijke preset (bv. "Donkere nachten" en 's nachts rijden). Werkt solo/offline; online bepaalt de server de tijd.</p>`,
+ en:`<p>The sky over the day lives in <code>TimeOfDay/TimeOfDay_Brio.ppr</code>, a binary parameter list (not encrypted) with ±2350 blocks for sky, fog, sun, moon and clouds. Most values are curves over the time of day. ModLab writes its own copy to <code>mediapc/TimeOfDay/</code>; the original in <code>media/</code> stays. A backup first, and refused while the game is running. The first time, the file as it is now becomes the <b>basis</b>; every install builds on that (never stacks).</p>
+<p>The sliders change fields by their name (e.g. everything with "fog" and "density"). The <b>preview</b> shows per slider how many fields it touches in your file: 0 means that name does not occur, and then that slider does nothing. With "Custom rules" you can pick fields yourself from the table of contents.</p>
+<p><b>Still uncertain:</b> whether the game loads a .ppr from mediapc has not been confirmed in-game yet (the same test as for Weather God). Test it with an obvious preset (e.g. "Dark nights" and drive at night). Works solo/offline; online the server decides the time.</p>`},
+ presetsT:{nl:'Presets',en:'Presets'},
+ p_original:{nl:'Origineel',en:'Original'},p_original_d:{nl:'Niets aanpassen (zoals de basis)',en:'Change nothing (same as the basis)'},
+ p_clear:{nl:'Helder',en:'Clear'},p_clear_d:{nl:'Veel minder mist, iets minder wolken',en:'Much less fog, slightly fewer clouds'},
+ p_dark_nights:{nl:'Donkere nachten',en:'Dark nights'},p_dark_nights_d:{nl:'Echt donker \'s nachts, felle sterren',en:'Properly dark at night, bright stars'},
+ p_golden:{nl:'Gouden uur',en:'Golden hour'},p_golden_d:{nl:'Warm zonlicht bij zonsopgang en -ondergang',en:'Warm sunlight at sunrise and sunset'},
+ p_moody:{nl:'Somber',en:'Moody'},p_moody_d:{nl:'Meer mist en wolken, minder zon',en:'More fog and clouds, less sun'},
+ p_photo:{nl:'Fotomodus',en:'Photo mode'},p_photo_d:{nl:'Helder, warm gouden uur en donkere nachten',en:'Clear, warm golden hour and dark nights'},
+ custom:{nl:'eigen instellingen',en:'custom settings'},
+ slidersT:{nl:'Schuifjes',en:'Sliders'},slidersHelp:{nl:'1 = zoals de basis.',en:'1 = same as the basis.'},
+ golden:{nl:'Gouden uur',en:'Golden hour'},golden_h:{nl:'0 = uit; hoe warm de zon is tussen 05:00–08:30 en 16:30–20:00',en:'0 = off; how warm the sun is between 05:00–08:30 and 16:30–20:00'},
+ advT:{nl:'Eigen regels (geavanceerd)',en:'Custom rules (advanced)'},
+ advHelp:{nl:'Patronen met <code>*</code>, hoofdletters maken niet uit (bv. veld <code>*fog*</code>). Bewerking: <b>mul</b> = vermenigvuldigen, <b>add</b> = optellen, <b>set</b> = vaste waarde, <b>tint</b> = kleur × r,g,b (bv. <code>1.1,1,0.8</code> = warmer). Uren (optioneel) = alleen dat stuk van de dag, bv. <code>20-5</code>. Bekijk eerst de inhoudsopgave om echte namen te vinden.',en:'Patterns with <code>*</code>, case does not matter (e.g. field <code>*fog*</code>). Operation: <b>mul</b> = multiply, <b>add</b> = add, <b>set</b> = fixed value, <b>tint</b> = colour × r,g,b (e.g. <code>1.1,1,0.8</code> = warmer). Hours (optional) = only that part of the day, e.g. <code>20-5</code>. Look at the table of contents first to find real names.'},
+ rType:{nl:'Type',en:'Type'},rBlock:{nl:'Blok',en:'Block'},rField:{nl:'Veld',en:'Field'},rOp:{nl:'Bewerking',en:'Operation'},rValue:{nl:'Waarde',en:'Value'},rHours:{nl:'Uren',en:'Hours'},
+ addRule:{nl:'+ Regel',en:'+ Rule'},showCat:{nl:'Inhoudsopgave van het bestand',en:'Table of contents of the file'},
+ catHead:{nl:'{b} blokken uit {f}. Klik op een veld om de waarden te zien of er een regel van te maken.',en:'{b} blocks from {f}. Click a field to see its values or make a rule from it.'},
+ blocks:{nl:'blokken',en:'blocks'},useRule:{nl:'Regel maken',en:'Make rule'},
+ preview:{nl:'Voorbeeld',en:'Preview'},install:{nl:'Installeren',en:'Install'},uninstall:{nl:'Verwijderen (basis terug)',en:'Uninstall (restore basis)'},
+ rebase:{nl:'huidige versie als nieuwe basis',en:'use current version as new basis'},working:{nl:'bezig…',en:'working…'},
+ src:{nl:'Bron',en:'Source'},running:{nl:'⚠ de game draait: installeren wordt geweigerd',en:'⚠ the game is running: installing will be refused'},
+ inst:{nl:'Lucht & tijd geïnstalleerd',en:'Sky & time installed'},notInst:{nl:'niet geïnstalleerd',en:'not installed'},
+ nowFrom:{nl:'de game gebruikt nu {f}',en:'the game now uses {f}'},fromPc:{nl:'een versie in mediapc',en:'a version in mediapc'},fromMedia:{nl:'het origineel in media',en:'the original in media'},
+ changedElse:{nl:'Door iets anders veranderd sinds de installatie.',en:'Changed by something else since the install.'},
+ wmod:{nl:'Weer-mod uit een zip met TimeOfDay-bestanden: {n}. Verwijder die eerst in Weergod.',en:'Weather mod from a zip with TimeOfDay files: {n}. Remove it first in Weather God.'},
+ hits:{nl:'{n} velden',en:'{n} fields'},hitsZero:{nl:'0 velden: komt in dit bestand niet voor',en:'0 fields: does not occur in this file'},
+ a_keep:{nl:'blijft zoals het is',en:'stays as is'},a_write:{nl:'wordt overschreven (eigen kopie)',en:'is overwritten (own copy)'},a_create:{nl:'nieuwe eigen kopie',en:'new own copy'},a_remove:{nl:'eigen kopie wordt verwijderd (game gebruikt media/)',en:'own copy is removed (game uses media/)'},
+ pvT:{nl:'Voorbeeld',en:'Preview'},target:{nl:'Bestand',en:'File'},basisFrom:{nl:'basis uit {o}',en:'basis from {o}'},
+ done:{nl:'Klaar. Back-up: {b}',en:'Done. Backup: {b}'},confirmInst:{nl:'Lucht & tijd installeren in de game?',en:'Install Sky & time into the game?'},confirmUn:{nl:'De basis terugzetten (Lucht & tijd verwijderen)?',en:'Restore the basis (uninstall Sky & time)?'},
+ bakT:{nl:'Back-ups',en:'Backups'},restore:{nl:'Terugzetten',en:'Restore'},confirmRestore:{nl:'Deze back-up terugzetten?',en:'Restore this backup?'},absent:{nl:'(er stond niets in mediapc)',en:'(nothing was in mediapc)'},
+});
+const T=(k,v)=>I18N.t(k,v);const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function errText(d){if(d&&typeof d==='object'&&(d.nl||d.en))return I18N.pick(d.nl,d.en);if(Array.isArray(d))return d.map(x=>x.msg||JSON.stringify(x)).join('; ');return I18N.err(String(d))}
+async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error(errText((j&&j.detail)||t||String(r.status)));return j}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+const fmt=v=>(+v).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE',{maximumFractionDigits:2});
+$('langsw').innerHTML=I18N.switcher();
+let META=null,CFG=null,COUNT=null,CAT=null;
+const PRE=['original','clear','dark_nights','golden','moody','photo'];
+function ctl(id,label,help,v,min,max,step,hit){return `<div class="ctl"><div class="lbl"><span>${esc(label)}</span><b id="${id}_v">${fmt(v)}</b></div><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${v}"><small>${esc(help)}</small>${hit||''}</div>`}
+function hitTxt(k){if(!COUNT)return'';const c=COUNT[k];if(!c)return `<span class="hit zero">${esc(T('hitsZero'))}</span>`;return `<span class="hit ok">${esc(T('hits',{n:c.fields}))}</span>`}
+function render(){
+ if(!CFG)return;
+ $('presets').innerHTML=PRE.map(p=>`<button class="preset${CFG.preset===p?' on':''}" data-p="${p}"><b>${esc(T('p_'+p))}</b><small>${esc(T('p_'+p+'_d'))}</small></button>`).join('')+(PRE.includes(CFG.preset)?'':`<div class="muted" style="align-self:center">${esc(T('custom'))}</div>`);
+ $('presets').querySelectorAll('.preset').forEach(b=>b.onclick=()=>{CFG=JSON.parse(JSON.stringify(META.presets[b.dataset.p]));COUNT=null;render()});
+ const S=META.sliders;
+ $('sliders').innerHTML=Object.keys(S).map(k=>ctl('s_'+k,I18N.pick(S[k].nl,S[k].en),I18N.pick(S[k].help_nl,S[k].help_en),CFG.sliders[k],S[k].min,S[k].max,0.05,COUNT&&CFG.sliders[k]!==1?hitTxt(k):'')).join('')
+  +ctl('s_golden',T('golden'),T('golden_h'),CFG.golden,0,2,0.05,COUNT&&CFG.golden>0?hitTxt('golden'):'');
+ Object.keys(S).concat(['golden']).forEach(k=>{const el=$('s_'+k);el.oninput=()=>{const v=+el.value;if(k==='golden')CFG.golden=v;else CFG.sliders[k]=v;$('s_'+k+'_v').textContent=fmt(v);CFG.preset='custom'}});
+ $('rules').innerHTML=CFG.rules.map((r,i)=>`<tr data-i="${i}"><td><input data-k="type" value="${esc(r.type)}"></td><td><input data-k="block" value="${esc(r.block)}"></td><td><input data-k="field" value="${esc(r.field)}"></td>`+
+  `<td><select data-k="op">${META.ops.map(o=>`<option${o===r.op?' selected':''}>${o}</option>`).join('')}</select></td><td><input data-k="value" value="${esc(Array.isArray(r.value)?r.value.join(','):r.value)}" style="width:90px"></td>`+
+  `<td><input data-k="hours" value="${esc(r.hours?r.hours.join('-'):'')}" style="width:70px" placeholder="20-5"></td><td>${COUNT?hitTxt('rule'+(i+1)):''}</td><td><button class="mini" data-del="${i}">✕</button></td></tr>`).join('');
+ $('rules').querySelectorAll('input,select').forEach(el=>el.onchange=()=>{const r=CFG.rules[+el.closest('tr').dataset.i],k=el.dataset.k,v=el.value.trim();
+  if(k==='value')r.value=r.op==='tint'?v.split(/[ ,;]+/).map(Number):Number(v.replace(',','.'));else if(k==='hours')r.hours=v?v.split(/[-–]/).map(x=>Number(x.replace(',','.'))):null;else r[k]=v;
+  if(k==='op'&&r.op==='tint'&&!Array.isArray(r.value))r.value=[1,1,1];if(k==='op'&&r.op!=='tint'&&Array.isArray(r.value))r.value=1;CFG.preset='custom';render()});
+ $('rules').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{CFG.rules.splice(+b.dataset.del,1);CFG.preset='custom';render()});
+}
+$('baddrule').onclick=()=>{CFG.rules.push({type:'*',block:'*',field:'*fog*',op:'mul',value:1,hours:null});render()};
+$('bcat').onclick=async()=>{try{CAT=await api('/api/lucht/catalog');renderCat()}catch(e){$('cat').innerHTML=`<p class="bad">${esc(e.message)}</p>`}};
+function renderCat(){
+ $('cat').innerHTML=`<p class="muted">${esc(T('catHead',{b:CAT.blocks,f:CAT.from}))}</p>`+CAT.types.map(t=>`<details><summary><b>${esc(t.type)}</b> · ${t.blocks} ${esc(T('blocks'))} <small>${esc(t.names.slice(0,6).join(', '))}</small></summary>`+
+  `<table>${t.fields.map(f=>`<tr><td><a href="#" data-t="${esc(t.type)}" data-f="${esc(f.name)}">${esc(f.name)}</a></td><td><small>${esc(I18N.err(CAT.kinds[f.kind]||String(f.kind)))}</small></td><td><small>${f.n}×</small></td></tr>`).join('')}</table></details>`).join('')+'<pre id="vals" hidden></pre>';
+ $('cat').querySelectorAll('a[data-f]').forEach(a=>a.onclick=async e=>{e.preventDefault();const v=await api(`/api/lucht/values?field=${encodeURIComponent(a.dataset.f)}&type=${encodeURIComponent(a.dataset.t)}`);
+  $('vals').hidden=false;$('vals').innerHTML=`<button class="mini" id="mk">${esc(T('useRule'))}</button>\n`+esc(v.slice(0,12).map(x=>`${x.block}.${x.field} = ${JSON.stringify(x.value)}`).join('\n')).slice(0,6000);
+  $('mk').onclick=()=>{CFG.rules.push({type:a.dataset.t,block:'*',field:a.dataset.f,op:'mul',value:1,hours:null});CFG.preset='custom';render()}})}
+async function loadStat(){
+ try{const s=await api('/api/lucht/status');
+  if(s.error){$('stat').innerHTML=`<span class="bad">${esc(errText(s.error))}</span>`;return}
+  $('stat').innerHTML=`${esc(T('src'))}: <b>${esc(s.source)}</b> · <span class="${s.installed?'ok':''}">${esc(s.installed?T('inst'):T('notInst'))}</span> · ${esc(T('nowFrom',{f:T(s.mediapc?'fromPc':'fromMedia')}))}`+
+   (s.game_running?` <span class="warn">${esc(T('running'))}</span>`:'')+(s.changed_elsewhere?`<br><span class="warn">${esc(T('changedElse'))}</span>`:'')+(s.weather_modzip?`<br><span class="warn">${esc(T('wmod',{n:s.weather_modzip}))}</span>`:'')}
+ catch(e){$('stat').textContent=e.message}}
+async function loadBak(){
+ try{const l=await api('/api/lucht/backups');
+  $('bak').innerHTML=l.map(b=>`<tr><td>${esc(I18N.date(b.created))}</td><td>${esc(I18N.err(b.label))} ${b.absent?esc(T('absent')):''}</td><td><button class="mini" data-b="${esc(b.id)}">${esc(T('restore'))}</button></td></tr>`).join('')||'<tr><td class="muted">–</td></tr>';
+  $('bak').querySelectorAll('button').forEach(b=>b.onclick=async()=>{if(!confirm(T('confirmRestore')))return;try{await post('/api/lucht/restore',{id:b.dataset.b});loadStat();loadBak()}catch(e){alert(e.message)}})}catch(e){}}
+async function prev(){
+ $('msg').textContent=T('working');
+ try{const r=await post('/api/lucht/preview',{config:CFG,rebase:$('rebase').checked});COUNT=r.count;render();
+  $('pv').style.display='';$('pv').innerHTML=`<h2>${esc(T('pvT'))}</h2><p><b>${esc(T('target'))}:</b> <code>${esc(r.target)}</code> — ${esc(T('a_'+r.action))} · <small>${esc(T('basisFrom',{o:r.origin}))}</small></p>`+(r.warnings||[]).map(w=>`<p class="warn">${esc(I18N.pick(w.nl,w.en))}</p>`).join('');
+  $('msg').textContent=''}catch(e){$('msg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+$('bprev').onclick=prev;
+$('binst').onclick=async()=>{if(!confirm(T('confirmInst')))return;$('msg').textContent=T('working');
+ try{const r=await post('/api/lucht/install',{config:CFG,rebase:$('rebase').checked});COUNT=r.count;render();$('msg').innerHTML=`<span class="ok">${esc(T('done',{b:r.backup}))}</span>`;$('rebase').checked=false;loadStat();loadBak()}
+ catch(e){$('msg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('buninst').onclick=async()=>{if(!confirm(T('confirmUn')))return;$('msg').textContent=T('working');
+ try{const r=await post('/api/lucht/uninstall');$('msg').innerHTML=`<span class="ok">${esc(T('done',{b:r.backup}))}</span>`;loadStat();loadBak()}catch(e){$('msg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+I18N.onchange(()=>{render();loadStat();loadBak();if(CAT)renderCat()});
+(async()=>{I18N.apply();META=await api('/api/lucht/config');CFG=META.config;render();loadStat();loadBak()})();
+</script></main></body></html>

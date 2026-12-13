@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>ModLab · Dashboard</title>
+<script src="/i18n.js"></script>
+<style>
+:root{color-scheme:dark;--ok:#50e070;--bad:#ff5050;--ac:#ff7a3c;--muted:#8d879a;--line:#2a2733}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#000;color:#fff;font-family:system-ui,Segoe UI,sans-serif;overflow:hidden;user-select:none}
+.wrap{height:100%;display:grid;grid-template-rows:auto 1fr auto;padding:max(8px,env(safe-area-inset-top)) 10px max(8px,env(safe-area-inset-bottom))}
+.leds{display:grid;grid-template-columns:repeat(15,1fr);gap:4px;height:22px}
+.leds i{border-radius:4px;background:#1a1a1a;transition:background .05s}
+.flash .leds i{animation:fl .12s steps(2) infinite}@keyframes fl{50%{background:#1a1a1a}}
+.rpmbar{height:8px;background:#151515;border-radius:4px;margin-top:6px;overflow:hidden}.rpmbar b{display:block;height:100%;background:linear-gradient(90deg,#3a8,#fc3 70%,#f33)}
+.main{display:grid;grid-template-columns:1fr 1.2fr 1fr;align-items:center;gap:8px;min-height:0}
+.big{text-align:center}.gear{font-size:min(38vw,42vh);font-weight:800;line-height:.9}
+.speed{font-size:min(13vw,16vh);font-weight:700;line-height:1}.unit{color:var(--muted);font-size:min(3.5vw,3.5vh)}
+.delta{font-size:min(10vw,12vh);font-weight:800;font-variant-numeric:tabular-nums;text-align:center}
+.delta.pos{color:var(--bad)}.delta.neg{color:var(--ok)}.delta.none{color:#333}
+.lab{color:var(--muted);font-size:min(3vw,3vh);text-transform:uppercase;letter-spacing:.06em}
+.val{font-size:min(5.5vw,6vh);font-weight:700;font-variant-numeric:tabular-nums}
+.col{display:flex;flex-direction:column;gap:min(2vh,12px)}
+.tires{display:grid;grid-template-columns:1fr 1fr;gap:5px;max-width:160px}.tires div{border-radius:8px;padding:5px 0;text-align:center;font-weight:700;font-size:min(4vw,4vh)}
+.pedals{display:flex;gap:6px;height:min(26vh,150px);align-items:flex-end}.pedals div{flex:1;background:#151515;border-radius:6px;position:relative;height:100%;overflow:hidden}
+.pedals b{position:absolute;bottom:0;left:0;right:0}.thr b{background:var(--ok)}.brk b{background:var(--bad)}.clu b{background:#58f}
+canvas{width:min(26vh,150px);height:min(26vh,150px)}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--muted);font-size:13px;flex-wrap:wrap}
+.foot button,.foot select,.foot input{background:#111;color:#ccc;border:1px solid var(--line);border-radius:7px;padding:5px 9px;font:inherit}
+.stale{opacity:.35}
+.msg{position:fixed;inset:auto 0 50% 0;text-align:center;color:var(--muted);font-size:18px}
+@media (orientation:portrait){.main{grid-template-columns:1fr 1fr;grid-template-areas:"g g" "l r"}.big{grid-area:g}.left{grid-area:l}.right{grid-area:r}.gear{font-size:34vh}}
+</style></head><body>
+<div class="wrap" id="wrap">
+ <div><div class="leds" id="leds"></div><div class="rpmbar"><b id="rpmb" style="width:0"></b></div></div>
+ <div class="main" id="main">
+  <div class="col left">
+   <div><div class="lab" data-i18n="lap"></div><div class="val" id="laptime">–</div></div>
+   <div><div class="lab" data-i18n="best"></div><div class="val" id="best">–</div></div>
+   <div><div class="lab" data-i18n="last"></div><div class="val" id="last">–</div></div>
+   <div class="delta none" id="delta">±0.00</div>
+  </div>
+  <div class="big"><div class="gear" id="gear">N</div><div class="speed" id="speed">0</div><div class="unit" id="unit">km/h</div></div>
+  <div class="col right">
+   <div class="tires" id="tires"></div>
+   <div class="pedals"><div class="clu"><b id="pc"></b></div><div class="brk"><b id="pb"></b></div><div class="thr"><b id="pt"></b></div><canvas id="gc" width="150" height="150"></canvas></div>
+   <div><div class="lab" data-i18n="rpm"></div><div class="val" id="rpm">0</div></div>
+  </div>
+ </div>
+ <div class="foot">
+  <span id="info"></span>
+  <span><label><span data-i18n="shiftAt"></span> <input id="shift" type="number" min="70" max="100" step="1" style="width:60px">%</label>
+  <select id="units"><option value="kmh">km/h</option><option value="mph">mph</option></select>
+  <button id="fs" data-i18n="full"></button> <span id="langsw"></span> <a href="/fh6-telemetry.html" style="color:#ffad83" data-i18n="more"></a></span>
+ </div>
+</div>
+<div class="msg" id="msg" hidden></div>
+<script>
+I18N.add({lap:{nl:'Ronde',en:'Lap'},best:{nl:'Beste',en:'Best'},last:{nl:'Vorige',en:'Last'},rpm:{nl:'Toeren',en:'RPM'},
+ shiftAt:{nl:'Schakel bij',en:'Shift at'},full:{nl:'Volledig scherm',en:'Full screen'},more:{nl:'Rondes & kaart →',en:'Laps & map →'},
+ wait:{nl:'Wacht op telemetrie… Zet in FH6 bij Instellingen → HUD en gameplay "Data Out" aan, IP = ModLab-server, poort {p}.',en:'Waiting for telemetry… In FH6 turn on "Data Out" in Settings → HUD and gameplay, IP = ModLab server, port {p}.'},
+ paused:{nl:'Geen nieuwe gegevens (game gepauzeerd of in een menu)',en:'No new data (game paused or in a menu)'}});
+const $=id=>document.getElementById(id);$('langsw').innerHTML=I18N.switcher();I18N.apply();
+const LEDS=15;$('leds').innerHTML='<i></i>'.repeat(LEDS);const leds=[...$('leds').children];
+const ls=localStorage;$('shift').value=ls.getItem('dash-shift')||92;$('units').value=ls.getItem('dash-units')||'kmh';
+$('shift').onchange=()=>ls.setItem('dash-shift',$('shift').value);$('units').onchange=()=>ls.setItem('dash-units',$('units').value);
+$('fs').onclick=async()=>{try{await document.documentElement.requestFullscreen();if(screen.orientation&&screen.orientation.lock)screen.orientation.lock('landscape').catch(()=>{})}catch(e){}};
+let wake=null;async function keepAwake(){try{if('wakeLock' in navigator&&!wake){wake=await navigator.wakeLock.request('screen');wake.onrelease=()=>wake=null}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')keepAwake()});document.addEventListener('click',keepAwake);
+const fmtT=s=>{if(s==null)return'–';const m=Math.floor(s/60),x=s-m*60;return (m?m+':'+(x<10?'0':''):'')+x.toFixed(m?3:2)};
+const tcol=c=>c==null?'#222':c<60?'#2a64d8':c<75?'#2aa0b8':c<100?'#2bb34a':c<115?'#e0a020':'#e03030';
+function gdraw(gx,gy){const c=$('gc').getContext('2d');c.clearRect(0,0,150,150);c.strokeStyle='#333';c.lineWidth=1;
+ for(const r of [25,50,70]){c.beginPath();c.arc(75,75,r,0,7);c.stroke()}c.beginPath();c.moveTo(5,75);c.lineTo(145,75);c.moveTo(75,5);c.lineTo(75,145);c.stroke();
+ const k=35;c.fillStyle='#ff7a3c';c.beginPath();c.arc(75+Math.max(-2,Math.min(2,gx||0))*k,75-Math.max(-2,Math.min(2,gy||0))*k,7,0,7);c.fill()}
+let lastPkt=0;
+function draw(d){
+ const st=d.status||{};
+ if(!d.car){$('msg').hidden=false;$('msg').textContent=I18N.t('wait',{p:st.port||5685});$('wrap').classList.add('stale');return}
+ const stale=d.age_s!=null&&d.age_s>2;$('wrap').classList.toggle('stale',stale);$('msg').hidden=!stale;if(stale)$('msg').textContent=I18N.t('paused');
+ const frac=d.rpm_frac||0,sh=(+$('shift').value||92)/100;
+ const on=Math.round(Math.min(1,frac/sh)*LEDS);
+ leds.forEach((l,i)=>{l.style.background=i<on?(i<LEDS*.5?'#2c4':i<LEDS*.8?'#fc2':'#f33'):'#1a1a1a'});
+ $('wrap').classList.toggle('flash',frac>=sh);
+ $('rpmb').style.width=(frac*100)+'%';
+ $('gear').textContent=d.gear===0?'R':d.gear===11||d.gear==null?'N':d.gear;
+ const mph=$('units').value==='mph';$('speed').textContent=Math.round((d.speed_kmh||0)*(mph?0.621371:1));$('unit').textContent=mph?'mph':'km/h';
+ $('rpm').textContent=d.rpm||0;
+ const L=d.lap;$('laptime').textContent=L?fmtT(L.time):'–';$('best').textContent=L?fmtT(L.best):'–';
+ $('last').textContent=L&&L.last?fmtT(L.last.time)+(L.last.delta!=null?` (${L.last.delta>0?'+':''}${L.last.delta.toFixed(2)})`:''):'–';
+ const dl=L?L.delta:null;const de=$('delta');de.className='delta '+(dl==null?'none':dl>0?'pos':'neg');de.textContent=dl==null?'±0.00':(dl>0?'+':'')+dl.toFixed(2);
+ $('tires').innerHTML=['FL','FR','RL','RR'].map(w=>`<div style="background:${tcol(d.tires_c[w])}">${d.tires_c[w]??'–'}°</div>`).join('');
+ $('pt').style.height=(d.accel/2.55)+'%';$('pb').style.height=(d.brake/2.55)+'%';$('pc').style.height=(d.clutch/2.55)+'%';
+ gdraw(d.g_lat,d.g_long);
+ const c=d.car;$('info').textContent=(c.name?c.name+' · ':'')+c.class+' '+c.pi+' · '+c.drivetrain+(d.race&&d.race.on?` · P${d.race.position}`:'')+(d.session?` · ${d.session.dist_km} km`:'');
+}
+async function loop(){
+ const t0=performance.now();
+ try{const r=await fetch('/api/tele/live',{cache:'no-store'});if(r.ok)draw(await r.json())}catch(e){}
+ setTimeout(loop,Math.max(0,80-(performance.now()-t0)));
+}
+loop();
+</script></body></html>
