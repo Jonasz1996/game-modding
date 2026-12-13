@@ -43,7 +43,16 @@ MARK = "ModLab Weergod"
 
 
 class BuildError(ValueError):
-    pass
+    """Fout met een Nederlandse (str) en een Engelse tekst (.en)."""
+
+    def __init__(self, nl, en=None):
+        super().__init__(nl)
+        self.en = en or nl
+
+
+EN_SEASON = {"Summer": "Summer", "Autumn": "Autumn", "Winter": "Winter", "Spring": "Spring"}
+KIND_LABEL = {"clear": ("helder", "clear"), "cloudy": ("bewolkt", "cloudy"),
+              "threatening": ("dreigend", "threatening"), "storm": ("storm", "storm")}
 
 
 def _mix(clear, cloudy, threatening, storm):
@@ -64,6 +73,7 @@ def default_config():
         "rain": 1.0,
         "wind": 1.0,
         "specials": {k: _special(False, list(v["default_seasons"])) for k, v in SPECIALS.items()},
+        "storm_mode": "replace",
     }
 
 
@@ -88,26 +98,31 @@ def preset(name):
             c["specials"][k]["on"] = True
             c["specials"][k]["chance"] = 0.45
     else:
-        raise BuildError(f"onbekende preset: {name}")
+        raise BuildError(f"onbekende preset: {name}", f"unknown preset: {name}")
     return c
 
 
 PRESETS = ["original", "lively", "thunder", "god"]
 
 
-def _num(v, lo, hi, name):
+def _num(v, lo, hi, label):
+    """label = (nl, en)."""
+    nl, en = label
     try:
         x = float(v)
     except (TypeError, ValueError):
-        raise BuildError(f"{name}: geen getal")
+        raise BuildError(f"{nl}: geen getal", f"{en}: not a number")
     if x != x or not lo <= x <= hi:
-        raise BuildError(f"{name}: moet tussen {lo} en {hi} liggen")
+        raise BuildError(f"{nl}: moet tussen {lo} en {hi} liggen", f"{en}: must be between {lo} and {hi}")
     return x
+
+
+STORM_MODES = ("replace", "add")
 
 
 def validate(cfg):
     if not isinstance(cfg, dict):
-        raise BuildError("recept ontbreekt")
+        raise BuildError("recept ontbreekt", "recipe missing")
     base = default_config()
     out = copy.deepcopy(base)
     out["preset"] = str(cfg.get("preset") or "custom")[:20]
@@ -115,38 +130,50 @@ def validate(cfg):
     out["mix"]["on"] = bool(m.get("on"))
     for s in SEASONS:
         src = (m.get("seasons") or {}).get(s) or base["mix"]["seasons"][s]
-        out["mix"]["seasons"][s] = {k: _num(src.get(k, 0), 0, 100, f"{SEASON_NL[s]} {k}") for k in KINDS}
+        out["mix"]["seasons"][s] = {k: _num(src.get(k, 0), 0, 100, (f"{SEASON_NL[s]} {KIND_LABEL[k][0]}",
+                                                                    f"{EN_SEASON[s]} {KIND_LABEL[k][1]}")) for k in KINDS}
         if out["mix"]["on"] and sum(out["mix"]["seasons"][s].values()) <= 0:
-            raise BuildError(f"{SEASON_NL[s]}: de kansen mogen niet allemaal 0 zijn")
+            raise BuildError(f"{SEASON_NL[s]}: de kansen mogen niet allemaal 0 zijn",
+                             f"{EN_SEASON[s]}: the chances cannot all be 0")
     li = cfg.get("lightning") or {}
     L = out["lightning"]
     L["mode"] = li.get("mode", L["mode"])
     if L["mode"] not in ("original", "off", "flash", "visible"):
-        raise BuildError("bliksem: onbekende stand")
-    L["chance"] = _num(li.get("chance", L["chance"]), 0, 100, "bliksem: kans")
-    L["frequency"] = _num(li.get("frequency", L["frequency"]), 0.25, 4, "bliksem: frequentie")
-    L["size"] = _num(li.get("size", L["size"]), 0.3, 3, "bliksem: grootte")
-    L["flash"] = _num(li.get("flash", L["flash"]), 0, 2, "bliksem: flits")
+        raise BuildError("bliksem: onbekende stand", "lightning: unknown mode")
+    L["chance"] = _num(li.get("chance", L["chance"]), 0, 100, ("bliksem: kans", "lightning: chance"))
+    L["frequency"] = _num(li.get("frequency", L["frequency"]), 0.25, 4, ("bliksem: frequentie", "lightning: frequency"))
+    L["size"] = _num(li.get("size", L["size"]), 0.3, 3, ("bliksem: grootte", "lightning: size"))
+    L["flash"] = _num(li.get("flash", L["flash"]), 0, 2, ("bliksem: flits", "lightning: flash"))
     tint = str(li.get("tint") or "")
     if tint and not re.fullmatch(r"#[0-9a-fA-F]{6}", tint):
-        raise BuildError("bliksem: kleur moet #rrggbb zijn")
+        raise BuildError("bliksem: kleur moet #rrggbb zijn", "lightning: colour must be #rrggbb")
     L["tint"] = tint.lower()
     L["bolt"] = li.get("bolt", "auto")
     if L["bolt"] not in BOLTS:
-        raise BuildError("bliksem: onbekend effect")
-    L["mask"] = int(_num(li.get("mask", 2), 0, 2, "bliksem: masker"))
-    out["rain"] = _num(cfg.get("rain", 1.0), 0.3, 3, "regen")
-    out["wind"] = _num(cfg.get("wind", 1.0), 0.3, 3, "wind")
+        raise BuildError("bliksem: onbekend effect", "lightning: unknown effect")
+    L["mask"] = int(_num(li.get("mask", 2), 0, 2, ("bliksem: masker", "lightning: sky mask")))
+    out["rain"] = _num(cfg.get("rain", 1.0), 0.3, 3, ("regen", "rain"))
+    out["wind"] = _num(cfg.get("wind", 1.0), 0.3, 3, ("wind", "wind"))
+    out["storm_mode"] = cfg.get("storm_mode", "replace")
+    if out["storm_mode"] not in STORM_MODES:
+        raise BuildError("stormen: onbekende manier (vervangen of toevoegen)", "storms: unknown mode (replace or add)")
     sp = cfg.get("specials") or {}
+    if not isinstance(sp, dict):
+        raise BuildError("speciale stormen: ongeldige lijst", "special storms: invalid list")
+    unknown = sorted(set(sp) - set(SPECIALS))
+    if unknown:
+        raise BuildError("onbekende speciale storm: " + ", ".join(map(str, unknown)) + " (kan: " + ", ".join(SPECIALS) + ")",
+                         "unknown special storm: " + ", ".join(map(str, unknown)) + " (allowed: " + ", ".join(SPECIALS) + ")")
     for k in SPECIALS:
         src = sp.get(k) or {}
+        nl, en = SPECIALS[k]["nl"], SPECIALS[k]["en"]
         seasons = src.get("seasons", out["specials"][k]["seasons"])
         if not isinstance(seasons, list) or any(s not in SEASONS for s in seasons):
-            raise BuildError(f"{SPECIALS[k]['nl']}: onbekend seizoen")
+            raise BuildError(f"{nl}: onbekend seizoen", f"{en}: unknown season")
         out["specials"][k] = {"on": bool(src.get("on")), "seasons": [s for s in SEASONS if s in seasons],
-                              "chance": _num(src.get("chance", 0.3), 0, 1, f"{SPECIALS[k]['nl']}: kans")}
+                              "chance": _num(src.get("chance", 0.3), 0, 1, (f"{nl}: kans", f"{en}: chance"))}
         if out["specials"][k]["on"] and not out["specials"][k]["seasons"]:
-            raise BuildError(f"{SPECIALS[k]['nl']}: kies minstens één seizoen")
+            raise BuildError(f"{nl}: kies minstens één seizoen", f"{en}: pick at least one season")
     return out
 
 
@@ -177,7 +204,7 @@ def build_manager(basis: bytes, cfg: dict) -> bytes:
     try:
         _apply(doc, cfg)
     except PprError as e:
-        raise BuildError(f"WeatherManager.ppr heeft een onverwachte opbouw: {e}")
+        raise BuildError(f"WeatherManager.ppr heeft een onverwachte opbouw: {e}", f"WeatherManager.ppr has an unexpected layout: {e}")
     out = doc.dump()
     return basis if out == basis else out
 
@@ -295,12 +322,17 @@ def effects_xml(cfg, indent="        ", nl="\n"):
 
 
 def build_storm(basis_text: str, cfg: dict) -> str:
-    """Vervang de inhoud van elke EffectBundle door de gekozen effecten (alleen als er een speciale storm aan staat).
+    """Vervang de inhoud van elke EffectBundle door de gekozen effecten, of voeg ze toe (storm_mode 'add'), alleen
+    als er een speciale storm aan staat.
     Commentaar en opmaak buiten de bundels blijven staan."""
     if not any(v["on"] for v in cfg["specials"].values()):
         return basis_text
     nl = "\r\n" if "\r\n" in basis_text else "\n"
     if not BUNDLE_RE.search(basis_text):
-        raise BuildError("StormEffects.xml bevat geen EffectBundle")
+        raise BuildError("StormEffects.xml bevat geen EffectBundle", "StormEffects.xml contains no EffectBundle")
     body = effects_xml(cfg, nl=nl)
+    if cfg.get("storm_mode") == "add":
+        # bestaande effecten (bv. van een Vortex-mod) blijven staan; de onze komen achteraan in elke bundel
+        return BUNDLE_RE.sub(lambda m: m.group(1) + m.group(2).rstrip() + nl + body + nl + "    " + m.group(3),
+                             basis_text)
     return BUNDLE_RE.sub(lambda m: m.group(1) + nl + body + nl + "    " + m.group(3), basis_text)
