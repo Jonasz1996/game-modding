@@ -186,3 +186,215 @@ def segment_rpm(times, rpms, start, end, edge=0.3):
     e = max(1, int(round(len(ts) * min(0.15, edge / max(1e-6, (ts[-1] - ts[0]))))))
     return {"rpm_start": round(float(np.median(rs[:e]))), "rpm_end": round(float(np.median(rs[-e:]))),
             "rpm_median": round(float(np.median(rs))), "points": int(m.sum())}
+
+
+# =============================================================================== versie 2: lijnenmodel
+# Waarom een tweede tracker. De oude volgt de vorm van de curve goed, maar kiest de schaal achteraf op basis van
+# het laagste toerental. Zonder stationair in de opname, of als het laagste stuk geen stationair is, zit hij er
+# dan 1-3 octaven naast (meting op RST-sweeps met exact bekend toerental: 77 % van de tijd een octaaffout).
+#
+# curve2 kijkt naar de lijnen in het spectrum. Een viertakt met N cilinders geeft sterke lijnen op veelvouden
+# van de ontstekingsfrequentie (N x toerental / 120 Hz) en zwakkere op veelvouden van de cyclusfrequentie
+# (toerental / 120 Hz), met daartussen dalen. Per frame wordt voor elk toerental gemeten hoe goed dat patroon
+# past (lijnen hoog, tussenposities laag). Het patroon ligt vast in absolute zin: bij de helft of het dubbele
+# van het echte toerental valt een deel van de tanden in dalen. Daarna kiest Viterbi een vloeiend pad, met
+# ruimte voor snelle toerentalsprongen (gas geven in vrij: ~5x per seconde).
+from scipy.signal import resample_poly, butter as _butter, sosfiltfilt as _sosfiltfilt  # noqa: E402
+
+FS2 = 16000
+HOP2 = 320                 # 20 ms
+F_LO, F_HI = 20.0, 5000.0
+BPO = 96                   # bins per octaaf, voor spectrum en toerentalrooster (0,72 % per bin)
+DEFAULT_MAX = {"petrol": 9000, "diesel": 5500, "highrev": 12000}
+SCALES = (0.5, 2.0, 1 / 3, 3.0, 0.25, 4.0)
+
+
+def _prep16(x):
+    y = resample_poly(np.asarray(x, dtype=float), 1, 3)
+    y = _sosfiltfilt(_butter(2, 18.0, btype="high", fs=FS2, output="sos"), y)
+    return y / (np.std(y) + 1e-9)
+
+
+def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=0.5, Bn=0.3, P=0.5, low_gap=6.0,
+                   clip=(-15.0, 30.0), local_floor=True):
+    """Past-score per frame en toerental, berekend in het ordedomein.
+
+    Het toerentalrooster wordt in banden van een halve octaaf verdeeld. Per band wordt het signaal herbemonsterd
+    naar een samplerate die evenredig is met het toerental van de band, en wordt een venster van B motorcycli
+    genomen. Zo is de resolutie overal 1/B orde: een lijn en de positie halverwege twee lijnen zijn bij elke
+    frequentie even goed te onderscheiden (bij een vast venster in Hz lukt dat alleen bij lage tonen).
+
+    Score per toerental r, met j in eenheden van de cyclusfrequentie r/120 (alles in dB boven de mediaan):
+      + Af x gewogen gemiddelde op de ontstekingslijnen j = N*h (h = 1..H, gewicht 1/sqrt(h));
+      - Dm x gemiddelde halverwege twee cycluslijnen (j + 0,5, tot 2N): daar hoort een dal te liggen;
+      + Bn x gemiddelde op de overige lijnen j = 3..2N (halve ordes; bij V8/V12 sterk, bij lijnmotoren zwak);
+      - P x hoeveel de lijnen j = 1, 2 (orde 0,5 en 1) minder dan low_gap dB onder de sterkste lijn blijven.
+    Is j = 1 de sterkste lijn, dan is de schaal meestal N keer te hoog (ontsteking aangezien voor de cyclus)."""
+    from fractions import Fraction
+    N = max(1, int(cyl))
+    J = max(N * H, 2 * N + 2)
+    n = len(y)
+    nfr = max(1, int(n / FS2 / hop_s) + 1)
+    times = np.arange(nfr) * hop_s
+    M = int(np.ceil(BPO * np.log2(r_hi / r_lo))) + 1
+    rpm = r_lo * 2.0 ** (np.arange(M) / BPO)
+    S = np.zeros((nfr, M), np.float32)
+    band = BPO // 2
+    fire_j = N * np.arange(1, H + 1)
+    fire_w = 1.0 / np.sqrt(np.arange(1, H + 1))
+    other_j = np.array([j for j in range(3, 2 * N + 1) if j % N])
+    mid_j = np.arange(0, 2 * N + 1) + 0.5
+    low_j = np.array([j for j in (1, 2) if j < N])
+    hi_j = np.array([j for j in range(3, 2 * N + 1)]) if N > 2 else np.array([N])
+    for m_a in range(0, M, band):
+        m_b = min(M, m_a + band)
+        rb = rpm[m_a:m_b]
+        fc_c = float(np.sqrt(rb[0] * rb[-1])) / 120.0
+        f_need = min((J + 1) * rb[-1] / 120.0 * 1.05, FS2 * 0.45)
+        ratio = Fraction(min(1.0, 2.5 * f_need / FS2)).limit_denominator(64)
+        if ratio <= 0:
+            ratio = Fraction(1, 64)
+        sr_b = FS2 * ratio.numerator / ratio.denominator
+        yb = resample_poly(y, ratio.numerator, ratio.denominator) if ratio != 1 else y
+        W = int(max(64, B * sr_b / fc_c))
+        nfft = 1 << int(np.ceil(np.log2(2 * W)))
+        yp = np.pad(yb, (W // 2, W))
+        win = np.hanning(W)
+        cen = np.minimum((times * sr_b).astype(int), len(yb) - 1)
+        view = np.lib.stride_tricks.sliding_window_view(yp, W)
+        fcs = rb / 120.0
+        bpo_w = max(9, int(4 * fc_c * nfft / sr_b) | 1)  # ~4 ordes in bins
+        k_lo = int(0.5 * fcs[0] * nfft / sr_b)
+        k_hi = int(min((J + 1) * fcs[-1], sr_b / 2 * 0.98) * nfft / sr_b)
+        lim = nfft / 2 - 2
+
+        def positions(jj):
+            pos = np.asarray(jj, float)[None, :] * fcs[:, None] * nfft / sr_b
+            return pos, pos < lim
+
+        P_f, V_f = positions(fire_j)
+        P_o, V_o = positions(other_j) if len(other_j) else (None, None)
+        P_m, V_m = positions(mid_j)
+        P_l, V_l = positions(low_j) if len(low_j) else (None, None)
+        P_h, V_h = positions(hi_j)
+        for s0 in range(0, nfr, 512):
+            fr_idx = cen[s0:s0 + 512]
+            X = 20 * np.log10(np.abs(np.fft.rfft(view[fr_idx] * win, nfft, axis=1)) + 1e-6)
+            if local_floor:
+                # vloer per positie: gemiddelde over ~4 ordes rond die positie, zodat een stuk met wind of
+                # ruis (lage tonen) alleen zichzelf vlakker maakt en de lijnen elders niet wegdrukt
+                Xw = np.clip(X - uniform_filter1d(X, bpo_w, axis=1, mode="nearest"), clip[0], clip[1])
+            else:
+                med = np.median(X[:, k_lo:max(k_lo + 8, k_hi)], axis=1, keepdims=True)
+                Xw = np.clip(X - med, clip[0], clip[1])
+
+            def gather(pos, valid):
+                p = np.where(valid, pos, 0.0)
+                i0 = np.floor(p).astype(int)
+                f = p - i0
+                v = Xw[:, i0] * (1 - f) + Xw[:, i0 + 1] * f
+                return np.where(valid[None], v, np.nan)
+
+            fv = gather(P_f, V_f)
+            wv = np.where(np.isnan(fv), 0.0, fire_w[None, None, :])
+            sc = Af * np.nansum(np.nan_to_num(fv) * wv, axis=2) / np.maximum(wv.sum(axis=2), 1e-6)
+            sc = sc - Dm * np.nanmean(gather(P_m, V_m), axis=2)
+            if P_o is not None:
+                sc = sc + Bn * np.nanmean(gather(P_o, V_o), axis=2)
+            if P_l is not None:
+                gap = np.nanmax(gather(P_l, V_l), axis=2) - np.nanmax(gather(P_h, V_h), axis=2)
+                sc = sc - P * np.maximum(0.0, np.nan_to_num(gap, nan=-99.0) + low_gap)
+            S[s0:s0 + 512, m_a:m_b] = np.nan_to_num(sc, nan=0.0)
+    return times, rpm, S
+
+
+def _viterbi2(E, dmax, cost):
+    T, M = E.shape
+    d = np.arange(-dmax, dmax + 1)
+    pen = cost * (d / dmax) ** 2
+    back = np.zeros((T, M), np.int16)
+    prev = E[0].astype(np.float64)
+    pad = np.full(M + 2 * dmax, -1e18)
+    rows = np.arange(M)
+    for t in range(1, T):
+        pad[dmax:dmax + M] = prev
+        cand = np.lib.stride_tricks.sliding_window_view(pad, 2 * dmax + 1) - pen[None, :]
+        k = np.argmax(cand, axis=1)
+        back[t] = k - dmax
+        prev = cand[rows, k] + E[t]
+    path = np.zeros(T, dtype=int)
+    path[-1] = int(np.argmax(prev))
+    for t in range(T - 1, 0, -1):
+        path[t - 1] = path[t] + back[t, path[t]]
+    return path
+
+
+def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, move_cost=3.0, prior_w=1.5,
+           hop_s=0.02, return_debug=False, **sal_kw):
+    """Toerentalcurve volgens het lijnenmodel (zie order_salience). Zelfde uitvoer als curve() plus 'conf'
+    (0..1 per punt), 'alternatives' (hoe goed dezelfde curve x factor zou passen) en 'margin' (dB)."""
+    rpm_max = int(rpm_max or DEFAULT_MAX.get(engine, 9000))
+    rpm_max = max(2000, min(rpm_max, 16000))
+    idle_lo, idle_hi = ENGINE_TYPES.get(engine, ENGINE_TYPES["petrol"])["idle"]
+    y = _prep16(x)
+    if len(y) < FS2 * 0.5:
+        raise ValueError("opname te kort voor analyse (minstens 0,5 s nodig)")
+    r_lo, r_hi = max(200.0, idle_lo * 0.6), rpm_max * 1.12
+    g_lo, g_hi = r_lo / 2.05, r_hi * 2.05  # ruimer rooster om x2 en /2 te kunnen beoordelen
+    t, grid, S = order_salience(y, cyl, g_lo, g_hi, hop_s=hop_s, **sal_kw)
+    a = int(np.searchsorted(grid, r_lo))
+    b = int(np.searchsorted(grid, r_hi))
+    med = np.median(S[:, a:b], axis=1, keepdims=True)
+    E = S[:, a:b] - med
+    lr = np.log(grid[a:b])
+    prior = prior_w * (np.maximum(0, np.log(idle_lo * 0.8) - lr) + np.maximum(0, lr - np.log(rpm_max * 1.02))) / np.log(2)
+    E = E - prior[None, :]
+    dmax = max(1, int(np.ceil(max_rate * hop_s / (np.log(2) / BPO))))
+    pi = _viterbi2(E, dmax, move_cost) + a
+    T = len(t)
+    rows = np.arange(T)
+    pc = np.clip(pi, 1, S.shape[1] - 2)
+    s0, s1, s2 = S[rows, pc - 1], S[rows, pc], S[rows, pc + 1]
+    den = s0 - 2 * s1 + s2
+    off = np.where(np.abs(den) > 1e-9, 0.5 * (s0 - s2) / np.where(np.abs(den) > 1e-9, den, 1.0), 0.0)
+    rpms = g_lo * 2.0 ** ((pc + np.clip(off, -0.5, 0.5)) / BPO)
+    # zekerheid per punt: score boven het mediaan van het frame, en alleen waar geluid is
+    n = len(y)
+    env = np.sqrt(uniform_filter1d(y * y, int(0.04 * FS2), mode="nearest"))[np.minimum((t * FS2).astype(int), n - 1)]
+    lvl = 20 * np.log10(env + 1e-6)
+    contrast = S[rows, pc] - med[:, 0]
+    conf = np.clip(contrast / 6.0, 0, 1) * (lvl > np.percentile(lvl, 95) - 45)
+    # andere schalen: hoe goed past dezelfde curve x factor (gemiddeld over de zekere punten)
+    w = conf + 1e-3
+    alts = []
+    for f in SCALES:
+        q = pc + BPO * np.log2(f)
+        ok = (q >= 0) & (q <= S.shape[1] - 1)
+        if ok.mean() < 0.9:
+            continue
+        qi = np.clip(np.round(q).astype(int), 0, S.shape[1] - 1)
+        v = S[rows, qi] - med[:, 0]
+        alts.append({"factor": round(f, 3), "score": round(float(np.sum((v - contrast) * w * ok) / np.sum(w * ok)), 2),
+                     "rpm_min": round(float(np.percentile(rpms, 3) * f)), "rpm_max": round(float(np.percentile(rpms, 99) * f))})
+    alts.sort(key=lambda d: -d["score"])
+    best_alt = alts[0] if alts else None
+    margin = -best_alt["score"] if best_alt else 9.9
+    k = 0
+    if octave not in (None, "", "auto"):
+        k = int(octave)
+        rpms = rpms * 2.0 ** k
+        sure, note = "handmatig", "schaal handmatig gekozen"
+    elif margin >= 1.5:
+        sure = "zeker"
+        note = f"lijnenpatroon van {int(cyl)} cilinders past duidelijk het best (marge {margin:.1f} dB)"
+    else:
+        sure = "onzeker"
+        f = best_alt["factor"]
+        inside = best_alt["rpm_max"] <= rpm_max * 1.05 and best_alt["rpm_min"] >= idle_lo * 0.7
+        note = (f"lijnenpatroon past bijna even goed bij x{f:g} ({best_alt['rpm_min']}-{best_alt['rpm_max']} rpm"
+                + ("" if inside else ", buiten het toerentalbereik") + "); controleer cilinders, motortype en max. toerental")
+    out = {"times": t, "rpms": rpms, "octave": k, "octave_confidence": sure, "octave_note": note,
+           "conf": conf, "alternatives": alts, "margin": round(float(margin), 2), "level_db": lvl}
+    if return_debug:
+        out.update({"grid": grid, "S": S, "path_bins": pc, "search": (a, b)})
+    return out
