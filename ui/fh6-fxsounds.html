@@ -18,7 +18,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;p
 td input[type=number]{width:72px}
 .layout{display:grid;grid-template-columns:330px 1fr;gap:12px}@media(max-width:900px){.layout{grid-template-columns:1fr}}
 #banks{max-height:620px;overflow:auto}#banks div{padding:4px 6px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:6px}
-#banks div:hover{background:var(--panel2)}#banks div.on{background:#2a1e1a;outline:1px solid var(--ac)}
+#banks div span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#banks div:hover{background:var(--panel2)}#banks div.on{background:#2a1e1a;outline:1px solid var(--ac)}
 .tag{font-size:11px;border:1px solid var(--line);border-radius:9px;padding:0 6px;white-space:nowrap}.tag.mod{border-color:var(--warn);color:var(--warn)}.tag.modlab{border-color:var(--ok);color:var(--ok)}
 .note{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0;font-size:13px}
 audio{height:30px;vertical-align:middle;max-width:220px}
@@ -121,14 +121,14 @@ $('edit').addEventListener('change',e=>{
 });
 $('edit').addEventListener('click',async e=>{
  const t=e.target;
- if(t.dataset.play!==undefined){player('/api/fxsounds/play?name='+encodeURIComponent(B.name)+'&i='+t.dataset.play);return}
+ if(t.dataset.play!==undefined){player('/api/fxsounds/play?name='+encodeURIComponent(B.name)+'&src='+R.base+'&i='+t.dataset.play);return}
  if(t.dataset.new!==undefined){const i=+t.dataset.new;$('msg').textContent=T('working');try{const r=await raw('/api/fxsounds/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:B.name,base:R.base,i,slot:R.slots[i]})});player(null,await r.blob());$('msg').textContent=''}catch(er){$('msg').innerHTML=`<span class="bad">${esc(er.message)}</span>`}return}
  if(t.id==='same'){const s=JSON.stringify(R.slots[0]);R.slots=R.slots.map((x,i)=>{const c=JSON.parse(s);if(c.mode==='bank'&&c.bank===B.name)c.i=i;return c});$('slots').innerHTML=R.slots.map(slotRow).join('');return}
  if(t.id==='upb'){const f=$('upf').files[0];if(!f)return;$('upmsg').textContent=T('working');const fd=new FormData();fd.append('file',f);try{const r=await api('/api/fxsounds/upload',{method:'POST',body:fd});UPS=[r,...UPS.filter(u=>u.upload!==r.upload)];$('upmsg').innerHTML=`<span class="ok">${esc(r.name)} (${fmt(r.seconds)} s)</span>`;$('slots').innerHTML=R.slots.map(slotRow).join('')}catch(er){$('upmsg').innerHTML=`<span class="bad">${esc(er.message)}</span>`}return}
  if(t.id==='bsave'){try{await post('/api/fxsounds/recipe',{name:B.name,recipe:R});$('msg').innerHTML=`<span class="ok">${esc(T('saved'))}</span>`}catch(er){$('msg').innerHTML=`<span class="bad">${esc(er.message)}</span>`}return}
  if(t.id==='bdl'){$('msg').textContent=T('working');try{const r=await raw('/api/fxsounds/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:B.name,recipe:R})});const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=B.name+'.assets.bank';a.click();$('msg').textContent=''}catch(er){$('msg').innerHTML=`<span class="bad">${esc(er.message)}</span>`}return}
- if(t.id==='binst'){if(!confirm(T('cInstall',{n:B.name})))return;$('msg').textContent=T('working');try{const r=await post('/api/fxsounds/install',{name:B.name,recipe:R});$('msg').innerHTML=`<span class="ok">${esc(T('done',{p:r.path,kb:Math.round(r.size/1024),b:r.backup}))}</span>`;await load();openBank(B.name)}catch(er){$('msg').innerHTML=`<span class="bad">${esc(er.message)}</span>`}return}
- if(t.id==='brev'){if(!confirm(T('cRevert',{n:B.name})))return;try{const r=await post('/api/fxsounds/revert',{name:B.name});$('msg').innerHTML=`<span class="ok">${esc(T('reverted',{b:r.backup}))}</span>`;await load();openBank(B.name)}catch(er){$('msg').innerHTML=`<span class="bad">${esc(er.message)}</span>`}return}
+ if(t.id==='binst'){if(!confirm(T('cInstall',{n:B.name})))return;$('msg').textContent=T('working');try{const r=await post('/api/fxsounds/install',{name:B.name,recipe:R});await load();await openBank(B.name);$('msg').innerHTML=`<span class="ok">${esc(T('done',{p:r.path,kb:Math.round(r.size/1024),b:r.backup}))}</span>`}catch(er){$('msg').innerHTML=`<span class="bad">${esc(er.message)}</span>`}return}
+ if(t.id==='brev'){if(!confirm(T('cRevert',{n:B.name})))return;try{const r=await post('/api/fxsounds/revert',{name:B.name});await load();await openBank(B.name);$('msg').innerHTML=`<span class="ok">${esc(T('reverted',{b:r.backup}))}</span>`}catch(er){$('msg').innerHTML=`<span class="bad">${esc(er.message)}</span>`}return}
 });
 load();
 </script></main></body></html>
