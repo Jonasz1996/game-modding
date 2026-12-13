@@ -199,7 +199,10 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   `reshade/` of die in `data/reshade`), met diff en presetcontrole; het model kiest alleen uit een kleine shader-set
   (max. 8, hard 12) en ModLab zet de waarden binnen de grenzen; bewaren = nieuw bestand in `presets/AI/`.
   **Motorgeluid**: beschrijving → zoekopdrachten, opname per rol (Idle/Acc/Dec per Exh/Eng/Int) uit de werksessie en
-  mix; bewaard als plan in `data/ai/audio/` (werksessie blijft ongewijzigd). **Textures**: AI-opschaling via de
+  mix; bewaard als plan in `data/ai/audio/` (werksessie blijft ongewijzigd). **Opnames opschonen**: vinkje
+  *AI-bewerking* bij het bouwen in FH6 Audio stuurt de gekozen knipsels via de wachtrij naar de worker (`/audio/clean`:
+  stemmen eruit met Demucs, ruis eruit met een filter dat motortonen spaart); de build gebruikt een opgeschoonde kopie
+  in `data/ai/audio-clean/` (cache per opname en instelling), het origineel blijft staan. **Textures**: AI-opschaling via de
   AI-worker (`upscaler/`); FH6 Textures gebruikt dezelfde worker en hetzelfde GPU-venster als er geen eigen adres
   is ingesteld. Ollama krijgt `num_ctx` 8192 (instelbaar) en `think: false`; ModLab haalt alleen zijn eigen
   Ollama-modellen uit het VRAM. GPU-venster ook als "minuten van elk uur" (bv. `15-20,35-45` op een gedeelde GPU).

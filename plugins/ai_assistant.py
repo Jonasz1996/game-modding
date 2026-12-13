@@ -48,6 +48,7 @@ DEFAULT_CFG = {
         "reshade": {"enabled": True, "provider": "ollama", "model": "", "instruction": "", "max_effects": 8},
         "audio": {"enabled": True, "provider": "ollama", "model": "", "instruction": ""},
         "textures": {"enabled": True, "provider": "worker", "model": "", "scale": 4},
+        "audio_clean": {"enabled": True, "provider": "worker", "voice": True, "denoise": 0.5},
     },
 }
 UNREACHABLE = {"nl": "AI niet bereikbaar: de AI-box (.151) staat uit of antwoordt niet. Probeer het later, of zet "
@@ -174,7 +175,7 @@ def register(app, C):
                     return False, why
         elif prov == "worker":
             h = h_worker()
-            if h.get("ok") and job.get("kind") == "upscale":
+            if h.get("ok") and job.get("kind") in ("upscale", "audioclean"):
                 ok, why = vram_check()
                 if not ok:
                     return False, why
@@ -304,13 +305,59 @@ def register(app, C):
             size = im.size
         return {"size": list(size), "scale": prm["scale"]}
 
+    clean_dir = root / "audio-clean"
+    clean_dir.mkdir(exist_ok=True)
+
+    def clean_key(path, voice, denoise):
+        import hashlib
+        st = Path(path).stat()
+        raw = f"{Path(path).resolve()}|{st.st_size}|{int(st.st_mtime)}|{int(bool(voice))}|{float(denoise):.2f}"
+        return hashlib.sha1(raw.encode()).hexdigest()[:20]
+
+    def clean_target(path, voice, denoise):
+        return clean_dir / f"{Path(path).stem[:40]}_ai_{clean_key(path, voice, denoise)}.wav"
+
+    def t_audioclean(job):
+        """Elke opname via de worker opschonen; resultaat als NIEUWE wav (cache), het origineel blijft staan."""
+        prm = job["params"]
+        url = load()["worker"]["url"].rstrip("/")
+        if load().get("free_vram"):
+            free_ollama()
+        out, steps = {}, {}
+        for p in prm["paths"]:
+            dest = clean_target(p, prm["voice"], prm["denoise"])
+            if not dest.is_file():
+                with open(p, "rb") as fh:
+                    r = A.http_json("POST", url + "/audio/clean", timeout=900,
+                                    files={"audio": (Path(p).name, fh.read(), "audio/wav")},
+                                    data={"voice": "1" if prm["voice"] else "0", "denoise": str(prm["denoise"])})
+                if r.status_code == 404:
+                    raise RuntimeError("de AI-worker kent /audio/clean nog niet: bouw de worker op .151 opnieuw "
+                                       "(docker compose ... up -d --build)")
+                if r.status_code in (500, 503) and "out of memory" in r.text.lower():
+                    raise A.AIBusy("te weinig vrij VRAM (CUDA out of memory); de taak wacht en probeert het opnieuw")
+                if r.status_code != 200:
+                    raise RuntimeError(f"worker gaf {r.status_code}: {r.text[:200]}")
+                tmp = dest.with_suffix(".part")
+                tmp.write_bytes(r.content)
+                tmp.replace(dest)
+                try:
+                    steps[p] = json.loads(r.headers.get("X-Steps") or "[]")
+                except ValueError:
+                    steps[p] = []
+            else:
+                steps[p] = ["al opgeschoond (uit de cache)"]
+            out[p] = str(dest)
+        return {"map": out, "steps": steps, "voice": prm["voice"], "denoise": prm["denoise"]}
+
     def t_pull(job):
         A.ollama_pull(load()["ollama"]["url"], job["params"]["model"])
         health.forget()
         return {"pulled": job["params"]["model"]}
 
     Q = A.Queue(root / "queue.json", window, ready,
-                {"reshade": t_reshade, "audio": t_audio, "upscale": t_upscale, "pull": t_pull})
+                {"reshade": t_reshade, "audio": t_audio, "upscale": t_upscale, "pull": t_pull,
+                 "audioclean": t_audioclean})
     Q.start()
 
     def enqueue(kind, plugin, label, params, wait=False, gpu=None, target=None):
@@ -539,7 +586,7 @@ def register(app, C):
                 raise HTTPException(400, f"onbekende plugin {name}")
             cur = cfg["plugins"][name]
             if "provider" in p:
-                allowed = ("worker",) if name == "textures" else ("ollama", "cloud")
+                allowed = ("worker",) if name in ("textures", "audio_clean") else ("ollama", "cloud")
                 if p["provider"] not in allowed:
                     raise HTTPException(400, f"{name}: provider moet {' of '.join(allowed)} zijn")
                 cur["provider"] = p["provider"]
@@ -551,6 +598,16 @@ def register(app, C):
                 cur["instruction"] = str(p["instruction"] or "")[:4000]
             if "max_effects" in p:
                 cur["max_effects"] = max(1, min(int(p["max_effects"] or 8), ai_reshade.MAX_EFFECTS_HARD))
+            if "voice" in p:
+                cur["voice"] = bool(p["voice"])
+            if "denoise" in p:
+                try:
+                    dn = float(p["denoise"])
+                except (TypeError, ValueError):
+                    raise HTTPException(400, "ruisonderdrukking: getal tussen 0 en 1")
+                if not 0 <= dn <= 1:
+                    raise HTTPException(400, "ruisonderdrukking: getal tussen 0 en 1")
+                cur["denoise"] = round(dn, 2)
             if "scale" in p:
                 if int(p["scale"]) not in (2, 4):
                     raise HTTPException(400, "schaal 2 of 4")
@@ -745,6 +802,39 @@ def register(app, C):
         if not f.is_file():
             raise HTTPException(404, "voorstel niet gevonden")
         return json.loads(f.read_text())
+
+    # ---------------------------------------------------------------- opnames opschonen (FH6 Audio: vinkje AI-bewerking)
+    @app.post("/api/ai/audio/clean")
+    def audio_clean(body: dict):
+        """body: paths (wav's onder de datamap), voice/denoise (leeg = instelling op de AI-pagina), wait.
+        Alles al in de cache -> meteen {done, map}; anders een taak in de GPU-wachtrij (resultaat: result.map).
+        Opgeschoonde opnames zijn nieuwe bestanden met dezelfde lengte en samplerate."""
+        need("audio_clean")
+        cfg = load()["plugins"]["audio_clean"]
+        voice = bool(cfg.get("voice", True) if body.get("voice") is None else body["voice"])
+        try:
+            denoise = float(cfg.get("denoise", 0.5) if body.get("denoise") is None else body["denoise"])
+        except (TypeError, ValueError):
+            raise HTTPException(400, "ruisonderdrukking: getal tussen 0 en 1")
+        if not 0 <= denoise <= 1:
+            raise HTTPException(400, "ruisonderdrukking: getal tussen 0 en 1")
+        if not voice and denoise == 0:
+            raise HTTPException(400, "zet stemmen verwijderen of ruisonderdrukking aan")
+        raw = [str(x) for x in (body.get("paths") or []) if x]
+        if not raw or len(raw) > 40:
+            raise HTTPException(400, "geef 1 tot 40 opnames")
+        paths = list(dict.fromkeys(C.safe_path(p) for p in raw))
+        for p in paths:
+            if Path(p).suffix.lower() not in (".wav", ".flac"):
+                raise HTTPException(400, f"alleen wav/flac: {Path(p).name}")
+        done = {p: str(clean_target(p, voice, denoise)) for p in paths}
+        if all(Path(v).is_file() for v in done.values()):
+            return {"ok": True, "done": True, "map": done, "voice": voice, "denoise": denoise}
+        res = enqueue("audioclean", "audio_clean", f"Opnames opschonen ({len(paths)})",
+                      {"paths": paths, "voice": voice, "denoise": round(denoise, 2)}, wait=bool(body.get("wait")),
+                      target="worker")
+        res.update({"voice": voice, "denoise": denoise})
+        return res
 
     # ---------------------------------------------------------------- textures / beelden
     @app.post("/api/ai/textures/upscale")

@@ -49,9 +49,11 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _send(self, code, body, ctype="application/json"):
+    def _send(self, code, body, ctype="application/json", headers=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -93,6 +95,21 @@ class H(BaseHTTPRequestHandler):
             if FAKE["cloud_status"] != 200:  # foutmelding die de sleutel terugstuurt
                 return self._send(401, {"error": "bad key " + self.headers.get("x-api-key", "")})
             return self._send(200, {"content": [{"type": "text", "text": FAKE["chat"]}]})
+        if self.path == "/audio/clean":
+            FAKE["audio_calls"] = FAKE.get("audio_calls", 0) + 1
+            if FAKE.get("audio404"):
+                return self._send(404, {"detail": "Not Found"})
+            if FAKE["oom"]:
+                return self._send(503, {"detail": "CUDA out of memory"})
+            from email.parser import BytesParser
+            from email.policy import default
+            msg = BytesParser(policy=default).parsebytes(
+                b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\n\r\n" + body)
+            form = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True)
+                    for p in msg.iter_parts()}
+            FAKE["audio_form"] = {k: (v if k == "audio" else v.decode()) for k, v in form.items()}
+            return self._send(200, b"CLEAN" + form["audio"], "audio/wav",
+                              {"X-Steps": json.dumps(["stemmen eruit (htdemucs)", "ruis eruit 0.5"])})
         if self.path == "/upscale" and FAKE["oom"]:
             return self._send(503, {"detail": "CUDA out of memory: te weinig vrij VRAM"})
         if self.path == "/upscale":
@@ -140,6 +157,16 @@ sess_hash = hashlib.sha256((tmp / "audio-workbench" / "session.json").read_bytes
 
 class Ctx:
     DATA = tmp
+
+    def safe_path(self, p, must_be_dir=False, base=None):  # zoals app.py
+        q = Path(p).resolve()
+        try:
+            q.relative_to(Path(base or tmp).resolve())
+        except ValueError:
+            raise HTTPException(400, "pad moet onder de datamap liggen")
+        if not q.is_file():
+            raise HTTPException(400, "geen bestand")
+        return str(q)
 
 
 C = Ctx()
@@ -482,6 +509,77 @@ check("B-2: minimaal vrij VRAM instelbaar", c.put("/api/ai/config", json={"worke
 wi = c.get("/api/ai/worker").json()
 check("worker-beheer: status en modellen", wi["reachable"] and wi["models"] == ["RealESRGAN_x4plus.pth"])
 check("worker: VRAM vrijgeven", c.post("/api/ai/worker/unload", json={}).json()["ok"])
+
+# ---------------------------------------------------------------- 8b. opnames opschonen (FH6 Audio: vinkje AI-bewerking)
+cut = tmp / "audio-workbench" / "cuts" / "yt_acc.wav"
+cut.parent.mkdir(parents=True, exist_ok=True)
+cut.write_bytes(b"RIFFfakewav")
+cut2 = tmp / "audio-workbench" / "cuts" / "yt_dec.wav"
+cut2.write_bytes(b"RIFFdec")
+cfg = c.get("/api/ai/config").json()
+check("audio_clean: standaard aan, provider worker, stemmen + ruis 0.5",
+      cfg["plugins"]["audio_clean"] == {"enabled": True, "provider": "worker", "voice": True, "denoise": 0.5},
+      cfg["plugins"].get("audio_clean"))
+r = c.post("/api/ai/audio/clean", json={"paths": [str(cut), str(cut2), str(cut)]}).json()
+check("audio_clean: taak in de GPU-wachtrij (target worker)", r["ok"] and r["job"]["target"] == "worker"
+      and r["job"]["gpu"] is True, r)
+j = wait_job(r["job"]["id"])
+m = (j.get("result") or {}).get("map") or {}
+check("audio_clean: klaar, dubbele paden één keer", j["status"] == "done" and len(m) == 2, j)
+outp = Path(m.get(str(cut), "/x"))
+check("audio_clean: nieuw bestand in ai/audio-clean, origineel ongewijzigd",
+      outp.parent == tmp / "ai" / "audio-clean" and outp.read_bytes() == b"CLEANRIFFfakewav"
+      and cut.read_bytes() == b"RIFFfakewav", str(outp))
+check("audio_clean: instellingen naar de worker", FAKE["audio_form"]["voice"] == "1"
+      and FAKE["audio_form"]["denoise"] == "0.5", FAKE["audio_form"])
+check("audio_clean: stappen van de worker in het resultaat", "stemmen eruit (htdemucs)" in j["result"]["steps"][str(cut)])
+calls = FAKE["audio_calls"]
+r = c.post("/api/ai/audio/clean", json={"paths": [str(cut)]}).json()
+check("audio_clean: tweede keer meteen uit de cache (geen worker-aanroep)", r["done"] and r["map"][str(cut)] == str(outp)
+      and FAKE["audio_calls"] == calls, r)
+r = c.post("/api/ai/audio/clean", json={"paths": [str(cut)], "voice": False, "denoise": 0.8}).json()
+j = wait_job(r["job"]["id"])
+check("audio_clean: andere instelling = nieuwe kopie", j["status"] == "done" and j["result"]["map"][str(cut)] != str(outp)
+      and FAKE["audio_form"]["voice"] == "0", j)
+check("audio_clean: pad buiten de datamap geweigerd",
+      c.post("/api/ai/audio/clean", json={"paths": ["/etc/passwd"]}).status_code == 400)
+(tmp / "x.mp3").write_bytes(b"x")
+check("audio_clean: alleen wav/flac", c.post("/api/ai/audio/clean", json={"paths": [str(tmp / "x.mp3")]}).status_code == 400)
+check("audio_clean: lege lijst geweigerd", c.post("/api/ai/audio/clean", json={"paths": []}).status_code == 400)
+check("audio_clean: ruis buiten 0-1 geweigerd",
+      c.post("/api/ai/audio/clean", json={"paths": [str(cut)], "denoise": 2}).status_code == 400)
+check("audio_clean: niets aan geweigerd",
+      c.post("/api/ai/audio/clean", json={"paths": [str(cut)], "voice": False, "denoise": 0}).status_code == 400)
+cut.write_bytes(b"RIFFnieuw!")  # opname gewijzigd -> cache niet meer geldig
+FAKE["audio404"] = True
+r = c.post("/api/ai/audio/clean", json={"paths": [str(cut)]}).json()
+j = wait_job(r["job"]["id"])
+check("audio_clean: oude worker (404) -> mislukt met 'bouw de worker opnieuw'", j["status"] == "failed"
+      and "opnieuw" in (j.get("error") or ""), j)
+FAKE["audio404"] = False
+FAKE["oom"] = True
+r = c.post("/api/ai/audio/clean", json={"paths": [str(cut)]}).json()
+j = wait_job(r["job"]["id"], until=("waiting", "done", "failed"))
+check("audio_clean: CUDA out of memory -> wachten", j["status"] == "waiting" and "VRAM" in j["reason"], j)
+FAKE["oom"] = False
+c.post(f"/api/ai/queue/{j['id']}/now")
+j = wait_job(j["id"], t=12)
+check("audio_clean: daarna vanzelf klaar", j["status"] == "done", j)
+FAKE["vram"] = 300
+r = c.post("/api/ai/audio/clean", json={"paths": [str(cut2)], "denoise": 0.3}).json()
+j = wait_job(r["job"]["id"], until=("waiting", "done", "failed"))
+check("audio_clean: te weinig vrij VRAM -> wacht (andermans modellen niet uitgeladen)", j["status"] == "waiting"
+      and "aiverslag-model:7b" not in FAKE.get("unloaded", []), j)
+FAKE["vram"] = 6000
+c.post(f"/api/ai/queue/{j['id']}/cancel")
+cfg = c.put("/api/ai/config", json={"plugins": {"audio_clean": {"voice": False, "denoise": "0.7", "provider": "worker"}}}).json()
+check("audio_clean: instellingen opslaan", cfg["plugins"]["audio_clean"]["voice"] is False
+      and cfg["plugins"]["audio_clean"]["denoise"] == 0.7)
+check("audio_clean: provider ollama geweigerd",
+      c.put("/api/ai/config", json={"plugins": {"audio_clean": {"provider": "ollama"}}}).status_code == 400)
+c.put("/api/ai/config", json={"plugins": {"audio_clean": {"enabled": False}}})
+check("audio_clean: uit -> 409", c.post("/api/ai/audio/clean", json={"paths": [str(cut)]}).status_code == 409)
+c.put("/api/ai/config", json={"plugins": {"audio_clean": {"enabled": True, "voice": True, "denoise": 0.5}}})
 
 # ---------------------------------------------------------------- 9. haak voor FH6 Textures
 check("haak: worker-adres", C.ai.worker_url() == BOX)
