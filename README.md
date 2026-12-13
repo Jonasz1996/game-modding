@@ -73,6 +73,13 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   versie in `mediapc/`), versleutelde bestanden worden alleen als 'niet leesbaar' getoond. Vóór elke schrijfactie een
   back-up met sha256 in `ModLab-backups/instellingen/<stempel>/`, herstel per back-up. Weigert als de game draait.
   Test: `python tests/test_fh6_settings.py`.
+  - *Presets* (`plugins/fh6_settings_presets.py`): Realistisch, Spektakel, Helder zicht, Filmisch, Lichter voor de pc
+    en eigen presets (`data/fh6_settings/presets.json`). Regels zoeken een instelling op naam (set/mul/atmost/atleast);
+    wat niet bestaat wordt overgeslagen. Eerst rijen met vinkjes + diff, dan één back-up van alle bestanden.
+  - *AI-hulp* (`plugins/ai_settings.py`, AI-taak `settings`): probleem in gewone taal -> ModLab kiest zelf de passende
+    instellingen uit een index (`data/fh6_settings/index.json`, licht en na elkaar gelezen, 12 u geldig), het model
+    zegt welke van X naar Y met uitleg NL/EN, ModLab controleert (refs, soort, bereik). Toepassen pas na bevestiging,
+    via `/api/settings/plan/apply` (back-up, eigen kopie in mediapc). Test: `python tests/test_fh6_settings_presets_ai.py`.
 - **Zoeken op autolijsten** (`ui/carsearch.js`, `/api/cars/makes`): Geluid per auto, Handling, Textures en de
   autolijst bij FH6 Audio hebben een zoekveld met 🔍 en ✕ (Enter zoekt, Esc wist). Elk woord moet voorkomen in de
   code, de merknaam (AUD = Audi) of de motornamen: `audi r8`, `nissan`, `v10`. Test: `python tests/test_carsearch.py`.

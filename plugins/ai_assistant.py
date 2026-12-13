@@ -27,7 +27,7 @@ from pathlib import Path
 from fastapi import File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
-from plugins import ai_audio, ai_core as A, ai_reshade
+from plugins import ai_audio, ai_core as A, ai_reshade, ai_settings
 
 ID = "ai_assistant"
 NAME = "AI-assistent"
@@ -49,6 +49,7 @@ DEFAULT_CFG = {
         "audio": {"enabled": True, "provider": "ollama", "model": "", "instruction": ""},
         "textures": {"enabled": True, "provider": "worker", "model": "", "scale": 4},
         "audio_clean": {"enabled": True, "provider": "worker", "voice": True, "denoise": 0.5},
+        "settings": {"enabled": True, "provider": "ollama", "model": "", "instruction": ""},
     },
 }
 UNREACHABLE = {"nl": "AI niet bereikbaar: de AI-box (.151) staat uit of antwoordt niet. Probeer het later, of zet "
@@ -169,7 +170,7 @@ def register(app, C):
         prov = job.get("target") or "ollama"
         if prov == "ollama":
             h = h_ollama()
-            if h.get("ok") and job.get("kind") in ("reshade", "audio"):
+            if h.get("ok") and job.get("kind") in ("reshade", "audio", "settings"):
                 ok, why = ollama_gpu_check(job["kind"])
                 if not ok:
                     return False, why
@@ -275,6 +276,14 @@ def register(app, C):
         res["base"] = prm.get("base_label") or ""
         return res
 
+    def t_settings(job):
+        """FH6 Game-instellingen: probleem -> advies (welke instelling van X naar Y). Alleen een voorstel; toepassen
+        gebeurt in fh6_settings na bevestiging, met back-up."""
+        prm = job["params"]
+        cfg = load()["plugins"]["settings"]
+        return ai_settings.advise(llm_for("settings"), prm["problem"], prm.get("cands") or [],
+                                  cfg.get("instruction", ""))
+
     def t_audio(job):
         prm = job["params"]
         cfg = load()["plugins"]["audio"]
@@ -357,7 +366,7 @@ def register(app, C):
 
     Q = A.Queue(root / "queue.json", window, ready,
                 {"reshade": t_reshade, "audio": t_audio, "upscale": t_upscale, "pull": t_pull,
-                 "audioclean": t_audioclean})
+                 "audioclean": t_audioclean, "settings": t_settings})
     Q.start()
 
     def enqueue(kind, plugin, label, params, wait=False, gpu=None, target=None):
@@ -411,7 +420,13 @@ def register(app, C):
         with Hook.gpu_gate(plugin, timeout=timeout):
             return llm_for(plugin)(system, user)
 
+    def hook_enqueue(kind, plugin, label, params, wait=False):
+        """Voor andere plugins (fh6_settings): taak in de AI-wachtrij, met dezelfde regels als de AI-pagina."""
+        need(plugin)
+        return enqueue(kind, plugin, label, params, wait=wait)
+
     Hook.ask = staticmethod(ask)
+    Hook.enqueue = staticmethod(hook_enqueue)
     Hook.queue = Q
     C.ai = Hook()
 
