@@ -3,6 +3,7 @@
 Bouwt zelf kleine Grub-bundles (een vierkante vinyl-vorm en een 8x8 BC3-decal, geen game-data) in een nep-game-map en
 controleert: bundle-parsing, SVG/PNG, BC3-encoder, de bibliotheek-endpoints, de vinyl-planner en het klaarzetten,
 installeren (met back-up en zipmanifest-regel) en weer verwijderen van een eigen decal."""
+import io
 import struct
 import sys
 import tempfile
@@ -210,7 +211,44 @@ def main():
     check(en.startswith("no,shape,x_pct") and "square (background)" in en, "stappenlijst in het Engels")
     check(c.get(f"/api/livery/plans/{pid}/../../x").status_code == 404, "alleen bekende plan-bestanden")
     check(len(c.get("/api/livery/plans").json()) == 1, "planlijst")
+
+    # planner op maat (P3): zijde, laaglimiet, spiegelen, checklist, export per zijde
+    check(c.post("/api/livery/plan", json={"path": str(up), "shapes": 50, "layer_limit": 20}).status_code == 400,
+          "vormen boven de laaglimiet geweigerd")
+    check(c.post("/api/livery/plan", json={"path": str(up), "side": "wiel"}).status_code == 400, "onbekende zijde geweigerd")
+    up2 = c.post(f"/api/livery/plans/{pid}", json={"side": "links", "mirror_copy": True, "layer_limit": 25}).json()
+    check(up2["side"] == "links" and up2["mirror_copy"] and up2["layer_limit"] == 25, "zijde/spiegelkopie/limiet aangepast")
+    st_n = c.get(f"/api/livery/plans/{pid}/steps").json()["steps"]
+    st_m = c.get(f"/api/livery/plans/{pid}/steps?mirror=true").json()["steps"]
+    check(len(st_n) == st["result_shapes"] + 1 and st_n[0]["vorm"] == "vierkant (achtergrond)", "stappen als JSON")
+    k = next(i for i, x in enumerate(st_n) if abs(x["x_pct"] - 50) > 5)
+    check(abs(st_m[k]["x_pct"] - (100 - st_n[k]["x_pct"])) < 0.05 and st_m[k]["y_pct"] == st_n[k]["y_pct"],
+          "gespiegeld: x -> 100 - x, y gelijk")
+    check(abs((st_m[k]["rotatie_graden"] + st_n[k]["rotatie_graden"]) % 180) < 0.2 or
+          abs((st_m[k]["rotatie_graden"] + st_n[k]["rotatie_graden"]) % 180 - 180) < 0.2, "gespiegeld: rotatie omgekeerd")
+    sv = c.get(f"/api/livery/plans/{pid}/preview.svg?upto=3").text
+    check(sv.count("<ellipse") + sv.count("<rect") == 4, "voorbeeld tot en met stap 3 (checklist)")
+    ov = {x["side"]: x for x in c.get("/api/livery/sides").json()["sides"]}
+    lay = st["result_shapes"] + 1
+    check(ov["links"]["layers"] == lay and ov["rechts"]["layers"] == lay and ov["rechts"]["plans"][0]["mirror"],
+          "per zijde: links + gespiegelde kopie rechts")
+    check(ov["links"]["over"] == (lay > 25) and ov["links"]["limit"] == 25, "laaglimiet per zijde bewaakt")
+    zx = zipfile.ZipFile(io.BytesIO(c.get("/api/livery/sides/export.zip?lang=en").content))
+    zn = zx.namelist()
+    check("overview.txt" in zn and any(n.startswith("links/") and n.endswith("steps.csv") for n in zn)
+          and any(n.startswith("rechts/") and "_gespiegeld/" in n for n in zn), "export per zijde (zip)")
+    check(zx.read([n for n in zn if n.startswith("links/") and n.endswith("steps.csv")][0]).startswith(b"no,shape"),
+          "export in het Engels")
     check(c.post("/api/livery/plan", json={"path": str(up), "shapes": 99999}).status_code == 400, "te veel vormen geweigerd")
+
+    # uitleg + decal-test (R5-7, P1)
+    info = c.get("/api/livery/info").json()
+    check("256x256" in info["decal_info"] and "savegame" in info["decal_info"], "uitleg 256 px en savegame")
+    tp = c.post("/api/livery/decal/testpattern", json={"decal": "decal001"}).json()
+    check(tp["staged"] == "decal001" and tp["png"].startswith("data:image/png"), "testbeeld klaargezet")
+    tim = np.array(Image.open(tmp / "data" / "livery" / "custom" / "decal001.png"))
+    check(tim.shape == (8, 8, 4) and tim[:, :, 3].max() == 255, "testbeeld op de decalgrootte")
+    c.post("/api/livery/decal/unstage", json={"decal": "decal001"})
 
     # eigen decals
     body = {"decal": "decal002", "path": str(up), "fit": "contain", "key_bg": True}

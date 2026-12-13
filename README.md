@@ -82,7 +82,10 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   geheugen-injectie). **Eigen decals** (experimenteel, niet in-game getest): eigen afbeelding in plaats van een
   decal-textuur, als BC3 in een kopie van `Decals.zip` naar `mediapc/Livery/Decals.zip` plus regel in
   `zipmanifest.user.xml`; eerst back-up op de game-pc (en kopie van het manifest op de server), weigert als de game
-  draait, ook weer te verwijderen. Eigen vinyl groups en liveries staan in de save/online en zijn geen bestand.
+  draait, ook weer te verwijderen. **Decal-test**: zet een opvallend testbeeld op een decal om te zien of de game de
+  override laadt. Planner op maat: zijde van de auto, laaglimiet per zijde (3000 = aanname), gespiegelde kopie voor de
+  andere kant, overzicht en zip-export per zijde, checklistmodus (stap voor stap afvinken, voorbeeld tot de huidige laag).
+  Eigen vinyl groups en liveries staan in de versleutelde save/online en zijn geen bestand; dat legt de pagina ook uit.
   Test: `python tests/test_fh6_livery.py`.
 - **FH6 Onderdelen & tuning** (`plugins/fh6_parts.py`, `ui/fh6-parts.html`). **Velgen-wisselaar** (experimenteel,
   niet in-game getest): velg X krijgt het model van velg Y. Kopie van `media/Cars/_library/scene/wheels/<Y>.zip` met
@@ -107,6 +110,21 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   community-mod), dan bewaart ModLab dat en zet het bij 'Verwijderen' terug. 'Alles opschalen' toont eerst een plan
   (aantal, MB, extra videogeheugen); maskers en één-kanaals texturen (BC4/R8) tellen als 'overige', niet als kleur. AI: `MODLAB_UPSCALE_URL=http://<gpu-host>:7860` of het adres op de pagina.
   Test: `python tests/test_fh6_textures.py`.
+- **AI-assistent** (`plugins/ai_assistant.py`, `ai_core.py`, `ai_reshade.py`, `ai_audio.py`, `ui/ai.html`), derde kaart
+  op de startpagina. Beheer: per plugin (ReShade, motorgeluid, textures) aan/uit, provider (lokaal **Ollama** op
+  `http://192.168.10.151:11434` als standaard, of **cloud**: Anthropic of OpenAI-compatibel), model en een vaste
+  instructie. De cloud-sleutel staat versleuteld (Fernet, sleutel uit `MODLAB_SECRET_KEY` of `data/ai/secret.key`),
+  wordt nooit teruggegeven of gelogd, alleen `…1234` is zichtbaar. Alle AI-taken gaan in één **wachtrij** met
+  **GPU-venster** (altijd / alleen tussen UU:MM en UU:MM / nooit, plus een pauzeknop voor gamen); er draait één
+  GPU-taak tegelijk en optioneel wordt het VRAM vrijgemaakt tussen Ollama en de worker. Staat de AI-box uit, dan
+  meldt ModLab "AI niet bereikbaar" (korte timeouts, gecachete status) en kan een taak wachten tot hij terug is.
+  **ReShade-generator**: beschrijving → nieuwe preset of aangepaste kopie van een bestaande (ingebouwde presets uit
+  `reshade/` of die in `data/reshade`), met diff en presetcontrole; het model kiest alleen uit een kleine shader-set
+  (max. 8, hard 12) en ModLab zet de waarden binnen de grenzen; bewaren = nieuw bestand in `presets/AI/`.
+  **Motorgeluid**: beschrijving → zoekopdrachten, opname per rol (Idle/Acc/Dec per Exh/Eng/Int) uit de werksessie en
+  mix; bewaard als plan in `data/ai/audio/` (werksessie blijft ongewijzigd). **Textures**: AI-opschaling via de
+  AI-worker (`upscaler/`); FH6 Textures gebruikt dezelfde worker en hetzelfde GPU-venster als er geen eigen adres
+  is ingesteld. Test: `python tests/test_ai_assistant.py`. Uitrol op de AI-box: `upscaler/CT151.md`.
 - **ReShade** (`plugins/reshade.py`): preset-builder met INI-editor en bestandsbeheer.
 - **Audio-bibliotheek**: originele en gemodde bestanden naast elkaar bewaren en vergelijken.
 
@@ -146,6 +164,7 @@ Gewone zip-methodes (Stored, Deflate, Deflate64, BZip2, LZMA, Zstandard) worden 
 │   ├── fh6_radio.py        # Universal Radio-mod installeren/verwijderen (version.dll + fh6-radio/), met back-up
 │   ├── fh6_livery*.py      # paint jobs: bibliotheek (Grub-bundles), vinyl-planner, eigen decals
 │   ├── fh6_parts.py        # onderdelen & tuning: velgen-wisselaar, onderdelen per auto, tune-calculator
+│   ├── ai_*.py            # AI-assistent: providers, wachtrij/GPU-venster, ReShade-generator, audio-voorstel
 │   └── reshade.py
 ├── ui/                 # statische frontend (fh6-audio.html is de hoofdpagina voor audio)
 ├── vendor/fh6synth/    # CLI-tool, in de container gekopieerd naar /app/tools/fh6synth

@@ -1,18 +1,24 @@
-# Aparte container voor AI-opschaling van FH6-texturen. Start op een machine met NVIDIA-GPU:
+# ModLab-AI-worker (AI-opschaling e.d.) voor de AI-box CT 151 (NVIDIA-GPU, nu 3060 Ti, later ook 3080 Ti).
 #   docker compose up -d --build
-# en zet in ModLab (FH6 Textures -> AI-opschaling) het adres http://<deze-host>:7860
+# Beheer en gebruik vanuit ModLab: /ai.html -> worker-adres http://192.168.10.151:7860
 services:
-  upscaler:
+  ai-worker:
     build: .
-    image: modlab-upscaler:latest
+    image: modlab-ai-worker:latest
+    container_name: modlab-ai-worker
     restart: unless-stopped
     ports: ["7860:7860"]
+    volumes:
+      # eigen modellen (.pth/.safetensors, bv. 4x texture-ESRGAN) -> verschijnen in ModLab als extra/<naam>
+      - ./models:/models/extra:ro
     environment:
       UPSCALE_TILE: "512"
+      # welke GPU (0 = eerste). Met twee kaarten: zet hier de kaart die niet voor gamen/Ollama gebruikt wordt
+      NVIDIA_VISIBLE_DEVICES: ${AI_WORKER_GPU:-0}
     deploy:
       resources:
         reservations:
           devices:
             - driver: nvidia
-              count: 1
+              device_ids: ["${AI_WORKER_GPU:-0}"]
               capabilities: [gpu]

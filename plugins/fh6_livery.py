@@ -46,6 +46,17 @@ NAME_RE = re.compile(r"[A-Za-z0-9_]{1,40}")
 PLAN_RE = re.compile(r"[0-9a-f]{12}")
 SET_RE = re.compile(r"^([A-Za-z]+)_")
 MAX_SHAPES = 3000
+# Zijden van de auto in de livery-editor. De laaglimiet per zijde is instelbaar: 3000 is een aanname (FH5-waarde),
+# niet officieel bevestigd voor FH6.
+SIDES = ["links", "rechts", "motorkap", "dak", "achterkant", "voorkant", "overig"]
+MIRROR_OF = {"links": "rechts", "rechts": "links"}
+DEFAULT_LAYER_LIMIT = 3000
+DECAL_INFO = ("Decals in de game zijn vierkante texturen van 256x256 pixels (enkele 200x200), BC7 (sRGB) zonder "
+              "mip-levels. Een eigen afbeelding wordt naar die grootte geschaald; fijne details en kleine tekst gaan "
+              "daarbij verloren. Eigen vinyl groups en liveries staan in de versleutelde savegame en online bij Forza, "
+              "niet als bestand; ModLab ontsleutelt de save niet (risico op een kapotte save of een ban) en zet niets "
+              "in het geheugen van de game. Daarom: decals vervangen (lokaal), of met de vinyl-planner een recept maken "
+              "om met de hand in de editor na te bouwen.")
 
 
 def register(app, C):
@@ -212,12 +223,29 @@ def register(app, C):
             raise HTTPException(404, "plan niet gevonden")
         return d
 
+    def check_plan_opts(body, meta=None):
+        """Zijde, laaglimiet en spiegelkopie uit body (met meta als standaard)."""
+        meta = meta or {}
+        car_side = body.get("side", meta.get("side")) or None
+        if car_side is not None and car_side not in SIDES:
+            raise HTTPException(400, "zijde: " + ", ".join(SIDES))
+        lim = int(body.get("layer_limit") or meta.get("layer_limit") or DEFAULT_LAYER_LIMIT)
+        if not 10 <= lim <= 10000:
+            raise HTTPException(400, "laaglimiet tussen 10 en 10000")
+        mc = bool(body.get("mirror_copy", meta.get("mirror_copy", False)))
+        if mc and car_side not in MIRROR_OF:
+            mc = False
+        return car_side, lim, mc
+
     @app.post("/api/livery/plan")
     def plan_start(body: dict):
         src = C.safe_path(str(body.get("path") or ""))
-        n = int(body.get("shapes") or 300)
+        car_side, lim, mc = check_plan_opts(body)
+        n = int(body.get("shapes") or min(300, lim - 1))
         if not 1 <= n <= MAX_SHAPES:
             raise HTTPException(400, f"aantal vormen tussen 1 en {MAX_SHAPES}")
+        if n + 1 > lim:
+            raise HTTPException(400, f"{n} vormen + achtergrond is meer dan de laaglimiet van {lim}")
         side = int(body.get("size") or 128)
         if side not in (64, 96, 128, 160, 200, 256):
             raise HTTPException(400, "werkgrootte: 64, 96, 128, 160, 200 of 256")
@@ -239,7 +267,8 @@ def register(app, C):
         from PIL import Image
         Image.open(src).convert("RGBA").save(d / "source.png")
         meta = {"id": pid, "name": str(body.get("name") or "")[:80] or src.rsplit("/", 1)[-1], "created": time.time(),
-                "shapes": n, "size": side, "kinds": kinds, "alpha": alpha, "quality": quality, "orig": orig}
+                "shapes": n, "size": side, "kinds": kinds, "alpha": alpha, "quality": quality, "orig": orig,
+                "side": car_side, "layer_limit": lim, "mirror_copy": mc}
         (d / "meta.json").write_text(json.dumps(meta, indent=1))
         set_plan(pid, state="running", done=0, total=n, error=None, rmse=None)
 
@@ -287,21 +316,117 @@ def register(app, C):
             out["steps_head"] = [r.split(";") for r in rows[:31]]
         return out
 
+    @app.post("/api/livery/plans/{pid}")
+    def plan_update(pid: str, body: dict):
+        """Zijde, laaglimiet of spiegelkopie van een bestaand plan aanpassen."""
+        d = plan_dir(pid)
+        meta = json.loads((d / "meta.json").read_text())
+        car_side, lim, mc = check_plan_opts(body, meta)
+        if "name" in body:
+            meta["name"] = str(body.get("name") or meta["name"])[:80]
+        meta.update(side=car_side, layer_limit=lim, mirror_copy=mc)
+        (d / "meta.json").write_text(json.dumps(meta, indent=1))
+        return meta
+
     PLAN_FILES = {"source.png": "image/png", "preview.svg": "image/svg+xml", "geometrize.json": "application/json",
                   "steps.csv": "text/csv"}
 
+    def plan_geo(d):
+        meta = json.loads((d / "meta.json").read_text())
+        try:
+            geo = json.loads((d / "geometrize.json").read_text())
+        except (OSError, ValueError):
+            raise HTTPException(404, "plan heeft (nog) geen resultaat")
+        return meta, geo
+
+    def plan_variant(d, fname, mirror=False, upto=None, lang="nl"):
+        """Bytes van een planbestand, eventueel gespiegeld of tot en met stap 'upto' (alleen preview.svg)."""
+        if fname == "source.png" or (not mirror and upto is None):
+            data = (d / fname).read_bytes()
+        else:
+            meta, geo = plan_geo(d)
+            w, h = meta["orig"]
+            if mirror:
+                geo = P.geo_mirror(geo, w)
+            if fname == "preview.svg":
+                data = P.geo_svg(geo, w, h, upto).encode()
+            elif fname == "geometrize.json":
+                data = P.to_json(geo).encode()
+            else:
+                data = P.steps_csv(P.geo_steps(geo, w, h)).encode()
+        if fname == "steps.csv" and lang == "en":
+            data = P.csv_to_english(data.decode("utf-8")).encode("utf-8")
+        return data
+
+    @app.get("/api/livery/plans/{pid}/steps")
+    def plan_steps(pid: str, mirror: bool = False):
+        """Alle stappen als JSON (checklistmodus)."""
+        meta, geo = plan_geo(plan_dir(pid))
+        w, h = meta["orig"]
+        if mirror:
+            geo = P.geo_mirror(geo, w)
+        return {"id": pid, "side": meta.get("side"), "mirror": mirror, "steps": P.geo_steps(geo, w, h)}
+
     @app.get("/api/livery/plans/{pid}/{fname}")
-    def plan_file(pid: str, fname: str, download: bool = False, lang: str = "nl"):
+    def plan_file(pid: str, fname: str, download: bool = False, lang: str = "nl", mirror: bool = False,
+                  upto: int | None = None):
         d = plan_dir(pid)
         if fname not in PLAN_FILES or not (d / fname).is_file():
             raise HTTPException(404)
         hdr = {"Cache-Control": "no-store"}
         if download:
-            hdr["Content-Disposition"] = f'attachment; filename="plan_{pid}_{fname}"'
-        data = (d / fname).read_bytes()
-        if fname == "steps.csv" and lang == "en":
-            data = P.csv_to_english(data.decode("utf-8")).encode("utf-8")
-        return Response(data, media_type=PLAN_FILES[fname], headers=hdr)
+            hdr["Content-Disposition"] = f'attachment; filename="plan_{pid}{"_gespiegeld" if mirror else ""}_{fname}"'
+        return Response(plan_variant(d, fname, mirror, upto, lang), media_type=PLAN_FILES[fname], headers=hdr)
+
+    @app.get("/api/livery/sides")
+    def sides_overview():
+        """Per zijde: plannen (klaar), lagen en of de laaglimiet gehaald wordt. Spiegelkopieën tellen mee bij de
+        andere zijde."""
+        per = {s: {"side": s, "plans": [], "layers": 0, "limits": []} for s in SIDES}
+        for m in sorted(plans_dir.glob("*/meta.json")):
+            try:
+                j = json.loads(m.read_text())
+            except (OSError, ValueError):
+                continue
+            if not j.get("side") or not (m.parent / "geometrize.json").is_file():
+                continue
+            layers = int(j.get("result_shapes", 0)) + 1
+            targets = [(j["side"], False)] + ([(MIRROR_OF[j["side"]], True)] if j.get("mirror_copy") else [])
+            for sd, mir in targets:
+                e = per[sd]
+                e["plans"].append({"id": j["id"], "name": j.get("name"), "layers": layers, "mirror": mir})
+                e["layers"] += layers
+                e["limits"].append(int(j.get("layer_limit") or DEFAULT_LAYER_LIMIT))
+        out = list(per.values())
+        for e in out:
+            e["limit"] = min(e.pop("limits") or [DEFAULT_LAYER_LIMIT])     # strengste limiet telt
+            e["over"] = e["layers"] > e["limit"]
+        return {"sides": out, "default_limit": DEFAULT_LAYER_LIMIT}
+
+    @app.get("/api/livery/sides/export.zip")
+    def sides_export(lang: str = "nl"):
+        """Zip met per zijde een map: per plan preview.svg, steps.csv, geometrize.json (spiegelkopie gespiegeld)."""
+        ov = sides_overview()["sides"]
+        if not any(e["plans"] for e in ov):
+            raise HTTPException(400, "nog geen plannen met een zijde")
+        buf = io.BytesIO()
+        lines = ["Vinyl-planner: overzicht per zijde" if lang != "en" else "Vinyl planner: overview per side", ""]
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for e in ov:
+                if not e["plans"]:
+                    continue
+                flag = (" (TE VEEL)" if lang != "en" else " (TOO MANY)") if e["over"] else ""
+                lines.append(f"{e['side']}: {e['layers']} / {e['limit']}{flag}")
+                for p in e["plans"]:
+                    d = plans_dir / p["id"]
+                    safe = re.sub(r"[^A-Za-z0-9._-]", "_", p["name"] or p["id"])[:40]
+                    folder = f"{e['side']}/{safe}_{p['id']}{'_gespiegeld' if p['mirror'] else ''}"
+                    for fn in ("preview.svg", "steps.csv", "geometrize.json"):
+                        z.writestr(f"{folder}/{fn}", plan_variant(d, fn, p["mirror"], None, lang))
+                    lines.append(f"  - {p['name']}: {p['layers']}" + (" (gespiegeld)" if p["mirror"] else ""))
+            z.writestr("overzicht.txt" if lang != "en" else "overview.txt", "\r\n".join(lines) + "\r\n")
+        return Response(buf.getvalue(), media_type="application/zip",
+                        headers={"Content-Disposition": 'attachment; filename="vinyl_per_zijde.zip"'})
 
     @app.delete("/api/livery/plans/{pid}")
     def plan_delete(pid: str):
@@ -369,6 +494,49 @@ def register(app, C):
             raise HTTPException(422, str(e))
         return {"decal": name, "width": t["width"], "height": t["height"], "from": t["format"], "to": "BC3",
                 "png": "data:image/png;base64," + base64.b64encode(png_bytes(back)).decode()}
+
+    @app.get("/api/livery/info")
+    def livery_info():
+        return {"decal_info": DECAL_INFO, "sides": SIDES, "default_layer_limit": DEFAULT_LAYER_LIMIT}
+
+    def test_pattern(name, w, h):
+        """Opvallend testbeeld: dambord-rand, diagonaal, 'MODLAB TEST' + decalnaam en een pijl naar boven."""
+        from PIL import Image, ImageDraw, ImageFont
+        img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        dr = ImageDraw.Draw(img)
+        cell = max(1, min(w, h) // 16)
+        for y in range(0, h, cell):
+            for x in range(0, w, cell):
+                if x < cell or y < cell or x >= w - cell or y >= h - cell:
+                    dr.rectangle([x, y, x + cell - 1, y + cell - 1],
+                                 fill=(255, 0, 255, 255) if (x // cell + y // cell) % 2 else (0, 255, 0, 255))
+        dr.rectangle([cell, cell, w - cell - 1, h - cell - 1], fill=(255, 230, 0, 255))
+        dr.line([cell, h - cell, w - cell, cell], fill=(0, 120, 255, 255), width=max(2, w // 40))
+        try:
+            big, small = ImageFont.load_default(size=max(10, w // 7)), ImageFont.load_default(size=max(8, w // 12))
+        except TypeError:
+            big = small = ImageFont.load_default()
+        dr.polygon([(w / 2, cell * 1.5), (w / 2 - cell * 1.5, cell * 3.5), (w / 2 + cell * 1.5, cell * 3.5)],
+                   fill=(200, 0, 0, 255))
+        for txt, font, yy in (("MODLAB", big, h * 0.36), ("TEST", big, h * 0.55), (name, small, h * 0.74)):
+            tw = dr.textlength(txt, font=font)
+            dr.text(((w - tw) / 2, yy), txt, font=font, fill=(0, 0, 0, 255))
+        return np.array(img, dtype=np.uint8)
+
+    @app.post("/api/livery/decal/testpattern")
+    def decal_testpattern(body: dict):
+        """P1 decal-test: zet een herkenbaar testbeeld klaar op de gekozen decal (daarna 'In de game zetten')."""
+        name = str(body.get("decal") or "")
+        raw = decal_raw(name)
+        t = F.texture_info(raw)
+        arr = test_pattern(name, t["width"], t["height"])
+        try:
+            F.replace_texture(raw, arr)
+        except F.BundleError as e:
+            raise HTTPException(422, str(e))
+        (custom_dir / f"{name}.png").write_bytes(png_bytes(arr))
+        return {"staged": name, "custom": sorted(p.stem for p in custom_dir.glob("*.png")),
+                "png": "data:image/png;base64," + base64.b64encode(png_bytes(arr)).decode()}
 
     @app.post("/api/livery/decal/stage")
     def decal_stage(body: dict):

@@ -1,10 +1,13 @@
-"""ModLab-upscaler: kleine AI-opschaal-service voor een aparte container met NVIDIA-GPU.
+"""ModLab-AI-worker (ex-upscaler): kleine GPU-service voor de AI-box (CT 151), beheerd vanuit ModLab (/ai.html).
 
 Contract met ModLab (plugins/fh6_textures.py):
   GET  /health                       -> 200 {"ok": true, "model": ..., "device": ...}
   POST /upscale  (multipart)         -> PNG
        image: PNG (RGB; ModLab schaalt alfa zelf)
        scale: 2 of 4
+  GET  /models                       -> {"models": [bestanden in /models], "current": ...}
+  POST /model   {"name": ...}        -> ander model kiezen (wordt bij de volgende taak geladen)
+  POST /unload                       -> model uit het videogeheugen halen (VRAM vrij voor gamen of Ollama)
 Het model (standaard Real-ESRGAN x4plus) wordt met spandrel geladen; bij scale 2 wordt het x4-resultaat met Lanczos
 gehalveerd. Grote texturen gaan in tegels door de GPU zodat 8-12 GB VRAM genoeg is.
 NIET GETEST in deze vorm: eerst proberen met één texture.
@@ -13,6 +16,7 @@ from __future__ import annotations
 
 import io
 import os
+import threading
 
 import numpy as np
 import torch
@@ -21,13 +25,17 @@ from fastapi.responses import Response
 from PIL import Image
 from spandrel import ModelLoader
 
-MODEL_PATH = os.environ.get("UPSCALE_MODEL", "/models/RealESRGAN_x4plus.pth")
+MODEL_DIR = os.environ.get("UPSCALE_MODEL_DIR", "/models")
+MODEL_PATH = os.environ.get("UPSCALE_MODEL", os.path.join(MODEL_DIR, "RealESRGAN_x4plus.pth"))
+MODEL_EXT = (".pth", ".safetensors", ".pt", ".ckpt")
 TILE = int(os.environ.get("UPSCALE_TILE", "512"))
 PAD = 16
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 app = FastAPI(title="ModLab upscaler")
 _model = None
+_lock = threading.Lock()   # één taak tegelijk op de GPU
+_busy = False
 
 
 def model():
@@ -63,25 +71,71 @@ def run(img: Image.Image) -> Image.Image:
     return Image.fromarray((o * 255 + 0.5).astype(np.uint8), "RGB")
 
 
+def unload():
+    global _model
+    _model = None
+    if DEVICE == "cuda":
+        torch.cuda.empty_cache()
+
+
 @app.get("/health")
 def health():
     ok = os.path.isfile(MODEL_PATH)
-    return {"ok": ok, "model": os.path.basename(MODEL_PATH), "device": DEVICE,
-            "gpu": torch.cuda.get_device_name(0) if DEVICE == "cuda" else None}
+    out = {"ok": ok, "model": os.path.relpath(MODEL_PATH, MODEL_DIR), "device": DEVICE, "loaded": _model is not None,
+           "busy": _busy, "gpu": torch.cuda.get_device_name(0) if DEVICE == "cuda" else None}
+    if DEVICE == "cuda":
+        free, total = torch.cuda.mem_get_info()
+        out.update({"vram_free_mb": free // 2**20, "vram_total_mb": total // 2**20})
+    return out
+
+
+@app.get("/models")
+def models():
+    names = []
+    for d, _, files in os.walk(MODEL_DIR):  # ook /models/extra (volume met eigen modellen)
+        names += [os.path.relpath(os.path.join(d, f), MODEL_DIR) for f in files if f.lower().endswith(MODEL_EXT)]
+    return {"models": sorted(names), "current": os.path.relpath(MODEL_PATH, MODEL_DIR)}
+
+
+@app.post("/model")
+def set_model(body: dict):
+    global MODEL_PATH
+    name = str(body.get("name") or "")
+    path = os.path.realpath(os.path.join(MODEL_DIR, name))
+    if not path.startswith(os.path.realpath(MODEL_DIR) + os.sep) or not name.lower().endswith(MODEL_EXT) \
+            or not os.path.isfile(path):
+        raise HTTPException(404, "model niet gevonden in " + MODEL_DIR)
+    with _lock:
+        MODEL_PATH = path
+        unload()
+    return {"current": name}
+
+
+@app.post("/unload")
+def do_unload():
+    with _lock:
+        unload()
+    return {"loaded": False}
 
 
 @app.post("/upscale")
-async def upscale(image: UploadFile = File(...), scale: int = Form(2)):
+def upscale(image: UploadFile = File(...), scale: int = Form(2)):  # sync: draait in een thread, /health blijft vrij
     if scale not in (2, 4):
         raise HTTPException(400, "scale moet 2 of 4 zijn")
     try:
-        img = Image.open(io.BytesIO(await image.read()))
+        img = Image.open(io.BytesIO(image.file.read()))
         img.load()
     except Exception:
         raise HTTPException(400, "geen geldige afbeelding")
     if max(img.size) > 2048:
         raise HTTPException(400, "maximaal 2048 px per zijde aan de invoer")
-    out = run(img)
+    global _busy
+    with _lock:
+        _busy = True
+        try:
+            out = run(img)
+        finally:
+            _busy = False
     want = (img.width * scale, img.height * scale)
     if out.size != want:
         out = out.resize(want, Image.LANCZOS)
