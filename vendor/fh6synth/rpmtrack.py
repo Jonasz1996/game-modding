@@ -792,9 +792,25 @@ def detect_regions2(times, rpms, conf=None, level_db=None, engine="petrol", max_
 
     llo = math.log(lo_gate)
 
+    # V5: begin en einde van een sweep onder 0,75 x het gevonden stationair (of onder de idle-ondergrens) horen er
+    # niet bij: dat is bijna altijd een schaalfout (half toerental) of een launch/koppeling, geen bruikbare cyclus
+    floor = max(lo_gate, 0.75 * out["idle"]["rpm"]) if out["idle"] else lo_gate
+    rs = np.exp(lr)
+
+    def trim(b):
+        i, j = 0, len(b) - 1
+        while i <= j and rs[b[i]] < floor:
+            i += 1
+        while j >= i and rs[b[j]] < floor:
+            j -= 1
+        return b[i:j + 1]
+
     def sweeps(mask, kind):
         res = []
         for b in _runs(mask & good, t, 0.15):
+            b = trim(b)
+            if len(b) < 2:
+                continue
             dur = float(t[b[-1]] - t[b[0]])
             span = abs(float(lr[b[-1]] - lr[b[0]]))
             if dur < 0.35 or span < np.log(1.4):

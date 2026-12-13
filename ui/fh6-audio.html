@@ -131,7 +131,7 @@ details.fold>summary,details#carsBox>summary{cursor:pointer;color:var(--muted);p
 
 </section>
 <section class="section" id="build"><h2>06 · Nieuwe audiomod bouwen met FH6Synth CLI</h2><p class="intro">De geselecteerde basisbank levert de RPM-punten en loopcycli. De nieuwe Acc/Dec-opnames worden door de fh6synth CLI omgezet naar nieuwe samples, XML-configuratie en preview-bestanden.</p>
-<div class="grid"><div class="field"><label>Cilinders voor deze build</label><input id="buildCyl" type="number" min="1" max="16" placeholder="zoals stap 02" title="Leeg = het aantal uit stap 02. Pas aan als dat verkeerd gedetecteerd is; je hoeft de bank niet te wijzigen."></div><div class="field"><label>Onderdelen die gebouwd worden</label><select id="buildPart" style="display:none" onchange="partChanged()" title="Welk onderdeel van de auto je bouwt; het voorvoegsel/suffix volgt hieruit"><option value="Exh">Uitlaat (Exh)</option><option value="Eng">Motor (Eng)</option><option value="Int">Inlaat (Int)</option></select><div id="buildParts"><label><input type="checkbox" value="Exh" checked> Uitlaat (Exh)</label> <label><input type="checkbox" value="Eng"> Motor (Eng)</label> <label><input type="checkbox" value="Int"> Inlaat (Int)</label><br><small class="muted">Eng/Int: importeer eerst de Eng/Int-zip + xml van dezelfde auto in stap 02, dan wordt die bank automatisch gebruikt (eigen RPM-punten en xml). Zonder eigen bank gebruikt ModLab die van het hoofdonderdeel; het buildlog meldt dat.<br>Backfire, BOV (blow-off), schakelknal, begrenzer en turbo/compressor zijn geen EngineSynth-zips maar FMOD-banken of profielen: die bouwt ModLab niet, je kiest ze uit bestaande waarden in <a href="/fh6-sounds.html">Geluid per auto</a>.</small></div></div><div class="field"><label>Nieuwe motornaam (zonder <span id="partSuffix">_Exh</span>)</label><input id="buildName" placeholder="bv. G_V10NM_AudiR8_Mod_1" autocomplete="off"><div id="partNote" class="warn" style="font-size:12px"></div><div id="nameCheck" class="muted" style="margin-top:4px;font-size:12px"></div><button type="button" id="nameSugBtn" onclick="useSuggestion()" style="margin-top:4px;padding:4px 8px;font-size:12px">Gebruik suggestie</button></div><div class="field"><label>Peak dB</label><input id="peakDb" type="number" value="-3" step=".5" title="Klassieke bouw: piekniveau. Met in-game afwerking: niveauverschuiving t.o.v. -3 (bv. -1,5 = 1,5 dB luider)."></div><div class="field"><label><input type="checkbox" id="ingameFinish" checked> In-game afwerking</label><small class="muted">loops zonder herhaling, schone sweep, niveau en klank zoals de Revolusound-motoren. Uit = oude bouw.</small></div><div class="field"><label>Basisbank uit stap 02</label><div id="buildReferenceLabel" class="muted">Wordt automatisch overgenomen uit stap 02.</div></div></div>
+<div class="grid"><div class="field"><label>Cilinders voor deze build</label><input id="buildCyl" type="number" min="1" max="16" placeholder="zoals stap 02" title="Leeg = het aantal uit stap 02. Pas aan als dat verkeerd gedetecteerd is; je hoeft de bank niet te wijzigen."></div><div class="field"><label>Onderdelen die gebouwd worden</label><select id="buildPart" style="display:none" onchange="partChanged()" title="Welk onderdeel van de auto je bouwt; het voorvoegsel/suffix volgt hieruit"><option value="Exh">Uitlaat (Exh)</option><option value="Eng">Motor (Eng)</option><option value="Int">Inlaat (Int)</option></select><div id="buildParts"><label><input type="checkbox" value="Exh" checked> Uitlaat (Exh)</label> <label><input type="checkbox" value="Eng"> Motor (Eng)</label> <label><input type="checkbox" value="Int"> Inlaat (Int)</label><br><small class="muted">Eng/Int: importeer eerst de Eng/Int-zip + xml van dezelfde auto in stap 02, dan wordt die bank automatisch gebruikt (eigen RPM-punten en xml). Zonder eigen bank gebruikt ModLab die van het hoofdonderdeel; het buildlog meldt dat.<br>Backfire, BOV (blow-off), schakelknal, begrenzer en turbo/compressor zijn geen EngineSynth-zips maar FMOD-banken of profielen: die bouwt ModLab niet, je kiest ze uit bestaande waarden in <a href="/fh6-sounds.html">Geluid per auto</a>.</small></div></div><div class="field"><label>Nieuwe motornaam (zonder <span id="partSuffix">_Exh</span>)</label><input id="buildName" placeholder="bv. G_V10NM_AudiR8_Mod_1" autocomplete="off"><label style="display:block;margin-top:4px;font-size:12px" title="De build krijgt de naam van de eigen kopie van deze auto (Geluid per auto → Eigen kopie per auto): autocode + letter van het eerste level (Stock/Street geen letter, Sport S, Race R). Een bestaande eigen kopie met die naam krijgt de nieuwe inhoud (met back-up)."><input type="checkbox" id="ownCopy" onchange="ownChanged(true)"> Bouw naar eigen kopie (<span id="ownHint">autocode_Exh</span>)</label><div id="partNote" class="warn" style="font-size:12px"></div><div id="nameCheck" class="muted" style="margin-top:4px;font-size:12px"></div><button type="button" id="nameSugBtn" onclick="useSuggestion()" style="margin-top:4px;padding:4px 8px;font-size:12px">Gebruik suggestie</button></div><div class="field"><label>Peak dB</label><input id="peakDb" type="number" value="-3" step=".5" title="Klassieke bouw: piekniveau. Met in-game afwerking: niveauverschuiving t.o.v. -3 (bv. -1,5 = 1,5 dB luider)."></div><div class="field"><label><input type="checkbox" id="ingameFinish" checked> In-game afwerking</label><small class="muted">loops zonder herhaling, schone sweep, niveau en klank zoals de Revolusound-motoren. Uit = oude bouw.</small></div><div class="field"><label>Basisbank uit stap 02</label><div id="buildReferenceLabel" class="muted">Wordt automatisch overgenomen uit stap 02.</div></div></div>
 <div class="panel"><b>Bronnen per onderdeel</b> <small class="muted">kies per onderdeel (Exh/Eng/Int) welk knipsel voor Idle, Acc en Dec gebruikt wordt. Elk knipsel komt uit een eigen opname in stap 04; bv. Eng: idle uit video A, Acc/Dec uit video B. Standaard het laatst geknipte.</small><div id="srcMatrix"></div></div>
 <div id="readyCheck" class="panel" style="margin:8px 0"></div>
 <div class="row"><label><input type="checkbox" id="levelStock" checked> Stock</label><label><input type="checkbox" id="levelStreet" checked> Street</label><label><input type="checkbox" id="levelSport" checked> Sport</label><label><input type="checkbox" id="levelRace" checked> Race</label><small class="muted" title="In de auto-xml heeft elk kanaal een motor per upgrade-level: Stock en Street zijn de standaard en de eerste upgrade, Sport en Race de uitlaat/motor-upgrades in de game.">levels die de nieuwe motor krijgen (Sport/Race = na een upgrade in de game)</small><button onclick="validateBase()">Valideer XML + bank</button><button class="primary" onclick="buildMod()">⚙ Bouw nieuwe mod</button><button onclick="newSession()" title="wist de onthouden opnames, knipsels en velden">Nieuwe sessie</button></div>
@@ -195,9 +195,10 @@ function partChanged(orig){$('partSuffix').textContent='_'+$('buildPart').value;
  const bad=orig&&!PART_BUILDABLE.includes(orig);$('partNote').textContent=bad?('De basisbank is een '+orig+'-onderdeel; dat kan nog niet gebouwd worden (alleen herkend). Kies Exh, Eng of Int.'):'';
  if($('buildName').value.trim())checkName(false)}
 async function checkName(fill){
+ if(fill)ownDefault();
  const e=$('buildName'),name=e.value.trim();
  try{
-  const d=await api('/api/workbench/name-check?'+new URLSearchParams({name,vehicle:$('vehicle').value.trim(),bank_id:activeId||'',cyl:buildCylN()||0,part:$('buildPart').value,parts:[...document.querySelectorAll('#buildParts input:checked')].map(c=>c.value).join(',')}));
+  const d=await api('/api/workbench/name-check?'+new URLSearchParams({name,vehicle:$('vehicle').value.trim(),bank_id:activeId||'',cyl:buildCylN()||0,part:$('buildPart').value,parts:[...document.querySelectorAll('#buildParts input:checked')].map(c=>c.value).join(','),own:$('ownCopy').checked?1:0,levels:selLevels().join(',')}));
   nameSug=d.suggestion;
   const veh=$('vehicle').value.trim();
   // naam van een andere auto (bv. na wisselen van auto of na herladen) vervangen door het voorstel voor deze auto
@@ -211,6 +212,19 @@ async function checkName(fill){
   return d;
  }catch(err){$('nameCheck').textContent=err.message}
 }
+const OWN_LETTER={Stock:'',Street:'T',Sport:'S',Race:'R'};
+function selLevels(){return ['Stock','Street','Sport','Race'].filter(x=>$('level'+x)&&$('level'+x).checked)}
+function ownBase(){const v=$('vehicle').value.trim(),l=selLevels();return v&&l.length?v+OWN_LETTER[l[0]]:''}
+function ownChanged(user){const on=$('ownCopy').checked,b=ownBase();$('ownHint').textContent=(b||'autocode')+'_'+$('buildPart').value;
+ const e=$('buildName');e.readOnly=on;if(on&&b){e.value=b;autoName=b;nameVeh=$('vehicle').value.trim();nameWas=''}else if(!on&&user&&e.value===b){e.value='';autoName=''}
+ if(user||on)checkName(!on)}
+let ownVeh='';
+async function ownDefault(){const v=$('vehicle').value.trim();if(!v||v===ownVeh)return;ownVeh=v;
+ // standaard aan als de auto al eigen kopieën heeft (Eigen kopie per auto)
+ try{const r=await api('/api/owncopy/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope:'codes',codes:[v]})});
+  const re_=new RegExp('^'+v.replace(/[^A-Za-z0-9_]/g,'')+'[TSR]?_(Eng|Exh|Int)$','i');
+  const has=(r.items||[]).some(p=>(p.banks||[]).some(b=>re_.test(b.bank)));$('ownCopy').checked=has;ownChanged(has)}catch(_){}}
+['levelStock','levelStreet','levelSport','levelRace'].forEach(id=>document.addEventListener('change',e=>{if(e.target.id===id&&$('ownCopy').checked)ownChanged(false)}));
 let nameSug='';
 $('buildParts').addEventListener('change',()=>{if($('buildName').value.trim())checkName(false)});  // 'Maakt:' noemt alle aangevinkte onderdelen
 function useSuggestion(){if(!nameSug)return;$('buildName').value=nameSug;autoName=nameSug;nameVeh=$('vehicle').value.trim();nameWas='';checkName(false)}
@@ -266,7 +280,8 @@ function renderEmptyBase(){$('vehicle').value='';$('cyl').value='';$('bankSummar
 async function activateBank(id,opts={}){
  const b=BANKS.find(x=>x.id===id);if(!b)return;
  activeId=id;reviewLoadedFor=null;lsSet('fh6.activeBank',id);$('reference').value=id;$('deleteBankBtn').disabled=false;
- $('vehicle').value=b.vehicle||'';$('cyl').value=b.cyl||'';setPartFromBank(b);
+ const prevVeh=$('vehicle').value;$('vehicle').value=b.vehicle||'';$('cyl').value=b.cyl||'';setPartFromBank(b);
+ if(b.vehicle&&prevVeh!==b.vehicle)setTimeout(()=>offerCleanup(b.vehicle),0);
  eachEditor(bankDefaults);
  $('reviewBankLabel').innerHTML='Auto <b>'+esc(b.vehicle||'(niet gekoppeld)')+'</b> · bank <b>'+esc(b.name)+'</b>';
  $('buildReferenceLabel').innerHTML='<b>'+esc(b.name)+'</b> · '+esc(b.vehicle||'auto niet gekoppeld');
@@ -275,6 +290,13 @@ async function activateBank(id,opts={}){
  if(activeId!==id)return;
  if(opts.review)await loadReview();else maybeLoadReview();
 }
+// R4-6/V4: opnames en knipsels van een vorige auto niet stil laten meedoen
+function otherVeh(c){const r=recOfCut(c),v=(document.getElementById('vehicle')||{}).value||'';return r&&r.vehicle&&v&&r.vehicle!==v?' (vorige auto: '+r.vehicle+')':''}
+function offerCleanup(veh){if(!sessReady)return;const old=recordings.filter(r=>!r.unused&&r.vehicle&&r.vehicle!==veh);if(!old.length)return;
+ const vs=[...new Set(old.map(r=>r.vehicle))].join(', '),nc=cuts.filter(c=>old.some(r=>r.path===c.recPath)).length;
+ if(confirm(old.length+' opname(s) en '+nc+' knipsel(s) horen bij een andere auto ('+vs+'). Als ongebruikt markeren, zodat ze niet in de build van '+veh+' terechtkomen?\n\nAnnuleren = laten staan (ze blijven gemarkeerd als vorige auto).')){
+  for(const r of old)r.unused=true;if(cur&&cur.unused){const n=recordings.find(r=>!r.unused);if(n)activate(n)}renderRecordings();say('sourceState',old.length+' opname(s) van '+vs+' als ongebruikt gemarkeerd.','ok')}
+ renderMatrix();try{saveSoon()}catch(_){}}
 async function refreshAssets(){
  const veh=$('vehicle').value.trim();
  if(!veh){$('carXmlState').textContent='ModularCars-XML: kies een auto';$('engineXmlState').textContent='';return}
@@ -417,7 +439,7 @@ function renderRecordings(){recordings.sort((a,b)=>(a.unused?1:0)-(b.unused?1:0)
  cards.innerHTML=recordings.map((r,i)=>'<div class="panel recCard" data-rec="'+esc(r.path)+'"><div class="row" style="align-items:center"><b style="flex:1">'+esc(r.label)+'</b><small class="muted">'+r.dur+' s</small><span class="recBadge"></span><button type="button" data-rec-unused="'+esc(r.path)+'" title="Klapt de editor in en zet de opname onderaan; ze telt niet mee bij de bronkeuze">'+(r.unused?'Toch gebruiken':'Ongebruikt')+'</button><button type="button" data-rec-del="'+esc(r.path)+'">Verwijderen</button></div><div class="recBody" data-i="'+i+'"'+(r.unused?' style="display:none"':'')+'></div></div>').join('')+(recordings.some(r=>r.unused)?'<div class="row"><button type="button" data-rec-delunused="1">Alle ongebruikte opnames verwijderen ('+recordings.filter(r=>r.unused).length+')</button></div>':'')||'<div class="panel muted">Nog geen opname geladen: zoek of upload er een in stap 03. Je kunt er meerdere laden; elke opname krijgt hier een eigen editor.</div>';
  recordings.forEach((r,i)=>cards.querySelector('.recBody[data-i="'+i+'"]').appendChild(r.root));updateBadges()}
 document.addEventListener('click',e=>{const dl=e.target.closest('button[data-rec-del]');if(dl)removeRecording(dl.dataset.recDel);
- const un=e.target.closest('button[data-rec-unused]');if(un){const r=recordings.find(x=>x.path===un.dataset.recUnused);if(r){r.unused=!r.unused;if(r.unused&&cur===r){const nxt=recordings.find(x=>!x.unused&&x!==r);if(nxt)activate(nxt)}renderRecordings();saveSoon()}}
+ const un=e.target.closest('button[data-rec-unused]');if(un){const r=recordings.find(x=>x.path===un.dataset.recUnused);if(r){r.unused=!r.unused;if(r.unused&&cur===r){const nxt=recordings.find(x=>!x.unused&&x!==r);if(nxt)activate(nxt)}renderRecordings();try{renderMatrix()}catch(_){}saveSoon()}}
  if(e.target.closest('button[data-rec-delunused]')){const list=recordings.filter(r=>r.unused);if(list.length&&confirm(list.length+' ongebruikte opname(s) uit de lijst verwijderen? De bestanden van bewaarde builds blijven staan.'))for(const r of list)removeRecording(r.path,true)}});
 document.addEventListener('change',e=>{if(e.target.closest('.editorRoot')&&/^include/.test(e.target.id||''))updateBadges()});
 function removeRecording(path,quiet){const i=recordings.findIndex(x=>x.path===path);if(i<0)return;const r=recordings[i];const own=(typeof cuts!=='undefined'?cuts:[]).filter(c=>c.recPath===path);if(!quiet&&own.length&&!confirm('Deze opname heeft '+own.length+' knipsel(s). Toch uit de lijst verwijderen?'))return;recordings.splice(i,1);r.root.remove();
@@ -426,7 +448,7 @@ async function loadSource(path,label,origin){
  let rec=recordings.find(x=>x.path===path);
  if(rec){if(origin&&!rec.origin)rec.origin=origin;activate(rec);rec.root.scrollIntoView({block:'nearest'});say('sourceState','Opname staat al in de lijst: '+label,'ok');return}
  const d=await api('/api/audio/info?path='+encodeURIComponent(path));
- rec={path,label,origin:origin||{},dur:d.dur,sr:d.sr,waveEnv:d.waveform||[],rpmResult:null,playing:{offset:0}};
+ rec={path,label,origin:origin||{},dur:d.dur,sr:d.sr,waveEnv:d.waveform||[],rpmResult:null,playing:{offset:0},vehicle:(document.getElementById('vehicle')||{}).value||''};
  const root=document.createElement('div');root.className='editorRoot';root.innerHTML=document.getElementById('editorTpl').innerHTML;rec.root=root;
  recordings.push(rec);renderRecordings();activate(rec);initEditor(rec);
  const D=d.dur,f=x=>(D*x).toFixed(2);
@@ -620,16 +642,19 @@ const MXPARTS=[['Exh','Uitlaat (Exh)'],['Eng','Motor (Eng)'],['Int','Inlaat (Int
 function cutById(id){return cuts.find(c=>c.id===id)}
 function recVal(c,id){const r=c&&recordings.find(x=>x.path===c.recPath),e=r&&r.root.querySelector('#'+id);return e?e.value:''}
 function latestCut(role){const off=c=>{const r=recordings.find(x=>x.path===c.recPath);return !!(r&&r.unused)};for(let i=cuts.length-1;i>=0;i--)if(cuts[i].role===role&&!off(cuts[i]))return cuts[i];return null}
-function pickedCut(part,role){const id=(matrix[part]||{})[role];if(id==='none')return null;return cutById(id)||latestCut(role)}
+function recOfCut(c){return c&&recordings.find(r=>r.path===c.recPath)}
+function cutOff(c){const r=recOfCut(c);return !!(r&&r.unused)}
+function pickedCut(part,role){const id=(matrix[part]||{})[role];if(id==='none')return null;const c=cutById(id);return (c&&!cutOff(c))?c:latestCut(role)}
 function sourcesFor(part){const A=pickedCut(part,'Acc'),D=pickedCut(part,'Dec'),I=pickedCut(part,'Idle');if(!A||!D)return null;
  const o={Acc:{path:A.path,rpm_start:+recVal(A,'accRpmStart'),rpm_end:+recVal(A,'accRpmEnd'),num_loops:+recVal(A,'accLoops'),guide:A.guide||null,extra:A.extra||[]},Dec:{path:D.path,rpm_start:+recVal(D,'decRpmStart'),rpm_end:+recVal(D,'decRpmEnd'),num_loops:+recVal(D,'decLoops'),guide:D.guide||null,extra:D.extra||[]}};
  if(I)o.Idle={path:I.path,rpm:+recVal(I,'idleRpm'),cycles:+recVal(I,'idleCycles'),gain:+recVal(I,'idleGain')||2};return o}
 function curSources(){return sourcesFor('Exh')}
 function renderMatrix(){const el=$('srcMatrix');if(!el)return;
  if(!cuts.length){el.innerHTML='<small class="muted">Nog niets geknipt. Knip in stap 04 Idle, Acc en Dec uit één of meer opnames; daarna kies je hier per onderdeel de bron.</small>';return}
- const opt=(role,part)=>{const cur=pickedCut(part,role),none=(matrix[part]||{})[role]==='none';return (role==='Idle'?'<option value="none"'+(none?' selected':'')+'>— geen idle —</option>':'')+cuts.filter(c=>c.role===role).map(c=>'<option value="'+esc(c.id)+'"'+(!none&&cur&&cur.id===c.id?' selected':'')+'>'+esc(c.label)+' · '+(c.dur||'?')+' s</option>').join('')};
- el.innerHTML='<table style="width:100%;border-collapse:collapse"><tr><th align="left">Onderdeel</th><th align="left">Idle</th><th align="left">Acc</th><th align="left">Dec</th></tr>'+MXPARTS.map(([k,n])=>'<tr><td>'+n+'</td>'+['Idle','Acc','Dec'].map(r=>'<td><select data-mx-part="'+k+'" data-mx-role="'+r+'" style="max-width:100%">'+opt(r,k)+'</select></td>').join('')+'</tr>').join('')+'</table>'}
-document.addEventListener('change',e=>{const m=e.target.closest('select[data-mx-part]');if(m){(matrix[m.dataset.mxPart]=matrix[m.dataset.mxPart]||{})[m.dataset.mxRole]=m.value}});
+ const opt=(role,part)=>{const cur=pickedCut(part,role),none=(matrix[part]||{})[role]==='none';return (role==='Idle'?'<option value="none"'+(none?' selected':'')+'>— geen idle —</option>':'')+cuts.filter(c=>c.role===role&&(!cutOff(c)||(cur&&cur.id===c.id))).map(c=>'<option value="'+esc(c.id)+'"'+(!none&&cur&&cur.id===c.id?' selected':'')+'>'+esc(c.label)+' · '+(c.dur||'?')+' s'+otherVeh(c)+'</option>').join('')};
+ const used=(role,part)=>{const c=pickedCut(part,role),ex=(matrix[part]||{})[role];if(ex==='none')return '<br><small class="muted">geen</small>';if(!c)return '<br><small class="warn">geen knipsel</small>';const r=recOfCut(c);return '<br><small class="'+(otherVeh(c)?'warn':'muted')+'">gebruikt: '+esc(r?r.label:c.label)+(ex&&ex===c.id?' (gekozen)':' (nieuwste)')+otherVeh(c)+'</small>'};
+ el.innerHTML='<table style="width:100%;border-collapse:collapse"><tr><th align="left">Onderdeel</th><th align="left">Idle</th><th align="left">Acc</th><th align="left">Dec</th></tr>'+MXPARTS.map(([k,n])=>'<tr><td>'+n+'</td>'+['Idle','Acc','Dec'].map(r=>'<td><select data-mx-part="'+k+'" data-mx-role="'+r+'" style="max-width:100%">'+opt(r,k)+'</select>'+used(r,k)+'</td>').join('')+'</tr>').join('')+'</table>'}
+document.addEventListener('change',e=>{const m=e.target.closest('select[data-mx-part]');if(m){(matrix[m.dataset.mxPart]=matrix[m.dataset.mxPart]||{})[m.dataset.mxRole]=m.value;renderMatrix()}});
 renderMatrix();
 function advFix(a){const f=a.fix;if(!f)return '';let k=null,v=null,t='';
  if(f.param==='idle_rel_db'){k='idle_rel_db';v=f.value;t='Herbouw met idle '+f.value+' dB t.o.v. Acc'}
@@ -674,7 +699,7 @@ document.addEventListener('click',async e=>{const r=e.target.closest('button[dat
  if(act==='install'){pick('instJob');document.getElementById('install').scrollIntoView()}
  if(act==='raw'){for(const x of b.raw)await loadSource(x.path,(x.label||'opname')+' (bewaard)',x);showTab('build');document.getElementById('analysis').scrollIntoView()}});
 function buildCylN(){return num('buildCyl',0)||num('cyl',0)}
-async function buildMod(){try{if(!activeId)throw Error('Importeer eerst een auto in stap 02.');const wanted=[...document.querySelectorAll('#buildParts input:checked')].map(c=>c.value);if(!wanted.length)throw Error('Vink minstens één onderdeel aan.');for(const k of wanted)if(!sourcesFor(k))throw Error('Voor '+k+' ontbreekt een Acc- of Dec-knipsel: knip die in stap 04 en kies de bron in "Bronnen per onderdeel".');const nc=await checkName(false);if(!nc||!nc.valid)throw Error('Motornaam: '+((nc&&nc.problems||[]).join(' ')||'vul een geldige naam in.'));if(nc.warnings.length&&!confirm('Let op:\n- '+nc.warnings.join('\n- ')+'\n\nToch bouwen?'))return;const levels=['Stock','Street','Sport','Race'].filter(x=>$('level'+x).checked);if(!levels.length)throw Error('Selecteer minstens één level.');const body={name:$('buildName').value.trim(),part:$('buildPart').value,vehicle:$('vehicle').value.trim(),cyl:buildCylN()||undefined,peak_db:+$('peakDb').value,ingame:$('ingameFinish').checked,reference_id:activeId,levels,sources:null};body.sources=sourcesFor(body.part);const extra=wanted.filter(k=>k!==body.part).map(k=>({part:k,sources:sourcesFor(k)}));if(extra.length)body.parts=extra;const used=new Set();for(const k of wanted)for(const r of ['Idle','Acc','Dec']){const c=pickedCut(k,r);if(c)used.add(c.recPath)}const roleMap={};for(const k of wanted)for(const r of ['Idle','Acc','Dec']){const c=pickedCut(k,r);if(c)(roleMap[c.recPath]=roleMap[c.recPath]||[]).push(k+' '+r)}body.raw=recordings.filter(r=>used.has(r.path)).map(r=>({path:r.path,label:r.label,...(r.origin||{}),roles:roleMap[r.path]||[]}));say('buildState','FH6Synth build wordt gestart…');$('buildArtifacts').innerHTML='';$('buildWarn').innerHTML='';const d=await api('/api/workbench/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});activeJob=d.id;jobT0[d.id]=Date.now();$('buildState').textContent='Job '+d.id+' gestart · onderdelen: '+(d.parts||[]).join(', ')+' · '+d.cyl+' cilinders · basis: '+d.reference;pollJob(d.id)}catch(e){say('buildState',e.message,'bad')}}
+async function buildMod(){try{if(!activeId)throw Error('Importeer eerst een auto in stap 02.');const wanted=[...document.querySelectorAll('#buildParts input:checked')].map(c=>c.value);if(!wanted.length)throw Error('Vink minstens één onderdeel aan.');for(const k of wanted)if(!sourcesFor(k))throw Error('Voor '+k+' ontbreekt een Acc- of Dec-knipsel: knip die in stap 04 en kies de bron in "Bronnen per onderdeel".');const nc=await checkName(false);if(!nc||!nc.valid)throw Error('Motornaam: '+((nc&&nc.problems||[]).join(' ')||'vul een geldige naam in.'));if(nc.warnings.length&&!confirm('Let op:\n- '+nc.warnings.join('\n- ')+'\n\nToch bouwen?'))return;const levels=['Stock','Street','Sport','Race'].filter(x=>$('level'+x).checked);if(!levels.length)throw Error('Selecteer minstens één level.');const body={name:$('buildName').value.trim(),part:$('buildPart').value,vehicle:$('vehicle').value.trim(),cyl:buildCylN()||undefined,peak_db:+$('peakDb').value,ingame:$('ingameFinish').checked,reference_id:activeId,levels,sources:null,own_copy:$('ownCopy').checked};body.sources=sourcesFor(body.part);const extra=wanted.filter(k=>k!==body.part).map(k=>({part:k,sources:sourcesFor(k)}));if(extra.length)body.parts=extra;const used=new Set();for(const k of wanted)for(const r of ['Idle','Acc','Dec']){const c=pickedCut(k,r);if(c)used.add(c.recPath)}const roleMap={};for(const k of wanted)for(const r of ['Idle','Acc','Dec']){const c=pickedCut(k,r);if(c)(roleMap[c.recPath]=roleMap[c.recPath]||[]).push(k+' '+r)}body.raw=recordings.filter(r=>used.has(r.path)).map(r=>({path:r.path,label:r.label,...(r.origin||{}),roles:roleMap[r.path]||[]}));say('buildState','FH6Synth build wordt gestart…');$('buildArtifacts').innerHTML='';$('buildWarn').innerHTML='';const d=await api('/api/workbench/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});activeJob=d.id;jobT0[d.id]=Date.now();$('buildState').dataset.state='running';$('buildState').textContent='Job '+d.id+' gestart · onderdelen: '+(d.parts||[]).join(', ')+' · '+d.cyl+' cilinders · basis: '+d.reference;pollJob(d.id)}catch(e){say('buildState',e.message,'bad')}}
 // regels die met '!' of WAARSCHUWING beginnen zijn bedoeld voor de gebruiker (bv. maar 25 van 63 Dec-cycli bruikbaar)
 function logWarnings(log){const out=[];for(const line of String(log||'').split('\n')){const m=/^\s*(?:!\s*|WAARSCHUWING\s+)(.+)$/.exec(line);if(m)out.push(m[1].trim())}return [...new Set(out)]}
 function showBuildWarnings(log){const el=$('buildWarn');if(!el)return;const w=logWarnings(log);el.innerHTML=w.length?'<div class="panel"><b class="warn">⚠ Aandachtspunten uit de build ('+w.length+')</b><ul style="margin:6px 0 0 18px">'+w.slice(0,12).map(x=>'<li class="warn">'+esc(x)+'</li>').join('')+'</ul>'+(w.length>12?'<small class="muted">… en nog '+(w.length-12)+' in het log hierboven</small>':'')+'</div>':''}
@@ -683,6 +708,7 @@ function lastLogLine(log){const l=(log||'').trim().split('\n').filter(x=>x.trim(
 async function pollJob(id,fails=0){try{const j=await api('/api/jobs/'+id);jobT0[id]=jobT0[id]||Date.now();const secs=(Date.now()-jobT0[id])/1000;$('validation').textContent=j.log||'Build bezig…';
  if(j.status==='done'||j.status==='failed'||j.status==='interrupted'){showBuildWarnings(j.log);await showArtifacts(id,j.artifacts);await loadJobs();if(j.status==='done'){$('cmpJob').value=id;$('instJob').value=id}
   const parts=((j.log||'').match(/onderdelen: ([^\n]+)/)||[])[1]||'';
+  $('buildState').dataset.state=j.status;
   if(j.status==='done')say('buildState','✅ Klaar · build '+id+' afgerond na '+fmtSecs(secs)+(parts?' · '+parts:'')+' · '+(j.artifacts||[]).length+' bestanden. Je kunt nu vergelijken of installeren.','ok');
   else say('buildState','❌ Build '+id+(j.status==='interrupted'?' onderbroken (server herstart) na ':' mislukt na ')+fmtSecs(secs)+' · zie het log hieronder ('+lastLogLine(j.log)+')','bad');
   return}
@@ -859,7 +885,7 @@ function readySoon(){clearTimeout(readyTimer);readyTimer=setTimeout(()=>{try{ren
 ['input','change','click'].forEach(t=>document.addEventListener(t,readySoon,true));
 setTimeout(readySoon,900);
 /* ---------- sessie onthouden (browser) ---------- */
-const SESS_KEY='fh6.session.v1',SESS_FIELDS=['buildName','buildCyl','peakDb','levelStock','levelStreet','levelSport','levelRace','ytQuery','ytModel','ytAfter','query'],NOTE_IDS=['idleAnalysis','accAnalysis','decAnalysis'];
+const SESS_KEY='fh6.session.v1',SESS_FIELDS=['ownCopy','buildName','buildCyl','peakDb','levelStock','levelStreet','levelSport','levelRace','ytQuery','ytModel','ytAfter','query'],NOTE_IDS=['idleAnalysis','accAnalysis','decAnalysis'];
 let sessReady=false,sessTimer=null;
 function saveSession(){if(!sessReady)return;try{
  const form={};for(const id of SESS_FIELDS){const e=document.getElementById(id);if(e)form[id]=e.type==='checkbox'?e.checked:e.value}
@@ -867,7 +893,7 @@ function saveSession(){if(!sessReady)return;try{
  const recs=recordings.map(r=>{const vals={},notes={};r.root.querySelectorAll('input[id],select[id]').forEach(e=>{vals[e.id]=e.type==='checkbox'?e.checked:e.value});
   for(const id of NOTE_IDS){const e=r.root.querySelector('#'+id);if(e&&e.textContent)notes[id]=e.textContent}
   const rr=r===cur?rpmResult:r.rpmResult;  // alleen de sleutel: de curve zelf haalt de server opnieuw op
-  return {path:r.path,label:r.label,origin:r.origin||{},vals,notes,rpm:(rr&&rr.key)||r.rpmWant||null,unused:!!r.unused}});
+  return {path:r.path,label:r.label,origin:r.origin||{},vals,notes,rpm:(rr&&rr.key)||r.rpmWant||null,unused:!!r.unused,vehicle:r.vehicle||''}});
  const o={form,parts,recs,cuts,matrix,splitSources,splitInfo,active:cur&&cur.path,nameMeta:{autoName,nameVeh}},js=JSON.stringify(o);
  if(js===lastSessJs)return;lastSessJs=js;const saved=Date.now();lsSet(SESS_KEY,JSON.stringify({...o,saved}));serverSaveSoon(o,saved)}catch(_){}}
 // U4: dezelfde sessie ook op de server, zodat je op een ander toestel verder kunt werken
@@ -888,7 +914,7 @@ async function restoreSession(){let o=null,from='';try{o=JSON.parse(lsGet(SESS_K
   for(const r of (o.recs||[])){try{await loadSource(r.path,r.label,r.origin);const rec=recordings.find(x=>x.path===r.path);if(!rec)continue;alive.add(r.path);n++;
     for(const [id,v] of Object.entries(r.vals||{})){const e=rec.root.querySelector('#'+id);if(!e)continue;if(e.type==='checkbox')e.checked=!!v;else e.value=v}
     for(const [id,t] of Object.entries(r.notes||{})){const e=rec.root.querySelector('#'+id);if(e)e.textContent=t}
-    if(r.rpm)rec.rpmWant=r.rpm;if(r.unused)rec.unused=true;
+    if(r.rpm)rec.rpmWant=r.rpm;if(r.unused)rec.unused=true;if(r.vehicle!==undefined)rec.vehicle=r.vehicle;
     activate(rec);try{refreshSegUI()}catch(_){}drawWave()}catch(_){}}
   const ok=async c=>{if(!alive.has(c.recPath))return false;try{await api('/api/audio/info?path='+encodeURIComponent(c.path));return true}catch(_){return false}};
   cuts=[];for(const c of (o.cuts||[]))if(await ok(c))cuts.push(c);

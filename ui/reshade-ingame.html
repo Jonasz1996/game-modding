@@ -1,0 +1,337 @@
+<!doctype html><html lang="nl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ReShade in-game testen</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{--bg:#14121a;--pnl:#1d1a26;--ln:#332f40;--ac:#ff7a3c;--ok:#6cc24a;--bad:#ff5d5d;--warn:#ffcf5c}
+*{box-sizing:border-box}
+body{font:13px system-ui,sans-serif;background:var(--bg);color:#eee;margin:0;padding:.8rem;max-width:1500px}
+h1{font-size:1.2rem;margin:0 0 .3rem}h2{font-size:1rem;color:var(--ac);margin:0 0 .4rem}
+.panel{background:var(--pnl);border:1px solid var(--ln);border-radius:8px;padding:.8rem;margin-bottom:.8rem}
+input,select,button,textarea{font:inherit;padding:.3rem .45rem;background:#26222f;color:#eee;border:1px solid var(--ln);border-radius:4px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);color:#1a1010;border-color:var(--ac);font-weight:600}
+.row{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center;margin-bottom:.45rem}
+a{color:var(--ac)}small,.mut{color:#8d869c}
+.grid2{display:grid;grid-template-columns:330px 1fr;gap:.8rem}
+.kv{display:grid;grid-template-columns:200px 1fr;gap:.15rem .6rem;font-size:.85rem}
+.kv b{color:#b9b3c6;font-weight:500}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+.list{max-height:420px;overflow:auto;border:1px solid var(--ln);border-radius:5px}
+.it{padding:.35rem .5rem;border-bottom:1px solid var(--ln);cursor:pointer;font-size:.82rem}
+.it:hover{background:#2a2636}.it.on{background:#33283a;border-left:3px solid var(--ac)}
+.stage{position:relative;background:#0d0b12;border-radius:6px;overflow:hidden;min-height:200px}
+.stage canvas{width:100%;max-height:78vh;object-fit:contain;display:block}
+.split{position:absolute;top:0;bottom:0;width:2px;background:#fff;cursor:ew-resize}
+.split:after{content:"⇔";position:absolute;top:45%;left:-9px;color:#fff}
+.lbl{position:absolute;top:6px;padding:2px 6px;background:rgba(0,0,0,.6);border-radius:4px;font-size:.75rem}
+table{border-collapse:collapse;width:100%;font-size:.82rem}
+td,th{border-bottom:1px solid var(--ln);padding:.35rem;text-align:left;vertical-align:top}
+th{color:#b9b3c6;font-weight:500}
+textarea{width:100%;font-family:monospace;font-size:.75rem}
+.issue{margin:.2rem 0}
+details summary{cursor:pointer;color:var(--ac)}
+</style></head><body>
+<div class="row"><a href="/reshade.html" data-i18n="back"></a><span id="langsw"></span><span id="msg" style="color:var(--ac)"></span></div>
+<h1 data-i18n="title"></h1>
+<p class="mut" data-i18n-html="intro" style="margin-top:0"></p>
+
+<!-- 1. verbinding -->
+<div class="panel">
+ <h2 data-i18n="h1"></h2>
+ <div class="row"><label data-i18n="dirLbl"></label>
+  <input id="rdir" style="width:260px" data-i18n-ph="dirPh">
+  <button onclick="saveDir()" data-i18n="save"></button>
+  <button onclick="loadStatus()">⟳</button></div>
+ <div id="status" class="kv"></div>
+ <div class="row" style="margin-top:.5rem"><button class="pri" onclick="shotSetup()" data-i18n="shotSetup"></button>
+  <small data-i18n="shotSetupHint"></small></div>
+</div>
+
+<!-- 2. presets + diepte -->
+<div class="panel">
+ <h2 data-i18n="h2"></h2>
+ <div class="grid2">
+  <div>
+   <div class="list" id="presets"></div>
+   <div class="row" style="margin-top:.5rem"><button onclick="depthTest()" data-i18n="depthBtn"></button></div>
+  </div>
+  <div>
+   <div id="presetinfo" class="mut" data-i18n="pickPreset"></div>
+   <details style="margin-top:.6rem"><summary data-i18n="depthHow"></summary><div data-i18n-html="depthHowBody"></div></details>
+  </div>
+ </div>
+</div>
+
+<!-- 3. screenshots -->
+<div class="panel">
+ <h2 data-i18n="h3"></h2>
+ <div class="grid2">
+  <div>
+   <div class="row"><button onclick="loadShots()" data-i18n="refresh"></button><small id="shotdir"></small></div>
+   <div class="list" id="shots"></div>
+  </div>
+  <div>
+   <div class="row">
+    <select id="mode" onchange="paintShot()">
+     <option value="wipe" data-i18n="mWipe"></option><option value="side" data-i18n="mSide"></option>
+     <option value="diff" data-i18n="mDiff"></option></select>
+    <label><input type="checkbox" id="full" onchange="openShot(CUR)"> <span data-i18n="fullRes"></span></label>
+    <button onclick="importShot()" data-i18n="import"></button>
+    <a id="dlA" target="_blank" data-i18n="openAfter"></a>
+   </div>
+   <div class="stage" id="sstage"><canvas id="scv"></canvas><div class="split" id="ssplit" style="left:50%"></div>
+    <span class="lbl" id="sl1" style="left:6px"></span><span class="lbl" id="sl2" style="right:6px"></span></div>
+   <div id="shotpreset" style="margin-top:.5rem"></div>
+  </div>
+ </div>
+</div>
+
+<!-- 4. testscènes -->
+<div class="panel">
+ <h2 data-i18n="h4"></h2>
+ <p class="mut" data-i18n-html="scenesIntro"></p>
+ <table><thead><tr><th></th><th data-i18n="cEffect"></th><th data-i18n="cScene"></th><th data-i18n="cLook"></th><th data-i18n="cHow"></th></tr></thead>
+ <tbody id="scenes"></tbody></table>
+ <div class="row" style="margin-top:.4rem"><button onclick="resetScenes()" data-i18n="resetScenes"></button></div>
+</div>
+
+<!-- 5. replay vergelijken -->
+<div class="panel">
+ <h2 data-i18n="h5"></h2>
+ <p class="mut" data-i18n-html="vidIntro"></p>
+ <div class="row">
+  <label>A <input type="file" accept="video/*" onchange="loadVid(0,this.files[0])"></label>
+  <label>B <input type="file" accept="video/*" onchange="loadVid(1,this.files[0])"></label>
+  <select id="vmode" onchange="vdirty=true"><option value="wipe" data-i18n="mWipe"></option><option value="side" data-i18n="mSide"></option></select>
+  <select id="vrate" onchange="setRate(+this.value)"><option>0.25</option><option>0.5</option><option selected>1</option></select>
+ </div>
+ <div class="row">
+  <button id="vplay" onclick="vToggle()">▶</button>
+  <button onclick="vStep(-1)" data-i18n-title="frameBack">⏮</button><button onclick="vStep(1)" data-i18n-title="frameFwd">⏭</button>
+  <input type="range" id="vseek" min="0" step="0.01" value="0" style="flex:1;min-width:200px" oninput="vSeek(+this.value)">
+  <span id="vt">0.00s</span>
+ </div>
+ <div class="row">
+  <span data-i18n="offset"></span> <input id="voff" type="number" step="0.01" value="0" style="width:90px" onchange="OFF=+this.value;vSeek(V[0].currentTime)">
+  <button onclick="nudge(-1/30)">B −1f</button><button onclick="nudge(1/30)">B +1f</button>
+  <button onclick="syncHere()" data-i18n="syncHere"></button><small data-i18n="syncHint"></small>
+ </div>
+ <div class="stage" id="vstage"><canvas id="vcv"></canvas><div class="split" id="vsplit" style="left:50%"></div>
+  <span class="lbl" style="left:6px">A</span><span class="lbl" style="right:6px">B</span></div>
+</div>
+
+<script>
+I18N.add({
+ back:{nl:'← ReShade Editor',en:'← ReShade Editor'},
+ title:{nl:'ReShade in-game testen',en:'Test ReShade in-game'},
+ intro:{nl:'Een foto of video heeft geen dieptebuffer en geen spelbeweging. Daarom kan de browserpreview MXAO, DOF, fog, bloom-adaptatie en motion blur niet echt tonen. Hier laat de game zelf het effect zien: ReShade bewaart bij elke screenshot een paar <b>zonder</b> en <b>met</b> effect plus de gebruikte preset, en ModLab vergelijkt ze. Werkt via de game-bron van FH6 (SMB of lokaal).',
+  en:'A photo or video has no depth buffer and no game motion, so the browser preview cannot really show MXAO, DOF, fog, bloom adaptation or motion blur. Here the game itself shows the effect: on every screenshot ReShade saves a pair <b>without</b> and <b>with</b> the effect plus the preset used, and ModLab compares them. Works through the FH6 game source (SMB or local).'},
+ h1:{nl:'1. Verbinding met ReShade op de game-pc',en:'1. Connection to ReShade on the game PC'},
+ dirLbl:{nl:'ReShade-map (t.o.v. de FH6-map)',en:'ReShade folder (relative to the FH6 folder)'},
+ dirPh:{nl:'leeg = naast forzahorizon6.exe',en:'empty = next to forzahorizon6.exe'},
+ save:{nl:'Opslaan',en:'Save'},
+ shotSetup:{nl:'Screenshotpaar aanzetten',en:'Enable screenshot pair'},
+ shotSetupHint:{nl:'Zet SaveBeforeShot=1 en SavePresetFile=1 (en zo nodig SavePath=.\\ReShade-shots\\) in ReShade.ini, met back-up. Alleen met de game dicht: ReShade schrijft ReShade.ini terug bij afsluiten.',
+  en:'Sets SaveBeforeShot=1 and SavePresetFile=1 (and SavePath=.\\ReShade-shots\\ if needed) in ReShade.ini, with a backup. Only with the game closed: ReShade writes ReShade.ini back on exit.'},
+ sSource:{nl:'Game-bron',en:'Game source'}, sRunning:{nl:'FH6 draait',en:'FH6 running'},
+ sIni:{nl:'ReShade.ini',en:'ReShade.ini'}, sPair:{nl:'Screenshotpaar (before/after)',en:'Screenshot pair (before/after)'},
+ sPresetFile:{nl:'Preset bij screenshot',en:'Preset with screenshot'}, sShots:{nl:'Screenshotmap',en:'Screenshot folder'},
+ sActive:{nl:'Actieve preset',en:'Active preset'}, sKeys:{nl:'Toetsen',en:'Keys'},
+ sSkip:{nl:'SkipLoadingDisabledEffects',en:'SkipLoadingDisabledEffects'},
+ yes:{nl:'ja',en:'yes'}, no:{nl:'nee',en:'no'}, unknown:{nl:'onbekend (lokale bron)',en:'unknown (local source)'},
+ notFound:{nl:'niet gevonden: controleer de ReShade-map',en:'not found: check the ReShade folder'},
+ on:{nl:'aan',en:'on'}, off:{nl:'uit: klik op "Screenshotpaar aanzetten"',en:'off: click "Enable screenshot pair"'},
+ absPath:{nl:'absoluut pad, ModLab kan het niet lezen',en:'absolute path, ModLab cannot read it'},
+ keysTxt:{nl:'screenshot {s}, effecten aan/uit {e}, herladen {r}',en:'screenshot {s}, effects on/off {e}, reload {r}'},
+ h2:{nl:'2. Presets op de game-pc en dieptecontrole',en:'2. Presets on the game PC and depth check'},
+ depthBtn:{nl:'DisplayDepth-testpreset op de game-pc zetten',en:'Put DisplayDepth test preset on the game PC'},
+ pickPreset:{nl:'Kies links een preset om hem te controleren.',en:'Pick a preset on the left to check it.'},
+ noPresets:{nl:'Geen presets gevonden.',en:'No presets found.'},
+ active:{nl:'actief',en:'active'},
+ depthHow:{nl:'Hoe beoordeel ik de diepte?',en:'How do I judge the depth?'},
+ depthHowBody:{nl:`<ol><li>Klik op de knop hiernaast: ModLab zet <code>ModLab_DepthTest.ini</code> in de ReShade-map, met de diepte-instellingen van je actieve preset.</li>
+<li>Kies die preset in de ReShade-overlay (Home). Stond hij al open, druk dan op de herlaadtoets.</li>
+<li>Goed: dichtbij is <b>donker</b>, ver weg wordt <b>lichter</b>, de lucht is wit, en het beeld staat niet op zijn kop. De auto heeft een scherpe rand.</li>
+<li>Alles wit of zwart, of omgekeerd: zet in de DisplayDepth-instellingen <i>Reversed</i> om en kijk opnieuw. Op zijn kop: <i>Upside down</i>. Neem de waarde die klopt over in je eigen preset (PreprocessorDefinitions).</li>
+<li>Verandert er niets of is het beeld helemaal zwart? Dan geeft de game geen diepte door (bv. in menu's of bij MSAA). Zet MSAA uit in FH6 en test in een rit, niet in een menu.</li></ol>
+<p>Zonder goede diepte werken MXAO, DOF en fog niet: test die pas daarna.</p>`,
+  en:`<ol><li>Click the button on the left: ModLab puts <code>ModLab_DepthTest.ini</code> in the ReShade folder, with the depth settings of your active preset.</li>
+<li>Select that preset in the ReShade overlay (Home). If it was already open, press the reload key.</li>
+<li>Good: near is <b>dark</b>, far away gets <b>lighter</b>, the sky is white and the image is not upside down. The car has a sharp edge.</li>
+<li>Everything white or black, or inverted: flip <i>Reversed</i> in the DisplayDepth settings and look again. Upside down: <i>Upside down</i>. Copy the working value into your own preset (PreprocessorDefinitions).</li>
+<li>Nothing changes or the image is fully black? Then the game passes no depth (e.g. in menus or with MSAA). Turn MSAA off in FH6 and test while driving, not in a menu.</li></ol>
+<p>Without correct depth, MXAO, DOF and fog do not work: test those afterwards.</p>`},
+ depthDone:{nl:'ModLab_DepthTest.ini staat op de game-pc. Kies hem in de ReShade-overlay.',en:'ModLab_DepthTest.ini is on the game PC. Select it in the ReShade overlay.'},
+ noDisplayDepth:{nl:'Let op: DisplayDepth.fx niet gevonden in de shadermap. Installeer de standaard ReShade-shaders (Standard effects).',en:'Note: DisplayDepth.fx not found in the shader folder. Install the standard ReShade shaders (Standard effects).'},
+ checkFiles:{nl:'Controleer ook ontbrekende .fx op de game-pc',en:'Also check missing .fx on the game PC'},
+ lintSum:{nl:'{t} technieken, {f} .fx-bestanden',en:'{t} techniques, {f} .fx files'},
+ notChecked:{nl:'ontbrekende .fx niet gecontroleerd',en:'missing .fx not checked'},
+ noIssues:{nl:'Geen problemen gevonden.',en:'No problems found.'},
+ showIni:{nl:'Toon preset',en:'Show preset'},
+ toEditor:{nl:'Open in editor',en:'Open in editor'},
+ h3:{nl:'3. In-game screenshots: zonder en met effect',en:'3. In-game screenshots: without and with effect'},
+ refresh:{nl:'⟳ Vernieuwen',en:'⟳ Refresh'},
+ noShots:{nl:'Nog geen screenshots. Zet het screenshotpaar aan, start FH6 en druk op de screenshottoets.',en:'No screenshots yet. Enable the screenshot pair, start FH6 and press the screenshot key.'},
+ onlyAfter:{nl:'alleen met effect: was het screenshotpaar al aan?',en:'with effect only: was the screenshot pair enabled?'},
+ mWipe:{nl:'Schuif (voor/na)',en:'Wipe (before/after)'}, mSide:{nl:'Naast elkaar',en:'Side by side'},
+ mDiff:{nl:'Verschil (x4)',en:'Difference (x4)'},
+ fullRes:{nl:'volle resolutie',en:'full resolution'},
+ import:{nl:'Bewaar in ModLab',en:'Save in ModLab'},
+ openAfter:{nl:'origineel openen',en:'open original'},
+ before:{nl:'zonder effect',en:'without effect'}, after:{nl:'met effect',en:'with effect'},
+ imported:{nl:'Bewaard in screenshots/ingame: ook bruikbaar in de editor.',en:'Saved in screenshots/ingame: also usable in the editor.'},
+ shotPreset:{nl:'Preset van deze screenshot',en:'Preset of this screenshot'},
+ h4:{nl:'4. Vaste testscènes per effect',en:'4. Fixed test scenes per effect'},
+ scenesIntro:{nl:'Test elke preset op dezelfde plekken, met dezelfde tijd en hetzelfde weer, en zet de HUD uit. Gebruik de fotomodus voor stilstaande shots: dezelfde camera, dan screenshot. Vink af wat je gedaan hebt (blijft bewaard in deze browser).',
+  en:'Test every preset at the same spots, with the same time and weather, and turn the HUD off. Use photo mode for still shots: same camera, then screenshot. Tick off what you have done (kept in this browser).'},
+ cEffect:{nl:'Effect',en:'Effect'}, cScene:{nl:'Scène',en:'Scene'}, cLook:{nl:'Waar let je op',en:'What to look for'}, cHow:{nl:'Hoe',en:'How'},
+ resetScenes:{nl:'Vinkjes wissen',en:'Clear ticks'},
+ h5:{nl:'5. Beweging: twee opnames van dezelfde replay',en:'5. Motion: two recordings of the same replay'},
+ vidIntro:{nl:'Voor motion blur, eye adaptation (tunneluitgang), bloom in beweging en flikkeren van verscherpers. Neem dezelfde replay twee keer op (bv. met OBS of de Xbox Game Bar), een keer met preset A en een keer met B, en laad ze hier. De video\'s blijven in je browser, er wordt niets geüpload. Zet beide op hetzelfde moment, klik op "Synchroniseer hier" en speel ze samen af.',
+  en:'For motion blur, eye adaptation (tunnel exit), bloom in motion and sharpener shimmer. Record the same replay twice (e.g. with OBS or the Xbox Game Bar), once with preset A and once with B, and load them here. The videos stay in your browser, nothing is uploaded. Put both at the same moment, click "Sync here" and play them together.'},
+ offset:{nl:'B loopt voor met (s)',en:'B is ahead by (s)'},
+ syncHere:{nl:'Synchroniseer hier',en:'Sync here'},
+ syncHint:{nl:'pauzeer, zet B met ±1f op hetzelfde moment als A, klik dan hier',en:'pause, set B with ±1f to the same moment as A, then click here'},
+ frameBack:{nl:'frame terug',en:'frame back'}, frameFwd:{nl:'frame vooruit',en:'frame forward'},
+ needBoth:{nl:'Laad eerst video A en B.',en:'Load video A and B first.'},
+ pushed:{nl:'opgeslagen',en:'saved'},
+});
+const SCENES=[
+ {nl:['Diepte (DisplayDepth)','Een rit met de auto dichtbij en een horizon ver weg','Dichtbij donker, ver licht, lucht wit, niet op zijn kop','Testpreset uit stap 2, één screenshot'],
+  en:['Depth (DisplayDepth)','A drive with the car close and a far horizon','Near dark, far light, sky white, not upside down','Test preset from step 2, one screenshot']},
+ {nl:['MXAO / ambient occlusion','Bewolkte dag, bosweg of stad met muren','Contactschaduw onder de auto en in wielkasten, hoeken van gebouwen. Fout: donkere rand rond de auto tegen de lucht','Fotomodus, screenshotpaar, modus "Verschil" toont precies wat AO doet'],
+  en:['MXAO / ambient occlusion','Overcast day, forest road or city with walls','Contact shadow under the car and in wheel arches, building corners. Wrong: dark halo around the car against the sky','Photo mode, screenshot pair, "Difference" mode shows exactly what AO does']},
+ {nl:['Fog (AdaptiveFog)','Open landschap met bergen ver weg, ochtend','Verte wordt waziger, de auto en de weg dichtbij niet','Fotomodus, screenshotpaar'],
+  en:['Fog (AdaptiveFog)','Open landscape with far mountains, morning','Distance gets hazier, the car and nearby road do not','Photo mode, screenshot pair']},
+ {nl:['Bloom','Stad bij nacht met neon en koplampen','Gloed rond lichten zonder dat het hele beeld melkachtig wordt','Fotomodus, screenshotpaar; in beweging: stap 5'],
+  en:['Bloom','City at night with neon and headlights','Glow around lights without the whole image turning milky','Photo mode, screenshot pair; in motion: step 5']},
+ {nl:['Eye adaptation','Een tunnel in- en uitrijden op een zonnige dag','Hoe lang de verblinding bij de uitgang duurt en hoe snel het donker wordt in de tunnel','Replay twee keer opnemen, stap 5'],
+  en:['Eye adaptation','Driving into and out of a tunnel on a sunny day','How long the glare at the exit lasts and how fast it darkens in the tunnel','Record the replay twice, step 5']},
+ {nl:['DOF','Fotomodus, close-up van de auto','Auto scherp, achtergrond onscherp, geen wazige rand rond de auto. Tijdens het rijden uit laten','Fotomodus, screenshotpaar'],
+  en:['DOF','Photo mode, car close-up','Car sharp, background blurred, no blurry halo around the car. Keep it off while driving','Photo mode, screenshot pair']},
+ {nl:['Verscherping (CAS e.d.)','Fijne details: grille, bladeren, tekst op borden','Stilstaand: halo\'s langs randen op volle resolutie. Rijdend: flikkeren','Screenshotpaar met "volle resolutie", daarna stap 5'],
+  en:['Sharpening (CAS etc.)','Fine detail: grille, foliage, text on signs','Still: halos along edges at full resolution. Driving: shimmer','Screenshot pair at "full resolution", then step 5']},
+ {nl:['Motion blur / temporele effecten','Replay van een snelle bocht','Smeren, ghosting achter de auto','Replay twee keer opnemen, stap 5'],
+  en:['Motion blur / temporal effects','Replay of a fast corner','Smearing, ghosting behind the car','Record the replay twice, step 5']},
+ {nl:['Kleur en contrast','Zonnige dag, zon en schaduw in beeld','Tinten van de lucht, geen uitgebrande wolken, details in schaduw','Kan ook in de browserpreview van de editor'],
+  en:['Colour and contrast','Sunny day, sun and shade in view','Sky tones, no blown-out clouds, detail in shadows','Also works in the editor\'s browser preview']},
+];
+const $=i=>document.getElementById(i), T=(k,v)=>I18N.t(k,v);
+const say=t=>{$('msg').textContent=t||''};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(url,opt){const r=await fetch(url,opt);let j=null;try{j=await r.json()}catch(e){}
+ if(!r.ok)throw new Error(I18N.err((j&&j.detail)||r.statusText));return j}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+const VK={8:'Backspace',9:'Tab',13:'Enter',19:'Pause',33:'PgUp',34:'PgDn',35:'End',36:'Home',44:'Print Screen',45:'Insert',46:'Delete',
+ 112:'F1',113:'F2',114:'F3',115:'F4',116:'F5',117:'F6',118:'F7',119:'F8',120:'F9',121:'F10',122:'F11',123:'F12'};
+function key(v,def){if(!v)return def;const p=v.split(',').map(Number);let s=VK[p[0]]||(p[0]>=48&&p[0]<=90?String.fromCharCode(p[0]):'#'+p[0]);
+ if(p[1])s='Ctrl+'+s;if(p[2])s='Shift+'+s;if(p[3])s='Alt+'+s;return s}
+
+/* ---------- 1. status ---------- */
+let ST=null;
+async function loadStatus(){
+ try{const c=await api('/api/reshade/game/config');$('rdir').value=c.dir||'';
+  ST=await api('/api/reshade/game/status');renderStatus();renderPresets();}
+ catch(e){$('status').innerHTML=`<b>${T('sSource')}</b><span class="bad">${esc(e.message)}</span>`;}
+}
+function renderStatus(){const s=ST,sc=s.screenshot||{},yn=v=>v==='1'?`<span class="ok">${T('on')}</span>`:`<span class="warn">${T('off')}</span>`;
+ const run=s.running==null?T('unknown'):(s.running?`<span class="warn">${T('yes')}</span>`:T('no'));
+ let h=`<b>${T('sSource')}</b><span>${esc(s.desc)}</span><b>${T('sRunning')}</b><span>${run}</span>`+
+  `<b>${T('sIni')}</b><span>${s.reshade_ini?esc(s.reshade_ini):`<span class="bad">${T('notFound')}</span>`}</span>`;
+ if(s.reshade_ini){
+  h+=`<b>${T('sPair')}</b><span>${yn(sc.SaveBeforeShot)}</span><b>${T('sPresetFile')}</b><span>${yn(sc.SavePresetFile)}</span>`+
+   `<b>${T('sShots')}</b><span>${s.shots_dir==null?`<span class="bad">${esc(s.shots_raw)}: ${T('absPath')}</span>`:esc(s.shots_dir||'.')}</span>`+
+   `<b>${T('sActive')}</b><span>${esc(s.preset_path||'-')}</span>`+
+   `<b>${T('sKeys')}</b><span>${T('keysTxt',{s:key(s.keys.KeyScreenshot,'Print Screen'),e:key(s.keys.KeyEffects,'Scroll Lock'),r:key(s.keys.KeyReload,'-')})}</span>`+
+   `<b>${T('sSkip')}</b><span>${s.skip_disabled?`<span class="ok">1</span>`:`<span class="warn">0</span>`}</span>`;
+ }
+ $('status').innerHTML=h;
+}
+async function saveDir(){try{await post('/api/reshade/game/config',{dir:$('rdir').value});say(T('pushed'));loadStatus()}catch(e){say(e.message)}}
+async function shotSetup(){try{const j=await post('/api/reshade/game/shotsetup');say('✓ '+Object.entries(j.set).map(([k,v])=>k+'='+v).join(', ')+' — back-up: '+j.backup);loadStatus()}catch(e){say(e.message)}}
+
+/* ---------- 2. presets ---------- */
+let SELP=null;
+function renderPresets(){const l=(ST&&ST.presets)||[];const act=(ST&&ST.preset_path||'').split('/').pop().toLowerCase();
+ $('presets').innerHTML=l.length?l.map(n=>`<div class="it ${n===SELP?'on':''}" onclick="pickPreset('${esc(n).replace(/'/g,"\\'")}')">${esc(n)}${n.toLowerCase()===act?` <small class="ok">(${T('active')})</small>`:''}</div>`).join('')
+  :`<div class="it mut">${T('noPresets')}</div>`;}
+function lintHtml(j){const col={error:'bad',warn:'warn',info:'mut'};
+ return `<div class="mut">${T('lintSum',{t:j.techniques,f:j.files.length})}${j.checked_against?'':' · '+T('notChecked')}</div>`+
+  (j.issues.length?j.issues.map(i=>`<div class="issue ${col[i.level]}">${i.level==='error'?'✖':i.level==='warn'?'⚠':'ℹ'} ${esc(I18N.pick(i.nl,i.en))}${i.items.length?'<br><small>'+i.items.map(esc).join(', ')+'</small>':''}</div>`).join('')
+   :`<div class="ok">${T('noIssues')}</div>`);}
+async function pickPreset(n){SELP=n;renderPresets();$('presetinfo').innerHTML='…';
+ try{const j=await post('/api/reshade/game/lint',{game_preset:n,check_files:true});
+  $('presetinfo').innerHTML=`<b>${esc(n)}</b>`+lintHtml(j)+`<div class="row" style="margin-top:.4rem"><button onclick="showPreset()">${T('showIni')}</button></div><div id="pv"></div>`;}
+ catch(e){$('presetinfo').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+async function showPreset(){try{const j=await api('/api/reshade/game/preset?name='+encodeURIComponent(SELP));
+ $('pv').innerHTML=`<textarea rows="14" readonly>${esc(j.content)}</textarea>`}catch(e){say(e.message)}}
+async function depthTest(){try{const j=await post('/api/reshade/game/depthtest',{});
+ say(T('depthDone')+(j.displaydepth_found?'':' '+T('noDisplayDepth')));loadStatus()}catch(e){say(e.message)}}
+
+/* ---------- 3. screenshots ---------- */
+let SHOTS=[],CUR=null,IMA=null,IMB=null,SPLIT=.5;
+async function loadShots(){try{const j=await api('/api/reshade/game/shots');SHOTS=j.shots;$('shotdir').textContent=j.dir||'.';
+ $('shots').innerHTML=SHOTS.length?SHOTS.map((s,i)=>`<div class="it ${CUR===s?'on':''}" onclick="openShot(SHOTS[${i}])">${esc(s.name)}<br><small>${s.before?'':T('onlyAfter')+' · '}${s.preset?'ini ✓':''}</small></div>`).join('')
+  :`<div class="it mut">${T('noShots')}</div>`;}catch(e){$('shots').innerHTML=`<div class="it bad">${esc(e.message)}</div>`}}
+function img(name){return new Promise((ok,bad)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=()=>bad(new Error(name));
+ im.src='/api/reshade/game/shot?name='+encodeURIComponent(name)+($('full').checked?'':'&max=1600')})}
+async function openShot(s){if(!s)return;CUR=s;loadShots();say('…');
+ try{[IMA,IMB]=await Promise.all([s.before?img(s.before):null,img(s.after||s.before)]);say('');paintShot();
+  $('dlA').href='/api/reshade/game/shot?name='+encodeURIComponent(s.after||s.before);
+  if(s.preset){const j=await api('/api/reshade/game/shotpreset?name='+encodeURIComponent(s.preset));
+   $('shotpreset').innerHTML=`<details><summary>${T('shotPreset')}: ${esc(s.preset)}</summary>${lintHtml(j.lint)}<textarea rows="10" readonly>${esc(j.content)}</textarea></details>`}
+  else $('shotpreset').innerHTML='';}catch(e){say(e.message)}}
+function paintShot(){const cv=$('scv'),m=$('mode').value,B=IMB;if(!B)return;const A=IMA||B;
+ const w=B.naturalWidth,h=B.naturalHeight,ctx=cv.getContext('2d');
+ $('ssplit').style.display=m==='wipe'?'':'none';
+ $('sl1').textContent=m==='diff'?T('mDiff'):T('before');$('sl2').textContent=m==='diff'?'':T('after');$('sl2').style.display=m==='diff'?'none':'';
+ if(m==='side'){cv.width=w*2;cv.height=h;ctx.drawImage(A,0,0,w,h);ctx.drawImage(B,w,0,w,h);return}
+ cv.width=w;cv.height=h;
+ if(m==='diff'){ctx.drawImage(A,0,0,w,h);const a=ctx.getImageData(0,0,w,h);ctx.drawImage(B,0,0,w,h);const b=ctx.getImageData(0,0,w,h);
+  const d=b.data,s=a.data;for(let i=0;i<d.length;i+=4){d[i]=Math.min(255,Math.abs(d[i]-s[i])*4);d[i+1]=Math.min(255,Math.abs(d[i+1]-s[i+1])*4);d[i+2]=Math.min(255,Math.abs(d[i+2]-s[i+2])*4)}
+  ctx.putImageData(b,0,0);return}
+ const x=Math.round(w*SPLIT);ctx.drawImage(B,0,0,w,h);ctx.drawImage(A,0,0,x,h,0,0,x,h);}
+async function importShot(){if(!CUR)return;try{await post('/api/reshade/game/import',{names:[CUR.before,CUR.after,CUR.preset].filter(Boolean)});say(T('imported'))}catch(e){say(e.message)}}
+function dragSplit(stage,line,set){let on=false;line.addEventListener('mousedown',e=>{on=true;e.preventDefault()});
+ document.addEventListener('mouseup',()=>on=false);
+ document.addEventListener('mousemove',e=>{if(!on)return;const r=stage.getBoundingClientRect();
+  const f=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));line.style.left=(f*100)+'%';set(f)});}
+dragSplit($('sstage'),$('ssplit'),f=>{SPLIT=f;paintShot()});
+
+/* ---------- 4. testscènes ---------- */
+const DONE=JSON.parse(localStorage.getItem('modlab-reshade-scenes')||'{}');
+function renderScenes(){$('scenes').innerHTML=SCENES.map((s,i)=>{const r=s[I18N.lang]||s.nl;
+ return `<tr><td><input type="checkbox" ${DONE[i]?'checked':''} onchange="DONE[${i}]=this.checked;localStorage.setItem('modlab-reshade-scenes',JSON.stringify(DONE))"></td>`+
+  r.map((c,k)=>k?`<td>${esc(c)}</td>`:`<td><b>${esc(c)}</b></td>`).join('')+'</tr>'}).join('')}
+function resetScenes(){for(const k in DONE)delete DONE[k];localStorage.removeItem('modlab-reshade-scenes');renderScenes()}
+
+/* ---------- 5. replay vergelijken ---------- */
+const V=[document.createElement('video'),document.createElement('video')];let OFF=0,VSPLIT=.5,vdirty=true;
+V.forEach(v=>{v.muted=true;v.playsInline=true;v.preload='auto';v.addEventListener('seeked',()=>vdirty=true)});
+function loadVid(i,f){if(!f)return;if(V[i].src)URL.revokeObjectURL(V[i].src);V[i].src=URL.createObjectURL(f);
+ V[i].onloadedmetadata=()=>{$('vseek').max=V[0].duration||V[1].duration||0;vdirty=true}}
+const ready=()=>V[0].src&&V[1].src;
+function setRate(r){V.forEach(v=>v.playbackRate=r)}
+function vToggle(){if(!ready())return say(T('needBoth'));
+ if(V[0].paused){V[1].currentTime=Math.max(0,V[0].currentTime+OFF);V[0].play();V[1].play();$('vplay').textContent='⏸'}
+ else{V.forEach(v=>v.pause());$('vplay').textContent='▶'}}
+function vSeek(t){if(!ready())return;V[0].currentTime=t;V[1].currentTime=Math.max(0,t+OFF);vdirty=true}
+function vStep(d){V.forEach(v=>v.pause());$('vplay').textContent='▶';vSeek(Math.max(0,V[0].currentTime+d/30))}
+function nudge(d){V[1].pause();V[1].currentTime=Math.max(0,V[1].currentTime+d);vdirty=true}
+function syncHere(){if(!ready())return say(T('needBoth'));OFF=+(V[1].currentTime-V[0].currentTime).toFixed(3);$('voff').value=OFF}
+function vloop(){
+ if(ready()&&(vdirty||!V[0].paused)){
+  if(!V[0].paused&&Math.abs(V[1].currentTime-(V[0].currentTime+OFF))>0.08)V[1].currentTime=Math.max(0,V[0].currentTime+OFF);
+  const cv=$('vcv'),A=V[0],B=V[1],w=A.videoWidth||B.videoWidth,h=A.videoHeight||B.videoHeight;
+  if(w&&h){const m=$('vmode').value,ctx=cv.getContext('2d');$('vsplit').style.display=m==='wipe'?'':'none';
+   if(m==='side'){if(cv.width!==w*2||cv.height!==h){cv.width=w*2;cv.height=h}ctx.drawImage(A,0,0,w,h);ctx.drawImage(B,w,0,w,h)}
+   else{if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}const x=Math.round(w*VSPLIT);ctx.drawImage(B,0,0,w,h);ctx.drawImage(A,0,0,A.videoWidth*VSPLIT,A.videoHeight,0,0,x,h)}}
+  $('vseek').value=V[0].currentTime;$('vt').textContent=V[0].currentTime.toFixed(2)+'s';vdirty=false;
+  if(V[0].ended){$('vplay').textContent='▶'}}
+ requestAnimationFrame(vloop)}
+dragSplit($('vstage'),$('vsplit'),f=>{VSPLIT=f;vdirty=true});
+requestAnimationFrame(vloop);
+
+$('langsw').innerHTML=I18N.switcher();
+I18N.onchange(()=>{renderScenes();if(ST){renderStatus();renderPresets()}if(SELP)pickPreset(SELP);if(CUR)openShot(CUR);else loadShots()});
+renderScenes();loadStatus();loadShots();
+</script></body></html>

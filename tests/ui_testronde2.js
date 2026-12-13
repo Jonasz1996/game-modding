@@ -88,6 +88,22 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('K5: gasstoten niet bruikbaar voor Acc', k5.a === false && /gasstoten/.test(k5.aw), JSON.stringify(k5));
   check('K5: sweep >= 2,5 s met zekere schaal wel', k5.b === true && k5.c === false && k5.cdec === false, JSON.stringify(k5));
   check('K5: beste bron per rol = de sweep', k5.best === 'sweep' && /Beste bron per rol/.test(k5.html), JSON.stringify(k5));
+  // R4-8: herkenbare eindstatus als data-attribuut
+  check('R4-8: #buildState data-state', await page.evaluate(() => document.getElementById('buildState').dataset.state) === 'failed');
+  // R4-6: opnames/knipsels van een vorige auto
+  const r46 = await page.evaluate(() => {
+    const r = recordings[0]; r.unused = false; r.vehicle = 'BMW_OLD';
+    cuts.push({ id: 'cx', role: 'Dec', recPath: r.path, path: '/x.wav', label: 'oude Dec', dur: 3 });
+    document.getElementById('vehicle').value = 'MER_NEW'; renderMatrix();
+    const before = document.getElementById('srcMatrix') ? document.getElementById('srcMatrix').textContent : '';
+    const pickedBefore = !!pickedCut('Exh', 'Dec');
+    const oc = window.confirm; window.confirm = () => true; offerCleanup('MER_NEW'); window.confirm = oc;
+    const after = { unused: r.unused, picked: pickedCut('Exh', 'Dec') };
+    cuts.pop(); r.vehicle = ''; r.unused = true; renderRecordings(); renderMatrix();
+    return { before, pickedBefore, unused: after.unused, pickedAfter: after.picked };
+  });
+  check('R4-6: matrix toont gebruikte kandidaat met vorige auto', r46.pickedBefore && /gebruikt: .*vorige auto: BMW_OLD/.test(r46.before), r46.before.slice(0, 200));
+  check('R4-6: opruimen markeert ongebruikt en de kandidaat valt weg', r46.unused === true && r46.pickedAfter === null, JSON.stringify(r46).slice(0, 200));
   // EN: nieuwe teksten vertaald
   await page.evaluate(() => I18N.set('en'));
   await page.evaluate(() => pollJob('abcabcabcabc'));
