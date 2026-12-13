@@ -5,6 +5,7 @@ import asyncio
 import json
 import math
 import difflib
+import inspect
 import os
 import re
 import shutil
@@ -19,6 +20,7 @@ from pathlib import Path
 import numpy as np
 from scipy.ndimage import median_filter, uniform_filter1d, maximum_filter1d
 from fastapi import File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 
 ID = "fh6_audio"
 NAME = "FH6 Engine Audio (fh6synth)"
@@ -290,6 +292,74 @@ def apply_fix(x, sr, op, amount, info):
 _CURVES = {}
 _CURVE_LOCKS = {}  # sleutel -> lock: dezelfde curve nooit twee keer tegelijk berekenen (achtergrond + knop)
 _CURVE_LOCKS_GUARD = threading.Lock()
+_CURVE_PROGRESS = {}  # R6-3: sleutel -> fractie 0..1 van een lopende berekening (voortgangsbalk)
+_CURVE_QUEUED = set()  # R8-2: sleutels die op geheugen wachten (zie AnalysisGate)
+_CURVE_ERRORS = {}  # R8-2: sleutel -> foutmelding van een curve die op de achtergrond mislukte (voor de volgende vraag)
+
+
+class AnalysisGate:
+    """R8-2: zware analyses (RPM-curve, snelle ronde van de score) samen binnen een geheugenbudget
+    (MODLAB_ANALYSIS_MB, standaard 2000 MB). Korte opnames lopen naast elkaar, lange na elkaar: een curve van 24 min
+    piekt op ~1,5 GB, de snelle ronde op ~1,3 GB. Wie eerst aanschuift, gaat eerst (FIFO); een analyse die alleen al
+    groter is dan het budget mag lopen als er niets anders loopt."""
+
+    def __init__(self, budget_mb):
+        self.budget = float(budget_mb)
+        self.used = 0.0
+        self.queue = []
+        self.cv = threading.Condition()
+
+    def enqueue(self, mb):
+        t = {"mb": float(mb), "held": False}
+        with self.cv:
+            self.queue.append(t)
+        return t
+
+    def acquire(self, t, timeout=None):
+        with self.cv:
+            ok = self.cv.wait_for(lambda: bool(self.queue) and self.queue[0] is t
+                                  and (self.used <= 0 or self.used + t["mb"] <= self.budget), timeout)
+            if ok:
+                self.queue.pop(0)
+                self.used += t["mb"]
+                t["held"] = True
+                self.cv.notify_all()  # de volgende in de rij past misschien ook nog
+            return ok
+
+    def release(self, t):
+        with self.cv:
+            if t in self.queue:
+                self.queue.remove(t)
+            if t.get("held"):
+                self.used = max(0.0, self.used - t["mb"])
+                t["held"] = False
+            self.cv.notify_all()
+
+
+def _budget_mb():
+    try:
+        return max(256.0, float(os.environ.get("MODLAB_ANALYSIS_MB") or 2000))
+    except ValueError:
+        return 2000.0
+
+
+GATE = AnalysisGate(_budget_mb())
+
+
+def analysis_mb(path, quick=False):
+    """Geschat piekgeheugen (MB) van een analyse, gemeten op opnames van 10 en 24 min: curve ~1,05 MB en snelle
+    ronde ~0,9 MB per seconde audio (16-bit-WAV op 48 kHz). Geen WAV: het hele budget (loopt dan alleen)."""
+    try:
+        with wave.open(str(path), "rb") as w:
+            dur = w.getnframes() / float(w.getframerate() or 1)
+    except (OSError, EOFError, wave.Error):
+        return GATE.budget
+    return 100.0 + (0.9 if quick else 1.05) * dur
+QUICK_HOP = 0.08  # R6-3: snelle eerste ronde met een kwart van de meetpunten (4 x 20 ms) en zonder verfijningsronde
+# met 4 x zo grote stappen mag het pad per stap ook 4 x zo ver springen; bij 7/s (standaard) bijna een octaaf, waardoor
+# het begin van een snelle trek op een halve schaal belandde (synthetisch 3 x 22 s: Acc 68 / Dec 63 tegen 82 / 87).
+# Met 3,5/s: 79 / 84 (turbo 86 / 85 tegen 88 / 86, rustige trek 89 / 93 tegen 88 / 94)
+QUICK_MAX_RATE = 3.5
 METHODS = ("new", "blip", "old")  # blip = nieuwe herkenning met de vorige afstelling (dechirp 2, B 4): beter bij korte tikken
 IDLE_SPREAD_MAX = 0.08  # p10-p90 van het toerental in een idle-loop; daarboven is het geen vast stationair
 
@@ -312,12 +382,31 @@ def idle_hint_arg(v):
     return v if 300 <= v <= 2500 else 0
 
 
-def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=0, octave="auto", method="new", idle_hint=0):
+def curve_key(path, cyl, engine="petrol", rpm_max=0, octave="auto", method="new", idle_hint=0):
+    """Sleutel van een curve: bestand (met tijdstempel en grootte) + alle instellingen."""
     p = Path(path)
     st = p.stat()
     method = method if method in METHODS else "new"
-    idle_hint = idle_hint_arg(idle_hint)
-    key = (str(p), st.st_mtime_ns, st.st_size, int(cyl), engine, int(rpm_max or 0), str(octave), method, idle_hint)
+    return (str(p), st.st_mtime_ns, st.st_size, int(cyl), engine, int(rpm_max or 0), str(octave), method,
+            idle_hint_arg(idle_hint))
+
+
+def curve_state(key):
+    """R6-3: staat van een curve: {'state': 'done'} (in het geheugen), {'state': 'running', 'pct': ..},
+    {'state': 'queued'} (wacht op geheugen, R8-2) of None (niet bezig)."""
+    if key in _CURVES:
+        return {"state": "done", "pct": 100.0}
+    if key in _CURVE_QUEUED:
+        return {"state": "queued", "pct": 0.0}
+    f = _CURVE_PROGRESS.get(key)
+    if f is not None:
+        return {"state": "running", "pct": round(100.0 * f, 1)}
+    return None
+
+
+def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=0, octave="auto", method="new", idle_hint=0):
+    key = curve_key(path, cyl, engine, rpm_max, octave, method, idle_hint)
+    p, method, idle_hint = Path(path), key[7], key[8]
     hit = _CURVES.get(key)
     if hit:
         return hit
@@ -327,26 +416,96 @@ def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=0, octave="auto", me
         hit = _CURVES.get(key)
         if hit:
             return hit
+        _CURVE_PROGRESS[key] = 0.0
         try:
             return _compute_curve(core, rt, p, key, cyl, engine, rpm_max, octave, method, idle_hint)
         finally:
+            _CURVE_PROGRESS.pop(key, None)
             with _CURVE_LOCKS_GUARD:
                 _CURVE_LOCKS.pop(key, None)
 
 
+def _accepts(fn, name):
+    try:
+        return name in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def curve_new(rt, x, cyl, engine="petrol", rpm_max=0, octave="auto", method="new", idle_hint=0, quick=False,
+              progress=None):
+    """curve2 + detect_regions2 zoals stap 03 ze gebruikt (method new of blip). quick=True (R6-3): een kwart van
+    de meetpunten (QUICK_HOP) en geen verfijningsronde, ongeveer 1/5 van de rekentijd, voor een voorlopige score."""
+    hint = {"idle_hint": idle_hint} if idle_hint else {}  # stationair uit de basisbank (stap 02), als die er is
+    # korte tikken / snel gas geven in vrij: dechirp vanaf de eerste ronde (de vorige standaardafstelling)
+    tune = {"dechirp": 2, "refine": 0, "B": 4.0} if method == "blip" else {}
+    if quick:  # bij 'blip' (snelle tikken) de volle snelheid houden: die moet de tikken kunnen volgen
+        tune = {**tune, "hop_s": QUICK_HOP, "refine": 0, **({} if method == "blip" else {"max_rate": QUICK_MAX_RATE})}
+    if progress is not None and _accepts(rt.curve2, "progress"):  # een oudere fh6synth (MODLAB_TOOL) kent dat niet
+        tune["progress"] = progress
+    c = rt.curve2(x, int(cyl), engine, int(rpm_max or 0) or None, octave, **hint, **tune)
+    c["regions"] = rt.detect_regions2(c["times"], c["rpms"], c["conf"], c.get("level_db"), engine, **hint)
+    c["rpm_max"] = int(rpm_max or rt.DEFAULT_MAX.get(engine, 9000))
+    return c
+
+
+def load_curve_audio(core, p):
+    """Audio voor de curve op int16-schaal. Een 16-bit-WAV op 48 kHz (zoals de YouTube-downloads) als float32: half
+    zo groot als core.load_audio (24 min: 276 i.p.v. 553 MB, en zonder de piek van ~1 GB bij het inlezen) met exact
+    dezelfde waarden (gehele getallen), dus dezelfde curve. Andere bestanden zoals vroeger via core.load_audio."""
+    try:
+        x, sr = read_pcm16(p)
+        if sr == SR:
+            x *= 32768.0
+            return x
+    except Exception:
+        pass
+    return core.load_audio(str(p))
+
+
 def _compute_curve(core, rt, p, key, cyl, engine, rpm_max, octave, method, idle_hint=0):
-    x = core.load_audio(str(p))
+    ticket = GATE.enqueue(analysis_mb(p))
+    _CURVE_QUEUED.add(key)
+    try:
+        GATE.acquire(ticket)
+        _CURVE_QUEUED.discard(key)
+        return _compute_curve_now(core, rt, p, key, cyl, engine, rpm_max, octave, method, idle_hint)
+    finally:
+        _CURVE_QUEUED.discard(key)
+        GATE.release(ticket)
+
+
+def curve_in_background(core, rt, path, cyl, engine="petrol", rpm_max=0, octave="auto", method="new", idle_hint=0):
+    """R8-2: curve op de achtergrond starten (als ze nog niet klaar is of loopt). Een fout wordt bewaard en bij de
+    volgende vraag gemeld. Geeft de sleutel."""
+    key = curve_key(path, cyl, engine, rpm_max, octave, method, idle_hint)
+    if key in _CURVES or curve_state(key):
+        return key
+    _CURVE_ERRORS.pop(key, None)
+    _CURVE_PROGRESS.setdefault(key, 0.0)  # meteen 'bezig' (de thread zet het zelf ook)
+
+    def run():
+        try:
+            get_curve(core, rt, path, cyl, engine, rpm_max, octave, method, idle_hint)
+        except Exception as e:
+            _CURVE_ERRORS[key] = (str(e.detail) if isinstance(e, HTTPException) else str(e) if isinstance(e, ValueError)
+                                  else f"{type(e).__name__}: {e}")
+        finally:
+            if key not in _CURVE_LOCKS:  # geen andere berekening van dezelfde curve meer bezig: niet 'bezig' laten staan
+                _CURVE_PROGRESS.pop(key, None)
+    threading.Thread(target=run, daemon=True, name="rpm-curve").start()
+    return key
+
+
+def _compute_curve_now(core, rt, p, key, cyl, engine, rpm_max, octave, method, idle_hint=0):
+    x = core.load_audio(str(p)) if method == "old" else load_curve_audio(core, p)
     if method == "old":
         c = rt.curve(x, int(cyl), engine, int(rpm_max or 12000), octave)
         c["regions"] = rt.detect_regions(c["times"], c["rpms"], rt.level_at(x, c["times"]), engine)
         c["rpm_max"] = int(rpm_max or 12000)
     else:
-        hint = {"idle_hint": idle_hint} if idle_hint else {}  # stationair uit de basisbank (stap 02), als die er is
-        # korte tikken / snel gas geven in vrij: dechirp vanaf de eerste ronde (de vorige standaardafstelling)
-        tune = {"dechirp": 2, "refine": 0, "B": 4.0} if method == "blip" else {}
-        c = rt.curve2(x, int(cyl), engine, int(rpm_max or 0) or None, octave, **hint, **tune)
-        c["regions"] = rt.detect_regions2(c["times"], c["rpms"], c["conf"], c.get("level_db"), engine, **hint)
-        c["rpm_max"] = int(rpm_max or rt.DEFAULT_MAX.get(engine, 9000))
+        c = curve_new(rt, x, cyl, engine, rpm_max, octave, method, idle_hint,
+                      progress=lambda f: _CURVE_PROGRESS.__setitem__(key, f))
     c["method"] = method
     c["dur"] = round(len(x) / SR, 3)
     try:
@@ -654,9 +813,22 @@ def register(app, C):
             env = []
         return {"path": p, "dur": round(dur, 3), "sr": sr, "waveform": env}
 
+    @app.get("/api/audio/rpm-curve/progress")
+    def audio_rpm_curve_progress(path: str, cyl: int = 8, rpm_max: str = "", engine: str = "petrol",
+                                 octave: str = "auto", method: str = "new", idle_hint: str = ""):
+        """R6-3: hoe ver de berekening van deze curve is (zelfde parameters als /api/audio/rpm-curve)."""
+        try:
+            key = curve_key(C.safe_path(path), cyl, engine, rpm_max_arg(rpm_max), octave, method, idle_hint)
+        except (OSError, ValueError) as e:
+            raise HTTPException(400, str(e))
+        return curve_state(key) or {"state": "none", "pct": 0.0}
+
     @app.get("/api/audio/rpm-curve")
     def audio_rpm_curve(path: str, cyl: int = 8, rpm_max: str = "", engine: str = "petrol", octave: str = "auto",
-                        method: str = "new", idle_hint: str = ""):
+                        method: str = "new", idle_hint: str = "", bg: int = 0):
+        """bg=1 (R8-2): niet wachten. Is de curve klaar, dan de curve; anders 202 met de voortgang ({state, pct}) en
+        loopt de berekening op de achtergrond verder: vraag het later opnieuw. Zo duurt geen enkele aanvraag minuten
+        (een proxy breekt die af, bv. bij een opname van 24 min)."""
         if engine not in rt.ENGINE_TYPES:
             raise HTTPException(400, "motortype moet petrol, diesel of highrev zijn")
         if not 1 <= int(cyl) <= 16:
@@ -664,8 +836,19 @@ def register(app, C):
         if method not in METHODS:
             raise HTTPException(400, "methode moet new, blip of old zijn")
         try:
-            c = get_curve(core, rt, C.safe_path(path), cyl, engine, rpm_max_arg(rpm_max), octave, method, idle_hint)
-        except ValueError as e:
+            p, rmax = C.safe_path(path), rpm_max_arg(rpm_max)
+            if bg:
+                key = curve_key(p, cyl, engine, rmax, octave, method, idle_hint)
+                hit = _CURVES.get(key)
+                if hit is None:
+                    err = _CURVE_ERRORS.pop(key, None)
+                    if err:
+                        raise HTTPException(400, err)
+                    curve_in_background(core, rt, p, cyl, engine, rmax, octave, method, idle_hint)
+                    return JSONResponse(status_code=202, content=curve_state(key) or {"state": "running", "pct": 0.0})
+                return curve_json(hit, engine)
+            c = get_curve(core, rt, p, cyl, engine, rmax, octave, method, idle_hint)
+        except (OSError, ValueError) as e:
             raise HTTPException(400, str(e))
         return curve_json(c, engine)
 

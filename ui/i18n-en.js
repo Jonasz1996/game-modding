@@ -1338,5 +1338,8 @@ I18N.phrases({
 "geef 1 tot 40 opnames": "give 1 to 40 recordings",
 "alleen wav/flac": "only wav/flac",
 "de AI-worker kent /audio/clean nog niet: bouw de worker op .151 opnieuw (docker compose ... up -d --build)": "the AI worker does not know /audio/clean yet: rebuild the worker on .151 (docker compose ... up -d --build)",
-"te weinig vrij VRAM (CUDA out of memory); de taak wacht en probeert het opnieuw": "not enough free VRAM (CUDA out of memory); the task waits and retries"
+"te weinig vrij VRAM (CUDA out of memory); de taak wacht en probeert het opnieuw": "not enough free VRAM (CUDA out of memory); the task waits and retries",
+"Dec luider (dB)": "Dec louder (dB)",
+"toerental in dit idle-stuk loopt #% uiteen (typisch koude start of gas geven): kies een stuk met vast toerental, anders klinkt idle als een heel toerentalbereik": "the rpm in this idle part varies #% (typically a cold start or revving): choose a part with a steady rpm, otherwise idle sounds like a whole rpm range",
+"Extra niveau voor gas los (Dec-loops en Dec-sweep), bovenop de in-game maatstaf waarin Dec ongeveer # dB zachter is dan Acc. Standaard +#: in-game was Dec anders bijna niet te horen. # = zoals de maatstaf. Acc en Idle blijven gelijk": "Extra level for lift-off (Dec loops and Dec sweep), on top of the in-game standard in which Dec is about # dB quieter than Acc. Default +#: in-game, Dec was otherwise barely audible. # = as the standard. Acc and Idle stay the same"
 });

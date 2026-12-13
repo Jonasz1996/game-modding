@@ -42,6 +42,37 @@ def car_aspiration(parsed, bank_aspiration=''):
     return bank_aspiration
 
 
+FORCED = ('turbo', 'biturbo', 'compressor')
+
+
+def bank_forced(car):
+    """Aanzuiging met turbo of compressor volgens de banknamen van de auto zelf: de eerste bank die er iets over zegt
+    (Stock eerst, uitlaat eerst). RST-banken zeggen niets over de aanzuiging en worden overgeslagen. '' als die eerste
+    bank atmosferisch is of geen enkele bank iets zegt."""
+    for lv in LEVELS:
+        for ch in ('Exhaust', 'Engine', 'Intake'):
+            a = parse_engine_name((car or {}).get(f'{ch}_{lv}') or '').get('aspiration') or ''
+            if a in FORCED:
+                return a
+            if a == 'atmosferisch':
+                return ''
+    return ''
+
+
+def resolve_aspiration(car):
+    """Aanzuiging van de auto zoals ModLab die toont (R8-1). Heeft de auto volgens de auto-xml een turbo- of
+    compressorprofiel en zegt een bank van de auto zelf turbo, biturbo of compressor, dan wint de bank: de xml kan
+    ook profielen van een andere aanzuiging bevatten (Supra RZ '98: compressorprofiel, bank biturbo).
+    Atmosferisch volgens de xml blijft atmosferisch (N11: generieke turbobank op een atmosferische auto).
+    Werkt ook op een oude index (scan van voor R8-1): daar staat het xml-oordeel in 'aspiration'."""
+    asp = (car or {}).get('aspiration') or ''
+    if asp in FORCED:
+        b = bank_forced(car)
+        if b and b != asp:
+            return b
+    return asp
+
+
 def _find_dir(root, *names):
     """Hoofdletterongevoelig pad zoeken (SMB/Linux)."""
     cur = root
@@ -92,6 +123,8 @@ def build_index(game_dir):
         car.update({k: info.get(k, '') for k in ('fuel', 'layout', 'aspiration', 'era', 'family')})
         car['bank_aspiration'] = car['aspiration']
         car['aspiration'] = car_aspiration(p, car['aspiration'])
+        car['xml_aspiration'] = car['aspiration']
+        car['aspiration'] = resolve_aspiration(car)
         cars.append(car)
     return cars
 

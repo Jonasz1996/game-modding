@@ -6,10 +6,25 @@ Twee extra's per Acc/Dec-bron naast het knipsel zelf:
     van opnieuw te zoeken; dat werkt ook voor korte tikken op het gas.
   * extra: andere stukken uit dezelfde of een andere opname met hetzelfde soort toerentalverloop. Die vullen de
     pool met motorcycli aan (meer verschillende cycli per loop = minder hoorbare herhaling).
+  * gain_db: extra niveau voor die rol in de build (dB, bovenop de in-game maatstaf), bv. Dec +6 = gas los luider.
 """
 import shutil
 
 MAX_EXTRA = 4
+GAIN_DB_RANGE = (-12.0, 18.0)
+
+
+def role_gain_db(v):
+    """Extra niveau (dB) voor een rol uit stap 04: None als leeg of 0, ValueError als onzin of buiten het bereik."""
+    if v in (None, ""):
+        return None
+    try:
+        db = float(v)
+    except (TypeError, ValueError):
+        raise ValueError("niveau moet een getal (dB) zijn")
+    if db != db or not GAIN_DB_RANGE[0] <= db <= GAIN_DB_RANGE[1]:
+        raise ValueError(f"niveau moet tussen {GAIN_DB_RANGE[0]:+.0f} en {GAIN_DB_RANGE[1]:+.0f} dB liggen")
+    return round(db, 2) if abs(db) >= 0.05 else None
 
 
 def guide_cfg(g):
