@@ -25,6 +25,7 @@ import threading
 import time
 import uuid
 import zipfile
+from pathlib import Path
 
 import numpy as np
 from fastapi import HTTPException
@@ -115,6 +116,46 @@ def register(app, C):
                 png_cache.clear()
         return z
 
+    names_file = root / "decal_names.json"
+    try:
+        builtin_names = json.loads((Path(__file__).with_name("fh6_livery_decalnames.json")).read_text("utf-8"))
+    except (OSError, ValueError):
+        builtin_names = {}
+
+    def decal_names():
+        """{decal: {"nl", "en", "custom"}}: ingebouwde namen (op zicht bepaald) + eigen namen uit data/livery."""
+        try:
+            own = json.loads(names_file.read_text("utf-8"))
+        except (OSError, ValueError):
+            own = {}
+        out = {}
+        for k in set(builtin_names) | set(own):
+            b = builtin_names.get(k)
+            nl, en = (b.get("nl"), b.get("en")) if isinstance(b, dict) else (b, b)
+            if k in own:
+                out[k] = {"nl": own[k], "en": own[k], "custom": True}
+            elif nl:
+                out[k] = {"nl": nl, "en": en or nl, "custom": False}
+        return out
+
+    @app.post("/api/livery/decal/name")
+    def decal_set_name(body: dict):
+        """Eigen naam voor een decal (leeg = terug naar de ingebouwde naam)."""
+        name = str(body.get("decal") or "")
+        if not NAME_RE.fullmatch(name):
+            raise HTTPException(400, "ongeldige naam")
+        label = re.sub(r"[\x00-\x1f<>]", "", str(body.get("name") or "")).strip()[:60]
+        try:
+            own = json.loads(names_file.read_text("utf-8"))
+        except (OSError, ValueError):
+            own = {}
+        if label:
+            own[name] = label
+        else:
+            own.pop(name, None)
+        names_file.write_text(json.dumps(own, ensure_ascii=False, indent=1), "utf-8")
+        return {"decal": name, "names": decal_names().get(name)}
+
     def names(z, ext, prefix=""):
         out = []
         for i in z.infolist():
@@ -157,6 +198,7 @@ def register(app, C):
         except HTTPException:
             pass
         out["custom"] = sorted(p.stem for p in custom_dir.glob("*.png"))
+        out["decal_names"] = decal_names()
         out["installed"] = bool(f.find(DECAL_DST))
         return out
 
@@ -208,7 +250,8 @@ def register(app, C):
     @app.get("/api/livery/decal/{name}/info")
     def decal_info(name: str):
         t = F.texture_info(decal_raw(name))
-        return {k: v for k, v in t.items() if k not in ("data",)} | {"custom": (custom_dir / f"{name}.png").is_file()}
+        return {k: v for k, v in t.items() if k not in ("data",)} | {"custom": (custom_dir / f"{name}.png").is_file(),
+                                                                    "names": decal_names().get(name)}
 
     # ------------------------------------------------------------------ vinyl-planner
     def set_plan(pid, **kw):

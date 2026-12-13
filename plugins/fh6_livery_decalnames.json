@@ -1,0 +1,475 @@
+{
+"decal012": "Alcon",
+"decal014": "Amsoil",
+"decal020": "AP Racing",
+"decal033": "BBS",
+"decal035": "BFGoodrich",
+"decal047": "Brembo",
+"decal050": "Bridgestone",
+"decal094": "Firestone",
+"decal10000": "007",
+"decal10001": "DMC",
+"decal10002": "Xbox",
+"decal10003": "Xbox One X",
+"decal10004": "Xbox Series X|S",
+"decal10005": "Xbox Game Pass",
+"decal10006": "Xbox Game Studios",
+"decal10007": "Pegasus (Mobil)",
+"decal10008": "McLaren",
+"decal1003": "Spania GTA",
+"decal1004": "BAC",
+"decal1006": "Lola",
+"decal1007": "AMG",
+"decal1008": "Terradyne",
+"decal1009": "Datsun",
+"decal1011": "W Motors",
+"decal1012": {
+"nl": "embleem leeuw met kroon",
+"en": "emblem lion with crown"
+},
+"decal1013": "Zenvo",
+"decal1015": "Meyers Manx",
+"decal1016": "Penhall Fabrication",
+"decal1017": "Baldwin Motorsports",
+"decal1018": "Alumicraft",
+"decal1020": "Polaris",
+"decal1021": "HSV",
+"decal1023": "International",
+"decal1024": "Talbot",
+"decal1025": "HDT",
+"decal1026": "RJ Anderson",
+"decal1027": "Tamo",
+"decal1029": "Hoonigan",
+"decal1030": {
+"nl": "Maserati drietand",
+"en": "Maserati trident"
+},
+"decal1032": "Exomotive",
+"decal1033": "Vuhl",
+"decal1034": "Can-Am",
+"decal1035": "Morris",
+"decal1036": "Austin",
+"decal1039": "Funco Motorsports",
+"decal1044": "Peel",
+"decal1045": "Formula Drift (FD)",
+"decal1046": "Napier-Railton",
+"decal1053": "Alpine",
+"decal1054": "Hillman",
+"decal1055": "Willys",
+"decal1057": "Rimac",
+"decal1058": "Apollo",
+"decal1059": "Italdesign",
+"decal1061": "Raesr",
+"decal1062": "LEGO Speed Champions",
+"decal1074": "NIO",
+"decal1076": "Ginetta",
+"decal1085": "Chris Forsberg",
+"decal1086": "Sierra",
+"decal1087": "XPeng",
+"decal1088": "Wuling",
+"decal1089": "Lynk & Co",
+"decal1093": "Jimco",
+"decal1096": "Currie Enterprises",
+"decal1098": "Extreme E",
+"decal1099": "962 Vern Schuppan",
+"decal1100": "Cupra",
+"decal11000": "Forza Motorsport",
+"decal11001": "Forza Horizon 6",
+"decal11002": "Horizon Festival",
+"decal11003": "Gacha City Radio",
+"decal11004": "Horizon Wave",
+"decal11005": "Horizon XS",
+"decal11006": "Hospital Records",
+"decal11007": "Horizon Opus",
+"decal11008": "Sub Pop",
+"decal11009": {
+"nl": "polsbandje geel",
+"en": "wristband yellow"
+},
+"decal11010": {
+"nl": "polsbandje groen",
+"en": "wristband green"
+},
+"decal11011": {
+"nl": "polsbandje blauw",
+"en": "wristband blue"
+},
+"decal11012": {
+"nl": "polsbandje roze",
+"en": "wristband pink"
+},
+"decal11013": {
+"nl": "polsbandje oranje",
+"en": "wristband orange"
+},
+"decal11014": {
+"nl": "polsbandje paars",
+"en": "wristband purple"
+},
+"decal11015": {
+"nl": "polsbandje goud",
+"en": "wristband gold"
+},
+"decal11016": {
+"nl": "PI-klasse D 400",
+"en": "PI class D 400"
+},
+"decal11017": {
+"nl": "PI-klasse C 500",
+"en": "PI class C 500"
+},
+"decal11018": {
+"nl": "PI-klasse B 600",
+"en": "PI class B 600"
+},
+"decal11019": {
+"nl": "PI-klasse A 700",
+"en": "PI class A 700"
+},
+"decal11020": {
+"nl": "PI-klasse S1 800",
+"en": "PI class S1 800"
+},
+"decal11021": {
+"nl": "PI-klasse S2 900",
+"en": "PI class S2 900"
+},
+"decal11022": {
+"nl": "PI-klasse R 998",
+"en": "PI class R 998"
+},
+"decal11023": {
+"nl": "PI-klasse X 999",
+"en": "PI class X 999"
+},
+"decal11024": {
+"nl": "icoon cross country",
+"en": "icon cross country"
+},
+"decal11025": {
+"nl": "icoon dirt racing",
+"en": "icon dirt racing"
+},
+"decal11026": {
+"nl": "icoon street racing",
+"en": "icon street racing"
+},
+"decal11027": "Hide & Seek",
+"decal11028": "Horizon Drift",
+"decal11029": "Horizon Racing",
+"decal11030": "Spec Racing",
+"decal11031": "The Eliminator",
+"decal11032": "Touge Showdown",
+"decal11033": "Discover Japan",
+"decal11034": {
+"nl": "Japan-sticker gebouw (geel)",
+"en": "Japan sticker building (yellow)"
+},
+"decal11035": {
+"nl": "Japan-sticker figuurtjes (groen)",
+"en": "Japan sticker characters (green)"
+},
+"decal11036": {
+"nl": "Japan-sticker auto's (blauw)",
+"en": "Japan sticker cars (blue)"
+},
+"decal11037": {
+"nl": "Japan-sticker karpervlag (roze)",
+"en": "Japan sticker carp streamer (pink)"
+},
+"decal11038": {
+"nl": "Japan-sticker kraanvogel (oranje)",
+"en": "Japan sticker crane (orange)"
+},
+"decal11039": {
+"nl": "Japan-sticker torii (paars)",
+"en": "Japan sticker torii (purple)"
+},
+"decal11040": {
+"nl": "Japan-sticker Fuji (goud)",
+"en": "Japan sticker Fuji (gold)"
+},
+"decal11041": "Drift Club Japan",
+"decal11042": "DayTrip",
+"decal11043": "Moto Auto",
+"decal11044": "Yuji's Auto",
+"decal11045": {
+"nl": "papieren zak",
+"en": "paper bag"
+},
+"decal11046": {
+"nl": "bestelwagen",
+"en": "delivery truck"
+},
+"decal11047": "Raku Raku Express",
+"decal11048": {
+"nl": "figuurtje curry",
+"en": "character curry"
+},
+"decal11049": {
+"nl": "figuurtje dango",
+"en": "character dango"
+},
+"decal11050": {
+"nl": "figuurtje erwten",
+"en": "character peas"
+},
+"decal11051": {
+"nl": "figuurtje kakigori",
+"en": "character kakigori"
+},
+"decal11052": {
+"nl": "figuurtje matcha",
+"en": "character matcha"
+},
+"decal11053": {
+"nl": "figuurtje omurice",
+"en": "character omurice"
+},
+"decal11054": {
+"nl": "figuurtje onigiri",
+"en": "character onigiri"
+},
+"decal11055": {
+"nl": "figuurtje ramen",
+"en": "character ramen"
+},
+"decal11056": {
+"nl": "figuurtje tempura",
+"en": "character tempura"
+},
+"decal11058": {
+"nl": "personage blauw jack",
+"en": "character blue jacket"
+},
+"decal11059": {
+"nl": "personage rode baret",
+"en": "character red beret"
+},
+"decal11060": {
+"nl": "personage blauw pak",
+"en": "character blue suit"
+},
+"decal11061": {
+"nl": "personage paarse overall",
+"en": "character purple overalls"
+},
+"decal11062": {
+"nl": "personage gele jas",
+"en": "character yellow coat"
+},
+"decal11063": {
+"nl": "personage labjas",
+"en": "character lab coat"
+},
+"decal11065": {
+"nl": "personage kimono",
+"en": "character kimono"
+},
+"decal11067": "365 Konbini",
+"decal11068": {
+"nl": "spookje",
+"en": "little ghost"
+},
+"decal11069": {
+"nl": "Game (pixelauto)",
+"en": "Game (pixel car)"
+},
+"decal11070": {
+"nl": "hert",
+"en": "deer"
+},
+"decal11071": "Irokawa Spaceport",
+"decal11072": {
+"nl": "smiley golven",
+"en": "smiley waves"
+},
+"decal11073": {
+"nl": "tijger ramen",
+"en": "tiger ramen"
+},
+"decal11074": {
+"nl": "ijsbeer koffie",
+"en": "polar bear coffee"
+},
+"decal11075": {
+"nl": "draak",
+"en": "dragon"
+},
+"decal11076": {
+"nl": "Ford Racing (ovaal)",
+"en": "Ford Racing (oval)"
+},
+"decal11077": {
+"nl": "Ford Racing (blauw)",
+"en": "Ford Racing (blue)"
+},
+"decal11078": {
+"nl": "Ford Racing (wit)",
+"en": "Ford Racing (white)"
+},
+"decal11079": "Grid Life",
+"decal11080": {
+"nl": "personage fotograaf",
+"en": "character photographer"
+},
+"decal114": "Goodyear",
+"decal1151": "Toyota GR GT",
+"decal129": "Hennessey",
+"decal134": "Hoosier Racing Tire",
+"decal156": "K&N",
+"decal180": "Mobil 1",
+"decal199": "Öhlins",
+"decal200": "OMP",
+"decal204": "OZ Racing",
+"decal21007": "Horizon Bass Arena",
+"decal21008": "Horizon Pulse",
+"decal221": "Quaker State",
+"decal230": "Recaro",
+"decal242": "Pennzoil",
+"decal255": "Shell",
+"decal258": "Sparco",
+"decal266": "StopTech",
+"decal269": "Sunoco",
+"decal284": "Toyo Tires",
+"decal293": "Valvoline",
+"decal3004": "Playground Games",
+"decal3011": "Horizon Block Party",
+"decal3013": "Rockstar Energy Drink",
+"decal3014": {
+"nl": "Rockstar (vleugels)",
+"en": "Rockstar (wings)"
+},
+"decal3016": "UNSC",
+"decal3017": {
+"nl": "UNSC (adelaar)",
+"en": "UNSC (eagle)"
+},
+"decal3018": "Liang Dortmund",
+"decal3019": {
+"nl": "Liang Dortmund (donker)",
+"en": "Liang Dortmund (dark)"
+},
+"decal3020": "Liberty Walk",
+"decal3022": "RWB",
+"decal306": "Wilwood",
+"decal316": "Acura",
+"decal317": "Aston Martin",
+"decal318": "Audi",
+"decal319": "Bentley",
+"decal321": "BMW",
+"decal323": "Buick",
+"decal324": "Cadillac",
+"decal325": "Chevrolet",
+"decal326": "Chrysler",
+"decal327": "Dodge",
+"decal328": "Eagle",
+"decal329": {
+"nl": "Ferrari (paard)",
+"en": "Ferrari (horse)"
+},
+"decal330": "Ford",
+"decal331": "Honda",
+"decal332": "Hyundai",
+"decal333": "Infiniti",
+"decal334": "Jaguar",
+"decal335": "Koenigsegg",
+"decal336": "Lamborghini",
+"decal337": "Lancia",
+"decal338": "Lexus",
+"decal339": "Lotus",
+"decal340": "Maserati",
+"decal341": "Mazda",
+"decal343": "Mercedes-Benz",
+"decal344": "Mini",
+"decal345": "Mitsubishi Motors",
+"decal346": "Nissan",
+"decal347": "Opel",
+"decal349": "Pagani",
+"decal351": "Peugeot",
+"decal353": "Pontiac",
+"decal354": "Porsche",
+"decal356": "Renault",
+"decal358": "Saleen",
+"decal362": "Shelby",
+"decal363": "Subaru",
+"decal364": "Toyota",
+"decal365": "TVR",
+"decal366": "Vauxhall",
+"decal367": "Volkswagen",
+"decal368": "Volvo",
+"decal374": {
+"nl": "Xbox (origineel)",
+"en": "Xbox (original)"
+},
+"decal378": "Turn 10",
+"decal379": {
+"nl": "groene spiraal",
+"en": "green swirl"
+},
+"decal387": "Abarth",
+"decal392": "Alfa Romeo",
+"decal393": "Alpinestars",
+"decal399": "ATS",
+"decal404": "Bugatti",
+"decal407": "Citroën",
+"decal424": "Fiat",
+"decal437": "Land Rover",
+"decal478": "MSN Autos",
+"decal484": "Morgan",
+"decal485": {
+"nl": "V-embleem (geel)",
+"en": "V emblem (yellow)"
+},
+"decal486": "Noble Automotive",
+"decal487": {
+"nl": "R-logo (geel)",
+"en": "R logo (yellow)"
+},
+"decal488": "Rossion",
+"decal493": "Kia",
+"decal495": "American Motors",
+"decal496": "De Tomaso",
+"decal498": "Mercury",
+"decal499": "GMC",
+"decal500": {
+"nl": "leeg (volledig transparant)",
+"en": "empty (fully transparent)"
+},
+"decal501": "Oldsmobile",
+"decal502": "Hummer",
+"decal503": {
+"nl": "UNSC (embleem)",
+"en": "UNSC (emblem)"
+},
+"decal505": "Jeep",
+"decal506": "Plymouth",
+"decal510": "Holden",
+"decal511": "Ascari",
+"decal515": "Ultima",
+"decal516": "Austin-Healey",
+"decal517": "MG",
+"decal518": "Triumph",
+"decal519": "Bowler",
+"decal520": "Hudson",
+"decal523": "Lincoln",
+"decal526": "Ariel",
+"decal527": "Caterham",
+"decal529": "KTM",
+"decal533": {
+"nl": "Xbox One (groen)",
+"en": "Xbox One (green)"
+},
+"decal534": {
+"nl": "Xbox One (wit)",
+"en": "Xbox One (white)"
+},
+"decal535": "Brabham",
+"decal536": "Falken",
+"decal537": "Rolls-Royce",
+"decal538": "Donkervoort",
+"decal539": "Hot Wheels",
+"decal542": "Local Motors",
+"decal543": "RAM",
+"decal547": "Auto Union"
+}
