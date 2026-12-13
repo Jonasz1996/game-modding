@@ -9,7 +9,11 @@
 4. Score na download per rol (Acc / Dec / Idle, 0-100) uit dezelfde RPM-curve als stap 04 en de audio zelf:
    RPM-schaal zeker, bereik en duur van de sweep, bruikbare cycli (zelfde granule-tabel als de build), stabiel
    stationair (>= 5 s, < 3 % spreiding), clipping, praten / geen motor, helling (dB/oct) t.o.v. RST. Per rol
-   ook het beste stuk als regio-voorstel."""
+   ook het beste stuk als regio-voorstel.
+5. Rustig optrekken (testronde 5, R5-9): volgas-opnames van turbomotoren zijn vaak pas vanaf ~3700 rpm bruikbaar.
+   Een zoekknop voor rustige optrekkers en trekken in een hoge versnelling (voor-score op 'low rpm', 'POV drive',
+   'in-gear' ...), en na download de score 'Acc laag': hoeveel van 1000-3500 rpm een stuk met bruikbare cycli dekt.
+   Zo'n stuk gaat in de build mee als extra Acc-stuk naast het volgas-stuk (extra_sweeps verlengen het bereik)."""
 from __future__ import annotations
 
 import json
@@ -33,10 +37,24 @@ KNOWN_FILE = Path(__file__).resolve().parent / "fh6_recsearch_known.json"
 DEFAULT_PREFS = {"channels": {"Acc": ["AutoTopNL", "Automann-TV"], "Idle": ["Automann-TV", "Speedhaus"],
                               "Dec": ["Automann-TV", "Speedhaus"]}}
 
+# R5-9: rustig optrekken. Volgas-opnames van turbomotoren zijn vaak pas vanaf ~3700 rpm bruikbaar (launch, turbo die
+# laat vol bijdraait); een rustige optrekker of een trek in een hoge versnelling vult het lage stuk aan.
+LOW_BAND = (1000.0, 3500.0)
+
 # zoektermen per rol; {model} = merk + model van de auto. 'doppler': fly-by's verschuiven de toonhoogte.
+# 'focus': 'low' = rustig optrekken (eigen voor-score), 'also' = extra zoekopdrachten die mee zoeken (resultaten samen),
+# 'turbo' = uitgelicht bij turbomotoren.
 TERMS = {
     "Acc": [{"q": "{model} acceleration onboard"}, {"q": "{model} 100-200"}, {"q": "{model} 0-300 race start"},
-            {"q": "{model} autobahn"}],
+            {"q": "{model} autobahn"},
+            {"q": "{model} low rpm acceleration", "also": ["{model} POV drive"], "focus": "low", "turbo": True,
+             "label": "rustig optrekken 1000–3500 rpm", "label_en": "gentle pull 1000–3500 rpm",
+             "hint": "Volgas-opnames van turbomotoren zijn vaak pas vanaf ~3700 rpm bruikbaar. Een rustige optrekker of "
+                     "een trek in een hoge versnelling vult 1000–3500 rpm aan (in de build als extra Acc-stuk). "
+                     "Zoekt ook '{model} POV drive'.",
+             "hint_en": "Full-throttle recordings of turbo engines are often only usable from ~3700 rpm. A gentle pull or "
+                        "a pull in a high gear fills in 1000–3500 rpm (used in the build as an extra Acc piece). "
+                        "Also searches '{model} POV drive'."}],
     "Idle": [{"q": "{model} cold start sound"}, {"q": "{model} pure sound idle"}],
     "Dec": [{"q": "{model} revs"}, {"q": "{model} downshift sound"}, {"q": "{model} fly by", "doppler": True}],
 }
@@ -77,6 +95,14 @@ GAME_RX = _rx([r"forza", r"assetto", r"gran turismo", r"gt7", r"beamng", r"gta",
                r"simulator", r"sim racing", r"gameplay", r"ps5", r"xbox", r"rc car", r"lego", r"diecast", r"hot wheels"])
 DYNO_RX = _rx([r"dyno", r"rollenbank", r"prüfstand"])
 DOPPLER_RX = _rx([r"fly-? ?bys?", r"drive-? ?bys?", r"pass-? ?bys?", r"passing"])
+# rustig optrekken (R5-9): laag toerental, deellast, rit of trek in een hoge versnelling; HIGH_RX = vooral hoog toerental
+LOW_RX = _rx([r"low ?(?:rpm|revs?)", r"lugging", r"gentle\w*", r"light throttle", r"part(?:ial)? throttle", r"half throttle",
+              r"cruis\w*", r"city (?:drive|driving)", r"around town", r"in town", r"daily (?:drive|driving|driver)",
+              r"normal driving", r"comfort mode", r"pov (?:drive|driving)", r"in-?gear", r"elasticity", r"[4-8]th gear",
+              r"stadtfahrt", r"niedrige drehzahl", r"untertourig", r"elastizit[aä]t", r"durchzug", r"rustig\w*",
+              r"lage toeren"])
+HIGH_RX = _rx([r"launch(?: control)?", r"race start", r"0-[23]\d{2}", r"[12]00-[23]\d{2}", r"top ?speed", r"v-?max",
+               r"drag(?: race)?", r"burnouts?", r"rev ?limiter", r"redline", r"flat out"])
 # niet-standaard uitlaat (titelwoorden); 'valvetronic' staat er bewust niet in: zo heet ook BMW's eigen klepsturing
 AFTERMARKET_WORDS = [r"fi exhaust", r"fi", r"frequency intelligent", r"akrapovi[cč]", r"de-?cat(?:ted)?", r"cat ?delete",
                      r"catless", r"straight ?pipe[sd]?", r"down ?pipes?", r"custom", r"armytrix", r"ipe", r"innotech",
@@ -110,7 +136,8 @@ def model_from_code(code):
             y = int(t)
             out.append(str(2000 + y if y <= 40 else 1900 + y))
             continue
-        out.append(re.sub(r"(?<=\d)(?=[A-Z][a-z])|(?<=[a-z])(?=[A-Z])", " ", t))
+        # 458Speciale -> 458 Speciale, C63AMGCoupe -> C63 AMG Coupe, GT3RS -> GT3 RS
+        out.append(re.sub(r"(?<=\d)(?=[A-Z][a-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=\d)(?=[A-Z]{2})", " ", t))
     return " ".join(([make] if make else []) + out).strip()
 
 
@@ -159,14 +186,27 @@ def badge(key, nl, en, kind="info"):
     return {"key": key, "text": nl, "text_en": en, "kind": kind}
 
 
-def prescore(item, role="", model="", prefs=None, known_ids=None, aftermarket_ok=False):
+def _known_low(entry):
+    """Bekend Acc-stuk uit de startlijst dat laag bruikbaar is (telt mee bij 'rustig optrekken'): usable_rpm als dat
+    er staat (bv. launch control: stuk begint op 1045 rpm, bruikbaar pas vanaf 3700), anders begin/eind van het stuk."""
+    e = entry or {}
+    rng = e.get("usable_rpm") or [e.get("rpm_start"), e.get("rpm_end")]
+    try:
+        return bool(rng[0] and rng[1]) and min(float(rng[0]), float(rng[1])) <= 2.0 * LOW_BAND[0]
+    except (TypeError, ValueError, IndexError):
+        return False
+
+
+def prescore(item, role="", model="", prefs=None, known_ids=None, aftermarket_ok=False, focus=""):
     """Voor-score (0-100) van een zoekresultaat zonder te downloaden, per rol, op titel, kanaal en duur.
     item = {id, title, channel, dur}. role = rol van de zoekterm ('' = beste rol). known_ids = {video-id: entry}
-    uit de startlijst. Geeft {score, roles, badges, why}."""
+    uit de startlijst. focus 'low' = rustig optrekken (R5-9): voor Acc tellen woorden als 'low rpm', 'POV drive' en
+    'in-gear' in plaats van launch/top speed, en een rit van 6-15 min is geen nadeel. Geeft {score, roles, badges, why}."""
     prefs = prefs or DEFAULT_PREFS
     title = str(item.get("title") or "")
     chan = norm_channel(item.get("channel"))
     dur = item.get("dur")
+    low = focus == "low"
     base, why, badges = 0.0, [], []
 
     def add(v, nl, en):
@@ -185,7 +225,10 @@ def prescore(item, role="", model="", prefs=None, known_ids=None, aftermarket_ok
         elif dur <= 360:
             add(15, "1-6 min", "1-6 min")
         elif dur <= 900:
-            add(5, "6-15 min", "6-15 min")
+            if low:
+                add(10, "6-15 min (rit: meer kans op rustig optrekken)", "6-15 min (drive: more chance of gentle pulls)")
+            else:
+                add(5, "6-15 min", "6-15 min")
         else:
             add(-10, "langer dan 15 min (veel om door te zoeken)", "longer than 15 min (a lot to search through)")
     if SOUND_RX.search(title):
@@ -226,18 +269,37 @@ def prescore(item, role="", model="", prefs=None, known_ids=None, aftermarket_ok
             add(round(15 * frac), "model in de titel", "model in the title")
             if frac < 0.5:
                 badges.append(badge("model", "ander model?", "different model?", "warn"))
+    low_hit, high_hit = bool(LOW_RX.search(title)), bool(HIGH_RX.search(title))
+    if low:
+        if low_hit:
+            badges.append(badge("low", "laag toerental", "low rpm", "ok"))
+            why.append(["+20 laag toerental/rit in de titel (Acc)", "+20 low rpm/drive in the title (Acc)"])
+        elif ROLE_RX["Acc"].search(title):
+            why.append(["+5 optrekken in de titel (Acc)", "+5 acceleration in the title (Acc)"])
+        if high_hit:
+            why.append(["-10 vooral volgas/hoog toerental (Acc)", "-10 mostly full throttle/high rpm (Acc)"])
+            if not low_hit:
+                badges.append(badge("high", "vooral hoog toerental?", "mostly high rpm?", "warn"))
     roles = {}
     chans = {r: {norm_channel(c) for c in (prefs.get("channels") or {}).get(r) or []} for r in ROLES}
     for r in ROLES:
         v = base
-        if ROLE_RX[r].search(title):
+        if low and r == "Acc":
+            # rustig optrekken: launch, 0-300 en top speed zitten vooral hoog in het toerental
+            v += 20 if low_hit else (5 if ROLE_RX["Acc"].search(title) else 0)
+            if high_hit:
+                v -= 10
+        elif ROLE_RX[r].search(title):
             v += 20
         if r == "Dec" and DOPPLER_RX.search(title):
             v -= 10  # Doppler: toonhoogte klopt niet, wel bruikbaar als er niets beters is
         if chan and chan in chans[r]:
             v += 15
         if kn:
-            vd = ((kn.get("roles") or {}).get(r) or {}).get("verdict")
+            kr = (kn.get("roles") or {}).get(r) or {}
+            vd = kr.get("verdict")
+            if low and r == "Acc" and vd != "onbruikbaar" and not _known_low(kr):
+                vd = None  # een goed volgas-stuk dat pas hoog begint helpt niet voor het lage stuk
             v += {"goed": 30, "gebruikt": 15, "kandidaat": 10, "matig": 5, "onbruikbaar": -40}.get(vd, 0)
         roles[r] = int(max(0, min(100, round(40 + v))))
     if chan and any(chan in chans[r] for r in ROLES):
@@ -245,7 +307,10 @@ def prescore(item, role="", model="", prefs=None, known_ids=None, aftermarket_ok
     if kn:
         badges.append(badge("known", "eerder beoordeeld", "rated before", "ok"))
     score = roles[role] if role in roles else max(roles.values())
-    return {"id": item.get("id"), "score": score, "roles": roles, "badges": badges, "why": why}
+    out = {"id": item.get("id"), "score": score, "roles": roles, "badges": badges, "why": why}
+    if low:
+        out["focus"] = "low"
+    return out
 
 
 # ---------------------------------------------------------------- score na download
@@ -414,6 +479,55 @@ def idle_score(dur, spread, conf, sure, clip=0.0, talk=0.0, other=0.0, tilt=None
     return int(round(max(0.0, min(100.0, s)))), why
 
 
+def band_cover(rpms, band=LOW_BAND, step_oct=1.0 / 12):
+    """Deel van het toerentalband dat bruikbare cycli heeft, in stappen van een halve toon (~6 %: zoveel mag er
+    tussen twee cycli zitten om de sweep nog te verlengen, zie ingame.extend_range), en het aantal cycli erin."""
+    lo, hi = float(band[0]), float(band[1])
+    r = np.asarray(rpms if rpms is not None else [], float)
+    r = r[(r >= lo) & (r <= hi)]
+    if not len(r):
+        return 0.0, 0
+    nb = max(1, int(math.ceil(math.log2(hi / lo) / step_oct - 1e-9)))
+    idx = np.minimum(nb - 1, (np.log2(r / lo) / step_oct).astype(int))
+    return float(len(np.unique(idx))) / nb, int(len(r))
+
+
+def low_score(cover, n_band, sure, clip=0.0, other=0.0, frac=None, band=LOW_BAND, estimate=False):
+    """'Acc laag' (R5-9): hoe goed een stuk het lage toerentalband (standaard 1000-3500 rpm) met bruikbare cycli dekt.
+    Bedoeld als extra Acc-stuk naast een volgas-stuk dat pas hoger bruikbaar is. estimate = alleen uit de curve
+    (geen cycli geteld)."""
+    b0, b1 = round(band[0]), round(band[1])
+    if n_band <= 0 or cover <= 0:
+        return 0, [[f"geen bruikbare cycli tussen {b0} en {b1} rpm", f"no usable cycles between {b0} and {b1} rpm"]]
+    why = []
+    nf = min(1.0, n_band / 60.0)
+    s = 100.0 * cover ** 0.6 * nf ** 0.3
+    if frac is not None:
+        s *= max(frac, 0.05) ** 0.2
+    if cover < 0.6:
+        why.append([f"dekt {round(100 * cover)} % van {b0}-{b1} rpm", f"covers {round(100 * cover)} % of {b0}-{b1} rpm"])
+    if nf < 0.5:
+        why.append([f"maar {n_band} bruikbare cycli in dat bereik", f"only {n_band} usable cycles in that range"])
+    if estimate:
+        s *= 0.7
+        why.append(["geschat uit de curve (cycli niet geteld)", "estimated from the curve (cycles not counted)"])
+    if not sure:
+        s *= 0.6
+        why.append(["RPM-schaal onzeker", "RPM scale uncertain"])
+    s *= _pen(clip, 0.0, other, why)
+    return int(round(max(0.0, min(100.0, s)))), why
+
+
+def band_overlap(r0, r1, band=LOW_BAND):
+    """Overlap (octaven) van het bereik r0..r1 met het band."""
+    try:
+        a, b = sorted((float(r0), float(r1)))
+    except (TypeError, ValueError):
+        return 0.0
+    lo, hi = max(a, band[0]), min(b, band[1])
+    return math.log2(hi / lo) if lo > 0 and hi > lo else 0.0
+
+
 def best_idle_window(t, r, a, b, length=5.0):
     """Stabielste stuk van `length` s binnen a..b (kleinste p10-p90-spreiding); korter stuk = het hele stuk."""
     t, r = np.asarray(t, float), np.asarray(r, float)
@@ -436,11 +550,12 @@ def best_idle_window(t, r, a, b, length=5.0):
     return best or (a, b, None)
 
 
-def score_recording(x, c, cyl, engine="petrol", rpm_max=0, rt=None, ingame=None, rc=None, max_cands=3):
+def score_recording(x, c, cyl, engine="petrol", rpm_max=0, rt=None, ingame=None, rc=None, max_cands=3, low_cands=4):
     """Score per rol voor één opname. x = audio 48 kHz mono, schaal -1..1; c = curve van fh6_audio.get_curve
     (curve2: met conf, level_db, regions). Acc/Dec: de beste van de eerste max_cands kandidaten (acc_all/dec_all),
-    Idle: het stabielste stuk van 5 s binnen het herkende stationair.
-    Geeft {roles: {Acc/Dec/Idle: {score, grade, start, end, ..., why}}, summary, shares, sure}."""
+    Idle: het stabielste stuk van 5 s binnen het herkende stationair. AccLow (R5-9): het Acc-stuk dat LOW_BAND
+    (1000-3500 rpm) het best dekt, uit dezelfde kandidaten plus de low_cands stukken die dat band het meest overlappen.
+    Geeft {roles: {Acc/Dec/Idle/AccLow: {score, grade, start, end, ..., why}}, summary, shares, sure, low_band}."""
     x = np.asarray(x, dtype=np.float32)
     dur_total = len(x) / SR
     sure = c.get("octave_confidence") in ("zeker", "handmatig", "idle")
@@ -472,45 +587,87 @@ def score_recording(x, c, cyl, engine="petrol", rpm_max=0, rt=None, ingame=None,
         except Exception:
             return None
 
+    def piece(reg):
+        """Een Acc/Dec-stuk meten: bruikbare cycli (zelfde knip- en granule-tabel als de build), clipping, storing."""
+        a, b = float(reg["start"]), float(reg["end"])
+        r0, r1 = reg.get("rpm_start"), reg.get("rpm_end")
+        xs = x[int(a * SR):int(b * SR)]
+        if len(xs) < SR * 0.3 or not r0 or not r1:
+            return None
+        usable, rpm_use = None, None
+        if rt is not None and ingame is not None:
+            try:
+                x16 = xs.astype(np.float64) * 32768.0
+                gm = (ct >= a - 0.2) & (ct <= b + 0.2)
+                offs, _sc, _inf = rt.segment_auto(x16, int(cyl), r0, r1, engine, rpm_max or None,
+                                                  guide=(ct[gm] - a, cr[gm]), compare=False)
+                tb = ingame.granule_table([(x16 - float(np.mean(x16)), offs)])
+                use = np.asarray(tb["use"], bool)
+                n, tot = int(use.sum()), int(len(use))
+                lo = hi = None
+                if n >= 4:
+                    lo, hi = ingame.usable_range(tb)
+                usable = {"n": n, "of": tot, "lo": round(lo) if lo else None, "hi": round(hi) if hi else None}
+                rpm_use = np.asarray(tb["rpm_s"], float)[use]
+            except Exception:
+                usable = rpm_use = None
+        return {"a": a, "b": b, "r0": r0, "r1": r1, "xs": xs, "usable": usable, "rpm_use": rpm_use,
+                "clip": clip_pct(xs, peak), "other": other_in(a, b)}
+
     regs = c.get("regions") or {}
     out = {}
+    low_pool = []
     for kind, lst in (("Acc", regs.get("acc_all") or ([regs["acc"]] if regs.get("acc") else [])),
                       ("Dec", regs.get("dec_all") or ([regs["dec"]] if regs.get("dec") else []))):
-        cands = []
-        for reg in lst[:max_cands]:
-            a, b = float(reg["start"]), float(reg["end"])
-            r0, r1 = reg.get("rpm_start"), reg.get("rpm_end")
-            xs = x[int(a * SR):int(b * SR)]
-            if len(xs) < SR * 0.3 or not r0 or not r1:
+        cands, seen = [], {}
+        for i, reg in enumerate(lst[:max_cands]):
+            p = seen[i] = piece(reg)
+            if p is None:
                 continue
-            usable = None
-            if rt is not None and ingame is not None:
-                try:
-                    x16 = xs.astype(np.float64) * 32768.0
-                    gm = (ct >= a - 0.2) & (ct <= b + 0.2)
-                    offs, _sc, _inf = rt.segment_auto(x16, int(cyl), r0, r1, engine, rpm_max or None,
-                                                      guide=(ct[gm] - a, cr[gm]), compare=False)
-                    tb = ingame.granule_table([(x16 - float(np.mean(x16)), offs)])
-                    n, tot = int(tb["use"].sum()), int(len(tb["use"]))
-                    lo = hi = None
-                    if n >= 4:
-                        lo, hi = ingame.usable_range(tb)
-                    usable = {"n": n, "of": tot, "lo": round(lo) if lo else None, "hi": round(hi) if hi else None}
-                except Exception:
-                    usable = None
-            clip = clip_pct(xs, peak)
-            oth = other_in(a, b)
-            tilt = tilt_of(xs)
+            a, b, r0, r1 = p["a"], p["b"], p["r0"], p["r1"]
+            tilt = tilt_of(p["xs"])
             span = abs(math.log2(max(r1, 1) / max(r0, 1)))
             # praten telt hier niet: binnen een sweep verandert het toerental, daar geldt de ritme-maat niet
             # (storing zie je wel aan het aandeel bruikbare cycli en aan 'motor niet herkend')
-            s, why = sweep_score(kind, b - a, span, usable, sure, clip, 0.0, oth, tilt, rng.get(kind))
+            s, why = sweep_score(kind, b - a, span, p["usable"], sure, p["clip"], 0.0, p["other"], tilt, rng.get(kind))
             cands.append({"score": s, "grade": grade(s), "start": round(a, 2), "end": round(b, 2), "rpm_start": r0,
-                          "rpm_end": r1, "usable": usable, "clip_pct": clip, "other": round(oth, 2), "tilt": tilt,
-                          "why": why})
+                          "rpm_end": r1, "usable": p["usable"], "clip_pct": p["clip"], "other": round(p["other"], 2),
+                          "tilt": tilt, "why": why})
         cands.sort(key=lambda d: -d["score"])
         out[kind] = {**cands[0], "alts": cands[1:]} if cands else {
             "score": 0, "grade": "zwak", "why": [[f"geen {kind}-stuk herkend", f"no {kind} part recognised"]], "alts": []}
+        if kind == "Acc":
+            # R5-9: ook de stukken die het lage band het meest overlappen (rustige optrekkers staan vaak niet bovenaan)
+            extra = sorted((i for i in range(len(lst)) if i not in seen
+                            and band_overlap(lst[i].get("rpm_start"), lst[i].get("rpm_end")) > 0),
+                           key=lambda i: (-band_overlap(lst[i].get("rpm_start"), lst[i].get("rpm_end")),
+                                          -(float(lst[i]["end"]) - float(lst[i]["start"]))))[:low_cands]
+            for i in extra:
+                seen[i] = piece(lst[i])
+            low_pool = [p for p in seen.values() if p is not None]
+    # Acc laag (R5-9): het stuk dat 1000-3500 rpm het best met bruikbare cycli dekt
+    lows = []
+    for p in low_pool:
+        u, est = p["usable"], p["rpm_use"] is None
+        if est:  # geen cycli geteld: de curve zelf als schatting
+            m = (ct >= p["a"]) & (ct <= p["b"])
+            rpms = cr[m]
+        else:
+            rpms = p["rpm_use"]
+        cover, n_band = band_cover(rpms)
+        frac = (u["n"] / u["of"]) if u and u.get("of") else None
+        s, why = low_score(cover, n_band, sure, p["clip"], p["other"], frac, estimate=est)
+        lows.append({"score": s, "grade": grade(s), "start": round(p["a"], 2), "end": round(p["b"], 2),
+                     "rpm_start": p["r0"], "rpm_end": p["r1"], "usable": u, "cover": round(cover, 2), "n_band": n_band,
+                     "clip_pct": p["clip"], "other": round(p["other"], 2), "why": why})
+    lows.sort(key=lambda d: (-d["score"], -d["cover"]))
+    acc0 = out.get("Acc") or {}
+    if lows and lows[0]["score"] > 0:
+        out["AccLow"] = {**lows[0], "band": list(LOW_BAND), "alts": [d for d in lows[1:3] if d["score"] > 0],
+                         "same_as_acc": lows[0]["start"] == acc0.get("start") and lows[0]["end"] == acc0.get("end")}
+    else:
+        out["AccLow"] = {"score": 0, "grade": "zwak", "band": list(LOW_BAND), "alts": [], "same_as_acc": False,
+                         "why": low_score(0, 0, sure)[1]}
     idle = regs.get("idle")
     if idle:
         # kandidaten: het stabielste stuk binnen het herkende stationair, plus andere vlakke stukken van 5 s rond
@@ -557,7 +714,7 @@ def score_recording(x, c, cyl, engine="petrol", rpm_max=0, rt=None, ingame=None,
             "summary": " · ".join(f"{k} {out[k]['score']}" for k in ROLES),
             "shares": {"talk": round(share_in(tw, 0.0, dur_total, steady_only=True), 2),
                        "other": round(other_in(0.0, dur_total), 2)},
-            "dur": round(dur_total, 2)}
+            "dur": round(dur_total, 2), "low_band": list(LOW_BAND)}
 
 
 # ---------------------------------------------------------------- register
@@ -569,8 +726,30 @@ def register(app, C):
     import rpmtrack as rt
 
     PREFS = C.DATA / "audio-workbench" / "recsearch.json"
+    CARS_IDX = C.DATA / "cars" / "index.json"   # autolijst van FH6 Audio ('Scan autolijst')
     lock = threading.Lock()
     scores = {}  # curve-sleutel -> resultaat (laatste paar)
+    cars = {"mtime": None, "by_code": {}}
+
+    def engine_info(vehicle):
+        """Motor van de auto uit de autolijst (aanzuiging volgens de auto-xml, indeling, brandstof); None zonder lijst."""
+        code = str(vehicle or "").strip().lower()
+        if not code:
+            return None
+        try:
+            mt = CARS_IDX.stat().st_mtime
+            if cars["mtime"] != mt:
+                d = json.loads(CARS_IDX.read_text())
+                cars.update(mtime=mt, by_code={str(c.get("code") or "").lower(): c for c in d.get("cars") or []
+                                               if isinstance(c, dict)})
+        except (OSError, ValueError, AttributeError):
+            return None
+        c = cars["by_code"].get(code)
+        if not c:
+            return None
+        asp = str(c.get("aspiration") or "")
+        return {"aspiration": asp, "layout": str(c.get("layout") or ""), "fuel": str(c.get("fuel") or ""),
+                "turbo": asp in ("turbo", "biturbo")}
 
     def load_pm1(path):
         """Audio als float32 -1..1 op 48 kHz: een PCM16-WAV (zoals de YouTube-downloads) direct, de rest via
@@ -597,7 +776,7 @@ def register(app, C):
 
     @app.get("/api/recsearch/config")
     def rs_config():
-        return {"terms": TERMS, "prefs": get_prefs(), "roles": list(ROLES)}
+        return {"terms": TERMS, "prefs": get_prefs(), "roles": list(ROLES), "low_band": list(LOW_BAND)}
 
     @app.post("/api/recsearch/prefs")
     def rs_prefs(body: dict):
@@ -672,6 +851,9 @@ def register(app, C):
                     role = str(rr).split()[-1] if rr else ""
                     if role in ROLES:
                         roles[role] = {"verdict": "gebruikt"}
+                    elif role == "AccLow" and "Acc" not in roles:  # extra Acc-stuk voor het lage toerental (R5-9)
+                        roles["Acc"] = {"verdict": "gebruikt", "note": "als extra stuk voor laag toerental",
+                                        "note_en": "as an extra piece for low rpm"}
                 by_id[u["id"]] = {"id": u["id"], "title": u["title"], "channel": u["channel"], "dur": None,
                                   "roles": roles, "from_build": True}
         for v in by_id.values():
@@ -682,7 +864,7 @@ def register(app, C):
             vs = [order.get((x or {}).get("verdict"), 5) for x in (v.get("roles") or {}).values()]
             return (min(vs) if vs else 5, bool(v.get("aftermarket")))
         return {"vehicle": vehicle, "model": model, "car": car, "videos": sorted(by_id.values(), key=rank),
-                "used": used, "prefs": get_prefs()}
+                "used": used, "prefs": get_prefs(), "engine": engine_info(vehicle)}
 
     @app.post("/api/recsearch/prescore")
     def rs_prescore(body: dict):
@@ -693,9 +875,10 @@ def register(app, C):
         known = load_known()
         kid = {v["id"]: v for v in known.get("videos") or []}
         prefs = get_prefs()
-        out = [prescore(r, role, str(body.get("model") or ""), prefs, kid, bool(body.get("aftermarket")))
+        focus = "low" if body.get("focus") == "low" else ""
+        out = [prescore(r, role, str(body.get("model") or ""), prefs, kid, bool(body.get("aftermarket")), focus)
                for r in res[:50] if isinstance(r, dict)]
-        return {"role": role, "results": out}
+        return {"role": role, "focus": focus, "results": out}
 
     @app.post("/api/recsearch/score")
     def rs_score(body: dict):
@@ -713,12 +896,13 @@ def register(app, C):
             rpm_max = A.rpm_max_arg(body.get("rpm_max"))
             octave = body.get("octave") or "auto"
             st = Path(path).stat()
-            key = (path, st.st_mtime_ns, st.st_size, cyl, engine, rpm_max, str(octave), A.idle_hint_arg(body.get("idle_hint")))
+            key = (path, st.st_mtime_ns, st.st_size, cyl, engine, rpm_max, str(octave), A.idle_hint_arg(body.get("idle_hint")),
+                   method)
             if key in scores:
                 return scores[key]
             c = A.get_curve(core, rt, path, cyl, engine, rpm_max, octave, method, body.get("idle_hint"))
             x = load_pm1(path)
-            res = score_recording(x, c, cyl, engine, rpm_max, rt, ingame, rc)
+            res = {**score_recording(x, c, cyl, engine, rpm_max, rt, ingame, rc), "method": method}
             del x
             with lock:
                 if len(scores) >= 12:

@@ -46,10 +46,28 @@ curve = np.concatenate([np.full(8 * SR, 800.0), np.geomspace(800, 6500, 4 * SR),
                         np.geomspace(6500, 1200, 3 * SR), np.geomspace(1200, 800, SR // 2), np.full(6 * SR, 800.0)])
 x = engine_like(curve, 8, var=0.08)
 x = 0.5 * x / np.max(np.abs(x))
+def write_wav(path, x):
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((x * 32767).astype("<i2").tobytes())
+
+
 wav = TMP / "motor.wav"
-with wave.open(str(wav), "wb") as w:
-    w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
-    w.writeframes((x * 32767).astype("<i2").tobytes())
+write_wav(wav, x)
+# R5-9: volgas-opname van een turbomotor (pas vanaf ~3700 rpm) en een rustige optrekker 1000->3600 rpm
+f_ = lambda v, sec: np.full(int(sec * SR), float(v))  # noqa: E731
+g_ = lambda a, b, sec: np.geomspace(a, b, int(sec * SR))  # noqa: E731
+wavs = {}
+for nm, cv, seed in (("turbo", np.concatenate([f_(750, 6), g_(750, 3700, 0.3), g_(3700, 6600, 3), f_(6600, .3), g_(6600, 1500, 3),
+                                                g_(1500, 750, .5), f_(750, 5)]), 1),
+                     ("gentle", np.concatenate([f_(750, 5), g_(750, 1000, .5), g_(1000, 3600, 8), f_(3600, 1), g_(3600, 1200, 4),
+                                                 g_(1200, 750, .5), f_(750, 5)]), 2)):
+    y = engine_like(cv, 8, seed=seed, var=0.08)
+    wavs[nm] = TMP / f"{nm}.wav"
+    write_wav(wavs[nm], 0.5 * y / np.max(np.abs(y)))
+# autolijst met de C63 als biturbo (zoals na 'Scan autolijst')
+(TMP / "data" / "cars").mkdir(parents=True, exist_ok=True)
+(TMP / "data" / "cars" / "index.json").write_text('{"cars": [{"code": "MER_C63AMGCoupe_16", "aspiration": "biturbo", "layout": "V8", "fuel": "G"}]}')
 s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
 env = {**os.environ, "MODLAB_DATA": str(TMP / "data"), "MODLAB_TOOL": str(ROOT / "vendor" / "fh6synth")}
 srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "app:app", "--port", str(port)], cwd=ROOT, env=env,
@@ -62,7 +80,8 @@ try:
             break
         except OSError:
             time.sleep(0.5)
-    r = subprocess.run(["node", str(ROOT / "tests" / "ui_recsearch.js")], env={**os.environ, "MODLAB_URL": url, "WAV": str(wav)})
+    r = subprocess.run(["node", str(ROOT / "tests" / "ui_recsearch.js")], env={**os.environ, "MODLAB_URL": url, "WAV": str(wav),
+                                                                            "WAV_TURBO": str(wavs["turbo"]), "WAV_GENTLE": str(wavs["gentle"])})
     sys.exit(r.returncode)
 finally:
     srv.terminate()

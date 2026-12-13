@@ -3,7 +3,8 @@
   "cars": [
     {"match": "^FER_458", "model": "Ferrari 458 Speciale", "name": "Ferrari 458 Speciale"},
     {"match": "^BMW_M3_2[0-9]", "model": "BMW M3 G80", "name": "BMW M3 G80 (2021)"},
-    {"match": "^MER_AMGGTR", "model": "Mercedes-AMG GT R", "name": "Mercedes-AMG GT R (2017)"}
+    {"match": "^MER_AMGGTR", "model": "Mercedes-AMG GT R", "name": "Mercedes-AMG GT R (2017)"},
+    {"match": "^MER_C63AMGCoupe", "model": "Mercedes-AMG C63 S Coupe", "name": "Mercedes-AMG C63 S Coupé (2016)"}
   ],
   "videos": [
     {"id": "Io7DZgJpUAs", "car": "^FER_458", "channel": "Gumbal", "dur": 385,
@@ -37,7 +38,7 @@
        "Idle": {"verdict": "goed", "start": 25.25, "end": 31.25, "rpm": 651, "note": "25-56 s stabiel rond 650 rpm",
                 "note_en": "25-56 s stable around 650 rpm"},
        "Acc": {"verdict": "goed", "start": 139.0, "end": 141.75, "rpm_start": 1045, "rpm_end": 5579, "usable": [66, 86],
-               "note": "laag deel is launch control, bruikbaar vanaf ongeveer 3700 rpm",
+               "usable_rpm": [3700, 5579], "note": "laag deel is launch control, bruikbaar vanaf ongeveer 3700 rpm",
                "note_en": "low part is launch control, usable from about 3700 rpm"}}},
     {"id": "SwH-X61k9AU", "car": "^MER_AMGGTR", "channel": "Automann-TV", "dur": 215,
      "title": "2019 AMG GT R Facelift (585hp) - pure SOUND", "build": "35d4883485ce",
@@ -59,6 +60,21 @@
     {"id": "S8cj1z-_Vug", "car": "^MER_AMGGTR", "channel": null, "dur": null,
      "title": "AMG GT R met Fi Exhaust", "title_known": false, "aftermarket": true,
      "note": "Fi Exhaust: niet stock (alleen voor Sport/Race)", "note_en": "Fi Exhaust: not stock (Sport/Race only)",
+     "roles": {}},
+    {"id": "KLFesRJsyX4", "car": "^MER_C63AMGCoupe", "channel": "AutoTopNL", "dur": null,
+     "title": "Mercedes-AMG C63 S Coupé (AutoTopNL)", "title_known": false, "build": "7956a61c55ce",
+     "roles": {
+       "Acc": {"verdict": "goed", "start": 134.0, "end": 137.5, "usable": [123, 133], "usable_rpm": [3697, 6598],
+               "note": "pas vanaf 3697 rpm bruikbaar (biturbo): vul het lage stuk aan met 'rustig optrekken 1000–3500 rpm'",
+               "note_en": "only usable from 3697 rpm (twin turbo): fill in the low part with 'gentle pull 1000–3500 rpm'"},
+       "Dec": {"verdict": "matig", "start": 50.36, "end": 51.48, "usable": [8, 24],
+               "note": "boven 3331 rpm uit pitch-gecorrigeerde randstukken", "note_en": "above 3331 rpm from pitch-corrected edge pieces"}}},
+    {"id": "ZMiihDXx8u0", "car": "^MER_C63AMGCoupe", "channel": "Automann-TV", "dur": null,
+     "title": "Mercedes-AMG C63 S Coupé (Automann-TV)", "title_known": false, "build": "7956a61c55ce",
+     "roles": {"Idle": {"verdict": "goed", "rpm": 886, "note": "spreiding 3 %", "note_en": "spread 3 %"}}},
+    {"id": "fw-1Jr4O8DE", "car": "^MER_C63AMGCoupe", "channel": null, "dur": null,
+     "title": "Mercedes-AMG C63 S Coupé", "title_known": false,
+     "note": "bekeken voor build 7956a61c55ce, niet gebruikt", "note_en": "considered for build 7956a61c55ce, not used",
      "roles": {}}
   ]
 }

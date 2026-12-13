@@ -204,6 +204,8 @@ def main():
             return {"id": f"2026_{len(backups)}"}
 
     app = FastAPI()
+    from plugins import fh6_mycopies
+    fh6_mycopies.register(app, C)   # V3: Mijn eigen kopieën
     X.register(app, C)
     c = TestClient(app)
     car = "media/Cars/TST_Car_24.zip"
@@ -304,7 +306,12 @@ def main():
     acts = {f["path"]: f["action"] for f in un["files"]}
     check(un["dry_run"] and acts[first] == "restore" and list(acts.values()).count("remove") == 1,
           "verwijder-plan: community-bestand terugzetten, eigen bestand verwijderen")
-    r = c.post("/api/textures/uninstall", json={"src": car, "dry_run": False}).json()
+    mc = c.get("/api/mycopies").json()["items"]
+    check(len(mc) == 1 and mc[0]["kind"] == "texture" and mc[0]["car"] == "TST_Car_24" and mc[0]["count"] == 2
+          and mc[0]["size"] > 0 and mc[0]["actions"] == ["revert", "delete"], f"Mijn eigen kopieën: texturen {mc}")
+    r = c.post("/api/mycopies/revert", json={"kind": "texture", "id": car, "dry_run": False}).json()
+    check(not c.get("/api/mycopies").json()["items"] and c.get("/api/textures/status").json()["staged"],
+          "terug naar origineel: weg uit de lijst, klaargezette texturen blijven")
     check((game / tgt).read_bytes() == b"community-mod" and not other.exists(), "community-bestand teruggezet")
     check(len(backups) == 3 and len(backups[2]["files"]) == 2, "back-up vóór het verwijderen")
     check(c.post("/api/textures/uninstall", json={"src": car}).json()["files"] == [], "daarna niets meer te doen")
