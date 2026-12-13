@@ -13,7 +13,11 @@
 5. Rustig optrekken (testronde 5, R5-9): volgas-opnames van turbomotoren zijn vaak pas vanaf ~3700 rpm bruikbaar.
    Een zoekknop voor rustige optrekkers en trekken in een hoge versnelling (voor-score op 'low rpm', 'POV drive',
    'in-gear' ...), en na download de score 'Acc laag': hoeveel van 1000-3500 rpm een stuk met bruikbare cycli dekt.
-   Zo'n stuk gaat in de build mee als extra Acc-stuk naast het volgas-stuk (extra_sweeps verlengen het bereik)."""
+   Zo'n stuk gaat in de build mee als extra Acc-stuk naast het volgas-stuk (extra_sweeps verlengen het bereik).
+6. Testronde 6: modelnaam en fabriekswaarde (pk) per auto (R6-1, bewaard in recsearch.json; standaard uit de
+   startlijst, anders afgeleid uit de autocode: de game-database is versleuteld en wordt niet gelezen) en tuning in
+   de voor-score (R6-2): stage 1-3, remap, E85, downpipe/decat, merken als Armytrix/Akrapovic/Capristo (ook als
+   kanaalnaam) en een vermogen boven de fabriekswaarde kosten punten."""
 from __future__ import annotations
 
 import json
@@ -110,9 +114,29 @@ AFTERMARKET_WORDS = [r"fi exhaust", r"fi", r"frequency intelligent", r"akrapovi[
                      r"k-?line", r"inconel", r"titanium exhaust", r"race exhaust", r"muffler delete", r"resonator delete",
                      r"x-?pipe", r"headers", r"long ?tubes?", r"borla", r"magnaflow", r"flowmaster", r"invidia", r"hks",
                      r"tomei", r"greddy", r"apexi", r"mbrp", r"gintani", r"hamann", r"mansory", r"brabus", r"renntech",
-                     r"weistec", r"stage ?[23]", r"pops? (?:and|&|n) bangs?", r"burble tune", r"valvetronic designs",
+                     r"weistec", r"pops? (?:and|&|n) bangs?", r"burble tune", r"valvetronic designs",
                      r"fabspeed", r"soul performance", r"ryft", r"kreissieg", r"quicksilver", r"meisterschaft"]
 AFTERMARKET_RX = _rx(AFTERMARKET_WORDS)
+# merken van uitlaat-/tuningbedrijven: ook als kanaalnaam (eigen kanaal van Armytrix, Akrapovic, Capristo ...)
+AFTERMARKET_BRANDS = [r"fi ?exhaust", r"frequency intelligent", r"akrapovi[cč]", r"armytrix", r"ipe(?: ?exhaust)?",
+                      r"innotech", r"capristo", r"milltek", r"remus", r"eisenmann", r"novitec", r"tubi ?style",
+                      r"supersprint", r"larini", r"k-?line", r"borla", r"magnaflow", r"flowmaster", r"invidia", r"hks",
+                      r"tomei", r"greddy", r"apexi", r"mbrp", r"gintani", r"hamann", r"mansory", r"brabus", r"renntech",
+                      r"weistec", r"fabspeed", r"soul performance", r"ryft", r"kreissieg", r"quicksilver",
+                      r"meisterschaft", r"valvetronic designs"]
+BRAND_RX = _rx(AFTERMARKET_BRANDS)
+# R6-2: tuning van de motor (los van de uitlaat): klinkt anders dan de auto in de game
+TUNE_WORDS = [r"stage ?[1-3]\+?", r"stage (?:one|two|three)", r"ecu ?(?:tuned?|tuning|remap|flash(?:ed)?|upgrade)",
+              r"remap(?:ped)?", r"chip ?tun(?:ing|ed)", r"tuned", r"tuning", r"e85", r"ethanol", r"flex ?fuel",
+              r"(?:hybrid|upgraded|bigger|big|pure) turbos?", r"turbo upgrade", r"jb4", r"bm3", r"bootmod3", r"mhd",
+              r"piggyback", r"cobb", r"unitronic", r"eventuri", r"performance software", r"tuning ?box",
+              r"leistungssteigerung", r"softwareoptimierung", r"getuned", r"chiptuning"]
+TUNE_RX = _rx(TUNE_WORDS)
+# vermogen in de titel: 983 HP, 700+ hp, 1.000 PS, 375 kW; whp = aan de wielen (ongeveer 15 % minder dan aan de krukas)
+HP_RX = re.compile(r"(?<![\d.,])(\d{1,2}[.,]\d{3}|\d{3,4})\s*\+?\s*(bhp|whp|hp|ps|pk|cv|ch|kw)(?![a-z])", re.I)
+HP_UNIT = {"hp": 1.0, "bhp": 1.0, "whp": 1 / 0.85, "ps": 0.98632, "pk": 0.98632, "cv": 0.98632, "ch": 0.98632,
+           "kw": 1.34102}
+HP_TOL = 1.10  # tot 10 % boven de fabriekswaarde telt nog als standaard (PS/hp, afronding, latere modeljaren)
 YT_ID = re.compile(r"(?:[?&]v=|youtu\.be/|shorts/|embed/|live/)([\w-]{11})(?![\w-])")
 
 
@@ -186,6 +210,38 @@ def badge(key, nl, en, kind="info"):
     return {"key": key, "text": nl, "text_en": en, "kind": kind}
 
 
+def title_hp(title):
+    """Hoogste vermogen in de titel, omgerekend naar pk aan de krukas (hp); None als er geen staat."""
+    best = None
+    for m in HP_RX.finditer(str(title or "")):
+        v = float(re.sub(r"[.,]", "", m.group(1))) * HP_UNIT[m.group(2).lower()]
+        best = v if best is None else max(best, v)
+    return round(best) if best else None
+
+
+def over_factory(title, factory_hp):
+    """R6-2: vermogen in de titel duidelijk boven de fabriekswaarde (> 10 %): getuned. Geeft dat vermogen of None."""
+    try:
+        f = float(factory_hp or 0)
+    except (TypeError, ValueError):
+        return None
+    v = title_hp(title)
+    return v if (f > 0 and v and v > f * HP_TOL) else None
+
+
+def clean_hp(v):
+    """Fabriekswaarde in pk (hp) uit invoer; None als leeg of onzin."""
+    if v in (None, ""):
+        return None
+    try:
+        f = float(str(v).replace(",", "."))
+    except ValueError:
+        raise ValueError("fabriekswaarde moet een getal (pk) zijn")
+    if not 30 <= f <= 2500:
+        raise ValueError("fabriekswaarde moet tussen 30 en 2500 pk liggen")
+    return int(round(f))
+
+
 def _known_low(entry):
     """Bekend Acc-stuk uit de startlijst dat laag bruikbaar is (telt mee bij 'rustig optrekken'): usable_rpm als dat
     er staat (bv. launch control: stuk begint op 1045 rpm, bruikbaar pas vanaf 3700), anders begin/eind van het stuk."""
@@ -197,21 +253,29 @@ def _known_low(entry):
         return False
 
 
-def prescore(item, role="", model="", prefs=None, known_ids=None, aftermarket_ok=False, focus=""):
+def prescore(item, role="", model="", prefs=None, known_ids=None, aftermarket_ok=False, focus="", factory_hp=None):
     """Voor-score (0-100) van een zoekresultaat zonder te downloaden, per rol, op titel, kanaal en duur.
     item = {id, title, channel, dur}. role = rol van de zoekterm ('' = beste rol). known_ids = {video-id: entry}
     uit de startlijst. focus 'low' = rustig optrekken (R5-9): voor Acc tellen woorden als 'low rpm', 'POV drive' en
-    'in-gear' in plaats van launch/top speed, en een rit van 6-15 min is geen nadeel. Geeft {score, roles, badges, why}."""
+    'in-gear' in plaats van launch/top speed, en een rit van 6-15 min is geen nadeel. factory_hp = fabriekswaarde in
+    pk: een hoger vermogen in de titel telt als tuning (R6-2). Geeft {score, roles, badges, why}."""
     prefs = prefs or DEFAULT_PREFS
     title = str(item.get("title") or "")
     chan = norm_channel(item.get("channel"))
     dur = item.get("dur")
     low = focus == "low"
-    base, why, badges = 0.0, [], []
+    base, pen, why, badges = 0.0, 0.0, [], []
 
     def add(v, nl, en):
         nonlocal base
         base += v
+        why.append([f"{v:+.0f} {nl}", f"{v:+.0f} {en}"])
+
+    def penalty(v, nl, en):
+        """Niet-standaard (aftermarket, tuning): pas na de grens van 100 afgetrokken, zodat zo'n video altijd zoveel
+        lager staat dan dezelfde video van een standaardauto (een titel vol pluspunten zit anders al op 100)."""
+        nonlocal pen
+        pen += v
         why.append([f"{v:+.0f} {nl}", f"{v:+.0f} {en}"])
 
     if isinstance(dur, (int, float)) and dur > 0:
@@ -253,11 +317,25 @@ def prescore(item, role="", model="", prefs=None, known_ids=None, aftermarket_ok
         badges.append(badge("dyno", "rollenbank", "dyno", "warn"))
         add(-10, "rollenbank (ventilatoren, hal)", "dyno (fans, hall)")
     kn = (known_ids or {}).get(item.get("id"))
-    after = bool(AFTERMARKET_RX.search(title)) or bool(kn and kn.get("aftermarket"))
+    brand_ch = bool(BRAND_RX.search(str(item.get("channel") or "")))
+    after = bool(AFTERMARKET_RX.search(title)) or bool(kn and kn.get("aftermarket")) or brand_ch
     if after:
         badges.append(badge("aftermarket", "⚠ aftermarket uitlaat", "⚠ aftermarket exhaust", "warn"))
         if not aftermarket_ok:
-            add(-30, "geen standaarduitlaat", "not the stock exhaust")
+            if brand_ch and not AFTERMARKET_RX.search(title):
+                penalty(-30, "kanaal van een uitlaat-/tuningmerk", "channel of an exhaust/tuning brand")
+            else:
+                penalty(-30, "geen standaarduitlaat", "not the stock exhaust")
+    # R6-2: tuning (stage 1-3, remap, E85 ...) of een vermogen boven de fabriekswaarde: klinkt niet als de auto in de game
+    hp_over = over_factory(title, factory_hp)
+    if hp_over or TUNE_RX.search(title) or (kn and kn.get("tuned")):
+        badges.append(badge("tuned", "⚠ getuned?", "⚠ tuned?", "warn"))
+        if not aftermarket_ok:
+            if hp_over:
+                penalty(-20, f"{hp_over} pk in de titel, fabriek {int(float(factory_hp))} pk: getuned",
+                        f"{hp_over} hp in the title, factory {int(float(factory_hp))} hp: tuned")
+            else:
+                penalty(-20, "tuning in de titel (stage, remap, E85 ...)", "tuning in the title (stage, remap, E85 ...)")
     if DOPPLER_RX.search(title):
         badges.append(badge("doppler", "Doppler (fly-by)", "Doppler (fly-by)", "warn"))
     frac = model_fraction(title, model)
@@ -301,7 +379,7 @@ def prescore(item, role="", model="", prefs=None, known_ids=None, aftermarket_ok
             if low and r == "Acc" and vd != "onbruikbaar" and not _known_low(kr):
                 vd = None  # een goed volgas-stuk dat pas hoog begint helpt niet voor het lage stuk
             v += {"goed": 30, "gebruikt": 15, "kandidaat": 10, "matig": 5, "onbruikbaar": -40}.get(vd, 0)
-        roles[r] = int(max(0, min(100, round(40 + v))))
+        roles[r] = int(max(0, min(100, round(40 + v)) + pen))
     if chan and any(chan in chans[r] for r in ROLES):
         badges.append(badge("channel", "voorkeurskanaal", "preferred channel", "ok"))
     if kn:
@@ -762,11 +840,47 @@ def register(app, C):
             pass
         return (core.load_audio(path) / 32768.0).astype(np.float32)
 
-    def get_prefs():
+    def read_prefs_file():
         try:
             p = json.loads(PREFS.read_text())
         except (OSError, ValueError):
             p = {}
+        return p if isinstance(p, dict) else {}
+
+    def write_prefs_file(p):
+        PREFS.parent.mkdir(parents=True, exist_ok=True)
+        tmp = PREFS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(p, ensure_ascii=False, indent=1))
+        tmp.replace(PREFS)
+
+    def car_prefs(vehicle):
+        """R6-1: eigen modelnaam en fabriekswaarde (pk) voor deze auto, bewaard per autocode."""
+        code = str(vehicle or "").strip().lower()
+        c = ((read_prefs_file().get("cars") or {}).get(code) or {}) if code else {}
+        return c if isinstance(c, dict) else {}
+
+    def car_defaults(vehicle):
+        """Standaardnaam en -vermogen zonder eigen invoer: startlijst, anders afgeleid uit de autocode."""
+        car = known_for(load_known(), vehicle)[0] or {}
+        if car.get("model"):
+            model, src = car["model"], "startlijst"
+        else:
+            model, src = model_from_code(vehicle), ("autocode" if vehicle else "")
+        return {"model": model, "model_src": src, "hp": car.get("hp"), "hp_src": "startlijst" if car.get("hp") else ""}
+
+    def car_names(vehicle):
+        d = car_defaults(vehicle)
+        own = car_prefs(vehicle)
+        out = {"model": d["model"], "model_src": d["model_src"], "model_default": d["model"],
+               "hp": d["hp"], "hp_src": d["hp_src"], "hp_default": d["hp"]}
+        if own.get("model"):
+            out.update(model=own["model"], model_src="eigen")
+        if own.get("hp"):
+            out.update(hp=own["hp"], hp_src="eigen")
+        return out
+
+    def get_prefs():
+        p = read_prefs_file()
         ch = {r: list(DEFAULT_PREFS["channels"][r]) for r in ROLES}
         for r in ROLES:
             v = (p.get("channels") or {}).get(r)
@@ -792,9 +906,39 @@ def register(app, C):
                 raise HTTPException(400, f"kanalen voor {r} moeten een lijst zijn")
             clean[r] = [str(x).strip()[:60] for x in v if str(x).strip()][:12]
         with lock:
-            PREFS.parent.mkdir(parents=True, exist_ok=True)
-            PREFS.write_text(json.dumps({"channels": clean}, ensure_ascii=False, indent=1))
+            p = read_prefs_file()
+            p["channels"] = clean
+            write_prefs_file(p)
         return get_prefs()
+
+    @app.post("/api/recsearch/car")
+    def rs_car(body: dict):
+        """R6-1: modelnaam (voor de zoektermen) en fabriekswaarde in pk (voor de voor-score) per auto bewaren.
+        Leeg = terug naar de standaard (startlijst of autocode)."""
+        code = str(body.get("vehicle") or "").strip()
+        if not code or not re.fullmatch(r"[A-Za-z0-9_.-]{2,80}", code):
+            raise HTTPException(400, "kies eerst een auto (autocode ontbreekt)")
+        model = re.sub(r"\s+", " ", str(body.get("model") or "")).strip()[:80]
+        try:
+            hp = clean_hp(body.get("hp"))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        d = car_defaults(code)
+        ent = {}
+        if model and model != d["model"]:
+            ent["model"] = model
+        if hp and hp != d["hp"]:
+            ent["hp"] = hp
+        with lock:
+            p = read_prefs_file()
+            cars_p = p.get("cars") if isinstance(p.get("cars"), dict) else {}
+            if ent:
+                cars_p[code.lower()] = ent
+            else:
+                cars_p.pop(code.lower(), None)
+            p["cars"] = cars_p
+            write_prefs_file(p)
+        return {"vehicle": code, **car_names(code)}
 
     def used_for(vehicle):
         """Ruwe opnames uit eerdere builds voor deze auto (raw/index.json van audio_workbench-jobs)."""
@@ -841,7 +985,7 @@ def register(app, C):
     def rs_recommended(vehicle: str = ""):
         known = load_known()
         car, vids = known_for(known, vehicle)
-        model = (car or {}).get("model") or model_from_code(vehicle)
+        names = car_names(vehicle)
         used = used_for(vehicle)
         by_id = {v["id"]: v for v in vids}
         for u in used:  # eerder gebruikt maar niet in de startlijst: erbij als 'gebruikt'
@@ -863,7 +1007,7 @@ def register(app, C):
         def rank(v):
             vs = [order.get((x or {}).get("verdict"), 5) for x in (v.get("roles") or {}).values()]
             return (min(vs) if vs else 5, bool(v.get("aftermarket")))
-        return {"vehicle": vehicle, "model": model, "car": car, "videos": sorted(by_id.values(), key=rank),
+        return {"vehicle": vehicle, **names, "car": car, "videos": sorted(by_id.values(), key=rank),
                 "used": used, "prefs": get_prefs(), "engine": engine_info(vehicle)}
 
     @app.post("/api/recsearch/prescore")
@@ -876,9 +1020,13 @@ def register(app, C):
         kid = {v["id"]: v for v in known.get("videos") or []}
         prefs = get_prefs()
         focus = "low" if body.get("focus") == "low" else ""
-        out = [prescore(r, role, str(body.get("model") or ""), prefs, kid, bool(body.get("aftermarket")), focus)
+        try:  # fabriekswaarde: meegegeven, anders die van de auto (eigen invoer of startlijst)
+            hp = clean_hp(body.get("hp")) if body.get("hp") not in (None, "") else car_names(body.get("vehicle"))["hp"]
+        except ValueError:
+            hp = None
+        out = [prescore(r, role, str(body.get("model") or ""), prefs, kid, bool(body.get("aftermarket")), focus, hp)
                for r in res[:50] if isinstance(r, dict)]
-        return {"role": role, "focus": focus, "results": out}
+        return {"role": role, "focus": focus, "hp": hp, "results": out}
 
     @app.post("/api/recsearch/score")
     def rs_score(body: dict):

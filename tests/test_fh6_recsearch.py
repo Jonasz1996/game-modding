@@ -6,7 +6,8 @@
 - voor-score op titel/kanaal/duur met badges (onboard, muziek, praten, aftermarket, Doppler, game)
 - 'eerder gebruikt' uit de ruwe opnames van een build voor dezelfde auto
 - score na download op een synthetische opname (idle, sweep omhoog, sweep omlaag): regio's, clipping, praten
-- R5-9 rustig optrekken: zoekknop, voor-score met focus 'low', 'Acc laag' (1000-3500 rpm), turbo uit de autolijst"""
+- R5-9 rustig optrekken: zoekknop, voor-score met focus 'low', 'Acc laag' (1000-3500 rpm), turbo uit de autolijst
+- R6-1 modelnaam en fabriekswaarde per auto, R6-2 tuning (stage, remap, vermogen boven de fabriekswaarde, merkkanalen)"""
 import json
 import os
 import sys
@@ -170,6 +171,48 @@ check("API voor-score: 2 resultaten, goede eerst hoger", r.status_code == 200 an
       > r.json()["results"][1]["score"], r.text[:300])
 check("API voor-score: zonder results -> 400", client.post("/api/recsearch/prescore", json={}).status_code == 400)
 
+# R6-2: tuning en vermogen boven de fabriekswaarde
+check("R6-2: vermogen uit de titel (HP, PS, 1.000 PS, kW, whp)", [RS.title_hp(t) for t in (
+    "C63 983 HP BRUTAL", "C63 S 510 PS", "C63 S 1.000 PS Monster", "375 kW", "700+ whp E85", "0-280 km/h", "C63 S 2016")]
+      == [983, 503, 986, 503, 824, None, None], [RS.title_hp(t) for t in ("C63 983 HP BRUTAL", "C63 S 510 PS", "C63 S 1.000 PS Monster",
+                                                                           "375 kW", "700+ whp E85", "0-280 km/h", "C63 S 2016")])
+check("R6-2: boven de fabriekswaarde pas vanaf +10 %", RS.over_factory("983 HP", 503) == 983 and RS.over_factory("510 PS", 503) is None
+      and RS.over_factory("550 hp", 503) is None and RS.over_factory("560 hp", 503) == 560 and RS.over_factory("983 HP", None) is None)
+T = lambda title, ch="AutoTopNL", role="Acc", hp=503, aft=False: RS.prescore(  # noqa: E731
+    {"id": "t", "title": title, "channel": ch, "dur": 200}, role, "Mercedes-AMG C63 S Coupe", RS.DEFAULT_PREFS, {}, aft, "", hp)
+stock_t, hp_t = T("Mercedes-AMG C63 S Coupe BRUTAL Acceleration!"), T("Mercedes-AMG C63 S Coupe 983 HP BRUTAL Acceleration!")
+check("R6-2: '983 HP' bij 503 pk fabriek: badge 'getuned?' en 20 lager (ook als de rest al 100 haalt)",
+      stock_t["score"] == 100 and hp_t["score"] == 80 and "tuned" in {b["key"] for b in hp_t["badges"]}
+      and any("983 pk" in w[0] and "503" in w[0] for w in hp_t["why"]), (stock_t["score"], hp_t["score"], hp_t["why"]))
+check("R6-2: zonder fabriekswaarde telt het vermogen niet", "tuned" not in {b["key"] for b in T(
+    "Mercedes-AMG C63 S Coupe 983 HP BRUTAL Acceleration!", hp=None)["badges"]})
+st1, st0 = T("C63 S AMG Stage 1 Launch Control"), T("C63 S AMG Launch Control")
+check("R6-2: 'Stage 1' getuned en 20 lager", st0["score"] - st1["score"] == 20 and "tuned" in {b["key"] for b in st1["badges"]},
+      (st0["score"], st1["score"]))
+check("R6-2: stage 2, remap, E85, bigger turbos, ECU tune herkend als tuning", all(RS.TUNE_RX.search(t) for t in (
+    "C63 Stage 2", "C63 stage2+", "remapped C63", "C63 on E85", "C63 bigger turbos", "ECU tune C63", "C63 chiptuning")))
+check("R6-2: gewone titels zijn geen tuning", not any(RS.TUNE_RX.search(t) for t in (
+    "C63 S acceleration onboard", "C63 cold start", "C63 0-280 km/h", "C63 Stage 4 rally")))
+check("R6-2: 'Stage 2' is geen uitlaat-badge meer, wel getuned", {b["key"] for b in T("C63 S Stage 2 revs", role="Dec")["badges"]}
+      & {"aftermarket", "tuned"} == {"tuned"})
+arm, arm0 = T("Mercedes-AMG C63 S Coupe W205 cold start", "ARMYTRIX", "Idle"), T("Mercedes-AMG C63 S Coupe W205 cold start", "Iemand", "Idle")
+check("R6-2: kanaal van Armytrix telt als aftermarket (-30)", "aftermarket" in {b["key"] for b in arm["badges"]}
+      and arm0["score"] - arm["score"] == 30, (arm0["score"], arm["score"]))
+check("R6-2: Akrapovič- en Capristo-kanaal ook", all("aftermarket" in {b["key"] for b in T("C63 cold start", ch, "Idle")["badges"]}
+                                                    for ch in ("Akrapovič", "Capristo Exhaust Systems")))
+both = T("Stage 2 C63 S AMG 750 HP with Armytrix decat")
+check("R6-2: tuning + andere uitlaat samen -50", T("C63 S AMG")["score"] - both["score"] >= 45, both)
+okt = T("Mercedes-AMG C63 S Coupe 983 HP BRUTAL Acceleration!", aft=True)
+check("R6-2: 'ook aftermarket' haalt de strafpunten weg, de badge blijft", okt["score"] == 100 and "tuned" in {b["key"] for b in okt["badges"]})
+r = client.post("/api/recsearch/prescore", json={"role": "Acc", "model": "Mercedes-AMG C63 S Coupe", "vehicle": "MER_C63AMGCoupe_16",
+                                                  "results": [{"id": "a", "title": "Mercedes-AMG C63 S Coupe 983 HP BRUTAL Acceleration!",
+                                                               "channel": "x", "dur": 200}]})
+check("API voor-score: fabriekswaarde van de auto uit de startlijst (C63 503 pk)", r.status_code == 200 and r.json()["hp"] == 503
+      and "tuned" in {b["key"] for b in r.json()["results"][0]["badges"]}, r.text[:300])
+r = client.post("/api/recsearch/prescore", json={"role": "Acc", "hp": 1200, "vehicle": "MER_C63AMGCoupe_16",
+                                                  "results": [{"id": "a", "title": "C63 983 HP", "channel": "x", "dur": 200}]})
+check("API voor-score: meegegeven fabriekswaarde wint", r.json()["hp"] == 1200 and "tuned" not in {b["key"] for b in r.json()["results"][0]["badges"]})
+
 # R5-9: rustig optrekken (focus 'low')
 C63 = "Mercedes-AMG C63 S Coupe"
 L = lambda title, dur=240, vid="x", focus="low": RS.prescore({"id": vid, "title": title, "channel": "", "dur": dur}, "Acc", C63,  # noqa: E731
@@ -271,6 +314,34 @@ low_used = next((v for v in rc63["videos"] if v["id"] == "yyyyyyyyyyy"), {})
 check("aanbevolen: extra stuk voor laag toerental uit een build telt als Acc 'gebruikt'",
       low_used.get("roles", {}).get("Acc", {}).get("verdict") == "gebruikt" and "laag toerental" in low_used["roles"]["Acc"].get("note", "")
       and low_used.get("used_in") == ["G_V8TT_MER_C63_Mod_1"], low_used)
+
+# R6-1: modelnaam en fabriekswaarde per auto
+check("R6-1: C63 uit de startlijst (naam + 503 pk)", rc63["model"] == C63 and rc63["model_src"] == "startlijst"
+      and rc63["hp"] == 503 and rc63["hp_src"] == "startlijst", {k: rc63.get(k) for k in ("model", "model_src", "hp", "hp_src")})
+r8 = client.get("/api/recsearch/recommended", params={"vehicle": "AUD_R8_20"}).json()
+check("R6-1: onbekende auto: naam uit de autocode, pk onbekend", r8["model"] == "Audi R8 2020" and r8["model_src"] == "autocode"
+      and r8["hp"] is None, r8)
+r = client.post("/api/recsearch/car", json={"vehicle": "AUD_R8_20", "model": "  Audi R8   V10 Plus ", "hp": "610"})
+check("R6-1: eigen modelnaam + pk bewaren", r.status_code == 200 and r.json()["model"] == "Audi R8 V10 Plus" and r.json()["model_src"] == "eigen"
+      and r.json()["hp"] == 610 and r.json()["model_default"] == "Audi R8 2020", r.text[:300])
+r8 = client.get("/api/recsearch/recommended", params={"vehicle": "aud_r8_20"}).json()
+check("R6-1: daarna in 'aanbevolen' (autocode zonder hoofdletters)", r8["model"] == "Audi R8 V10 Plus" and r8["hp"] == 610 and r8["hp_src"] == "eigen", r8)
+client.post("/api/recsearch/prefs", json={"channels": RS.DEFAULT_PREFS["channels"]})
+pf = json.loads((DATA / "audio-workbench" / "recsearch.json").read_text())
+check("R6-1: voorkeurskanalen bewaren laat de namen per auto staan", pf.get("cars", {}).get("aud_r8_20", {}).get("model") == "Audi R8 V10 Plus"
+      and pf.get("channels"), pf)
+r = client.post("/api/recsearch/car", json={"vehicle": "MER_C63AMGCoupe_16", "model": C63, "hp": 503})
+check("R6-1: gelijk aan de standaard = niets eigens bewaren", r.json()["model_src"] == "startlijst" and r.json()["hp_src"] == "startlijst"
+      and "mer_c63amgcoupe_16" not in json.loads((DATA / "audio-workbench" / "recsearch.json").read_text()).get("cars", {}), r.json())
+r = client.post("/api/recsearch/car", json={"vehicle": "MER_C63AMGCoupe_16", "hp": 650})
+check("R6-1: alleen pk aanpassen, naam blijft uit de startlijst", r.json()["model"] == C63 and r.json()["model_src"] == "startlijst"
+      and r.json()["hp"] == 650 and r.json()["hp_src"] == "eigen", r.json())
+r = client.post("/api/recsearch/car", json={"vehicle": "AUD_R8_20", "model": "", "hp": ""})
+check("R6-1: leegmaken = terug naar de standaard", r.json()["model"] == "Audi R8 2020" and r.json()["model_src"] == "autocode"
+      and r.json()["hp"] is None and "aud_r8_20" not in json.loads((DATA / "audio-workbench" / "recsearch.json").read_text()).get("cars", {}))
+check("R6-1: zonder auto of met onzin-pk -> 400", [client.post("/api/recsearch/car", json=b).status_code for b in (
+    {"model": "x"}, {"vehicle": "AUD_R8_20", "hp": 5}, {"vehicle": "AUD_R8_20", "hp": "veel"}, {"vehicle": "../x", "model": "x"})] == [400] * 4)
+client.post("/api/recsearch/car", json={"vehicle": "MER_C63AMGCoupe_16"})
 
 # ---------------------------------------------------------------- praat-detectie (ritme 3-8 Hz)
 n = SR * 20

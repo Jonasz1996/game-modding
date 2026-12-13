@@ -101,7 +101,8 @@ details.fold>summary,details#carsBox>summary{cursor:pointer;color:var(--muted);p
 <div class="panel"><div class="row"><div class="field"><label>Freesound zoekopdracht</label><input id="query" placeholder="bv. merk model 5 cylinder turbo exhaust rev acceleration"></div><div class="field"><label>Minimum duur (sec.)</label><input id="minDur" type="number" value="4"></div><div class="field"><label>Maximum duur (sec.)</label><input id="maxDur" type="number" value="300"></div><button class="primary" onclick="searchFreesound()">Zoek Freesound</button></div><details class="fold" open><summary>Resultaten</summary><div id="searchResults" class="results"></div></details></div>
 <div class="panel"><b>▶ YouTube zoeken en als WAV downloaden</b> <small>— voor eigen gebruik; gebruik alleen opnames waar je het recht toe hebt</small>
 <div class="row" style="margin-top:6px"><div class="field"><label>YouTube zoekopdracht</label><input id="ytQuery" placeholder="zoekopdracht (bv. audi r8 v10) of plak een https://-link om direct te downloaden" onkeydown="if(event.key==='Enter')searchYoutube()"></div><button class="primary" onclick="searchYoutube()">Zoek / download</button></div>
-<div class="row" style="align-items:flex-end;margin-top:4px"><div class="field" style="max-width:280px"><label>Model (voor de zoektermen)</label><input id="ytModel" placeholder="bv. BMW M3 G80" autocomplete="off"></div><label title="Standaard zoekt ModLab met 'stock' erachter: een andere uitlaat klinkt anders dan de auto in de game. Aftermarket past wel bij Sport/Race."><input type="checkbox" id="ytAfter"> ook aftermarket</label></div>
+<div class="row" style="align-items:flex-end;margin-top:4px"><div class="field" style="max-width:280px"><label>Modelnaam (per auto)</label><input id="ytModel" placeholder="bv. BMW M3 G80" autocomplete="off" title="Gebruikt in de zoektermen en per auto bewaard. Standaard uit de startlijst, anders afgeleid uit de autocode (de game-database is versleuteld en wordt niet gelezen). Leegmaken = terug naar de standaard."></div><div class="field" style="max-width:150px"><label>Fabriekswaarde (pk)</label><input id="ytHp" type="number" min="30" max="2500" step="1" placeholder="bv. 510" title="Vermogen af fabriek, per auto bewaard. Een video met duidelijk meer vermogen in de titel (bv. '983 HP') telt als getuned: −20 in de voor-score."></div><label title="Standaard zoekt ModLab met 'stock' erachter en krijgen aftermarket- en tuningvideo's strafpunten: een andere uitlaat of software klinkt anders dan de auto in de game. Aftermarket past wel bij Sport/Race."><input type="checkbox" id="ytAfter"> ook aftermarket</label></div>
+<div id="ytModelSrc" class="muted" style="font-size:12px;margin-top:2px"></div>
 <div class="muted" style="margin:4px 0">Zoektermen per rol<span id="ytStockHint"> (met 'stock' erachter)</span>: <span id="ytTerms"></span></div>
 <div id="recoCard"></div>
 <details class="fold" open><summary>Resultaten</summary><div id="ytResults" class="results"><span class="muted">Nog niet gezocht.</span></div></details></div>
@@ -336,6 +337,17 @@ const fmtDur=s=>s?Math.floor(s/60)+':'+String(Math.round(s%60)).padStart(2,'0'):
 const chip=b=>'<span class="chip '+(b.kind||'')+'">'+esc(tl(b.text,b.text_en))+'</span>';
 const scoreCls=v=>v>=70?'ok':v>=45?'':'warn';
 const ytModel=()=>($('ytModel').value||'').trim();
+const ytHp=()=>{const v=+(($('ytHp')||{}).value||0);return v>0?v:null};
+// R6-1: modelnaam en fabriekswaarde per auto (server: /api/recsearch/car), met waar ze vandaan komen
+function renderModelSrc(){const el=$('ytModelSrc');if(!el)return;const d=RS.reco||{};
+ if(!RS.veh){el.textContent=tl('Kies een auto (stap 01/02): dan worden modelnaam en pk per auto bewaard.','Choose a car (step 01/02): the model name and hp are then saved per car.');return}
+ const src=d.model_src==='eigen'?tl('Modelnaam: eigen naam, bewaard voor deze auto','Model name: own name, saved for this car'):d.model_src==='startlijst'?tl('Modelnaam uit de startlijst','Model name from the starter list'):tl('Modelnaam afgeleid uit de autocode: pas aan als die niet klopt (wordt per auto bewaard)','Model name derived from the car code: change it if it is wrong (saved per car)');
+ const hp=d.hp?(d.hp_src==='eigen'?tl('pk: eigen waarde','hp: own value'):tl('pk uit de startlijst','hp from the starter list')):tl('pk onbekend: vul de fabriekswaarde in, dan tellen video\'s met meer vermogen als getuned','hp unknown: enter the factory value, then videos with more power count as tuned');
+ el.innerHTML=esc(src)+' · '+esc(hp)+((d.model_src==='eigen'||d.hp_src==='eigen')?' <button type="button" id="ytCarReset" title="'+esc(tl('Standaard: ','Default: ')+(d.model_default||'–')+(d.hp_default?', '+d.hp_default+' pk':''))+'">'+esc(tl('standaard herstellen','restore default'))+'</button>':'')}
+async function saveCar(reset){const v=RS.veh;if(!v){renderModelSrc();return}
+ try{const d=await post('/api/recsearch/car',reset?{vehicle:v}:{vehicle:v,model:ytModel(),hp:($('ytHp').value||'').trim()});if(RS.veh!==v)return;
+  RS.reco=Object.assign(RS.reco||{},{model:d.model,model_src:d.model_src,model_default:d.model_default,hp:d.hp,hp_src:d.hp_src,hp_default:d.hp_default});
+  $('ytModel').value=d.model||'';$('ytHp').value=d.hp||'';renderModelSrc();renderTerms();renderReco()}catch(e){say('ytModelSrc',e.message,'bad')}}
 async function rsInit(){try{const c=await api('/api/recsearch/config');RS.terms=c.terms;RS.prefs=c.prefs;RS.lowBand=c.low_band;renderTerms();await refreshReco(true)}catch(e){$('ytTerms').textContent='('+e.message+')'}}
 // R5-9: turbo? uit de autolijst (aanzuiging volgens de auto-xml), anders uit de naam van de basisbank (G_V8TT..., G_I6T...)
 function isTurbo(){const e=RS.reco&&RS.reco.engine;if(e)return !!e.turbo;const b=typeof activeBank==='function'&&activeBank();return !!(b&&/^[GDE]_[A-Z]+\d+TT?[MCV]?_/.test(b.name||''))}
@@ -347,7 +359,10 @@ document.addEventListener('click',e=>{const b=e.target.closest('button[data-term
  const sfx=$('ytAfter').checked?'':' stock',q=(t.q.replace('{model}',m)+sfx).trim();
  $('ytQuery').value=q;lastYtRole=r;lastYtTerm={q,focus:t.focus||'',also:(t.also||[]).map(a=>(a.replace('{model}',m)+sfx).trim())};searchYoutube()});
 $('ytQuery').addEventListener('input',()=>{lastYtRole='';lastYtTerm=null});
-$('ytModel').addEventListener('input',()=>{$('ytModel').dataset.auto='';renderTerms()});
+$('ytModel').addEventListener('input',()=>renderTerms());
+$('ytModel').addEventListener('change',()=>saveCar(false));
+$('ytHp').addEventListener('change',()=>saveCar(false));
+document.addEventListener('click',e=>{if(e.target.id==='ytCarReset')saveCar(true)});
 $('ytAfter').addEventListener('change',()=>{$('ytStockHint').style.display=$('ytAfter').checked?'none':''});
 async function searchYoutube(){try{const q=$('ytQuery').value.trim();if(!q)throw Error('Vul een zoekopdracht of https://-link in.');
  if(/^https?:\/\//i.test(q)){say('sourceState','YouTube-link downloaden en omzetten naar WAV…');const d=await post('/api/youtube/fetch',{url:q});await loadSource(d.path,(d.title||'YouTube')+' (YouTube)',{kind:'youtube',url:d.url||q,title:d.title,channel:d.channel,query:lastYtQuery});$('ytResults').innerHTML='';return}
@@ -356,7 +371,7 @@ async function searchYoutube(){try{const q=$('ytQuery').value.trim();if(!q)throw
  // R5-9: een zoekterm kan extra zoekopdrachten meenemen (bv. ook 'POV drive'): resultaten samen, dubbele eruit
  const [d,...more]=await Promise.all([srch(q),...also.map(x=>srch(x).catch(()=>({results:[]})))]);const seen=new Set(),res=[];
  for(const x of [d,...more].flatMap(y=>y.results||[]))if(!seen.has(x.id)){seen.add(x.id);res.push(x)}
- const focus=term?term.focus:'',sc={};if(res.length){try{const p=await post('/api/recsearch/prescore',{results:res,role:lastYtRole,model:ytModel(),aftermarket:$('ytAfter').checked,focus});for(const x of p.results)sc[x.id]=x}catch(_){}}
+ const focus=term?term.focus:'',sc={};if(res.length){try{const p=await post('/api/recsearch/prescore',{results:res,role:lastYtRole,model:ytModel(),aftermarket:$('ytAfter').checked,focus,hp:ytHp(),vehicle:RS.veh||''});for(const x of p.results)sc[x.id]=x}catch(_){}}
  renderYt(res,sc,{focus,also})}catch(e){say('ytResults',e.message,'bad')}}
 function renderYt(res,sc,opt){opt=opt||{};const has=Object.keys(sc).length,list=res.map((x,i)=>({x,s:sc[x.id],i}));if(has)list.sort((a,b)=>((b.s&&b.s.score)||0)-((a.s&&a.s.score)||0)||a.i-b.i);
  const low=opt.focus==='low',forNl=lastYtRole?', voor '+lastYtRole+(low?' (laag toerental)':''):'',forEn=lastYtRole?', for '+lastYtRole+(low?' (low rpm)':''):'';
@@ -367,8 +382,9 @@ $('ytResults').addEventListener('click',e=>{const b=e.target.closest('button[dat
 // aanbevolen voor de auto uit stap 01/02 (veld 'Auto / voertuigmap'): startlijst + opnames uit eerdere builds
 async function refreshReco(force){const v=(($('vehicle')||{}).value||'').trim();if(!force&&v===RS.veh)return;RS.veh=v;
  try{const d=await api('/api/recsearch/recommended?'+new URLSearchParams({vehicle:v}));RS.reco=d;if(d.prefs)RS.prefs=d.prefs;
-  const m=$('ytModel');if(m&&d.model){if(m.value.trim()===d.model)m.dataset.auto='1';if(!m.value.trim()||m.dataset.auto==='1'){m.value=d.model;m.dataset.auto='1'}}
-  renderReco();renderTerms()}catch(e){const b=$('recoCard');if(b)b.innerHTML='<small class="warn">'+esc(e.message)+'</small>'}}
+  // R6-1: modelnaam en pk per auto van de server (eigen invoer, startlijst of autocode); zonder auto blijft vrije tekst staan
+  if(v){$('ytModel').value=d.model||'';$('ytHp').value=d.hp||''}
+  renderModelSrc();renderReco();renderTerms()}catch(e){const b=$('recoCard');if(b)b.innerHTML='<small class="warn">'+esc(e.message)+'</small>'}}
 setInterval(()=>{try{if(RS.terms&&(($('vehicle')||{}).value||'').trim()!==RS.veh)refreshReco()}catch(_){}},1500);
 const recForVid=id=>recordings.find(r=>r.origin&&r.origin.url&&r.origin.url.includes(id));
 function knownPart(r,x){return (x.start!=null?' '+(+x.start).toFixed(1)+'–'+(+x.end).toFixed(1)+' s':'')+(r==='Idle'&&x.rpm?' · '+x.rpm+' rpm':'')+(r!=='Idle'&&x.rpm_start?' · '+x.rpm_start+'→'+x.rpm_end+' rpm':'')+(x.usable?' · '+x.usable[0]+'/'+x.usable[1]:'')+(x.usable_rpm?' · '+tl('bruikbaar','usable')+' '+x.usable_rpm[0]+'–'+x.usable_rpm[1]+' rpm':'')}
@@ -955,7 +971,7 @@ function readySoon(){clearTimeout(readyTimer);readyTimer=setTimeout(()=>{try{ren
 ['input','change','click'].forEach(t=>document.addEventListener(t,readySoon,true));
 setTimeout(readySoon,900);
 /* ---------- sessie onthouden (browser) ---------- */
-const SESS_KEY='fh6.session.v1',SESS_FIELDS=['ownCopy','buildName','buildCyl','peakDb','levelStock','levelStreet','levelSport','levelRace','ytQuery','ytModel','ytAfter','query'],NOTE_IDS=['idleAnalysis','accAnalysis','decAnalysis'];
+const SESS_KEY='fh6.session.v1',SESS_FIELDS=['ownCopy','buildName','buildCyl','peakDb','levelStock','levelStreet','levelSport','levelRace','ytQuery','ytModel','ytHp','ytAfter','query'],NOTE_IDS=['idleAnalysis','accAnalysis','decAnalysis'];
 let sessReady=false,sessTimer=null;
 function saveSession(){if(!sessReady)return;try{
  const form={};for(const id of SESS_FIELDS){const e=document.getElementById(id);if(e)form[id]=e.type==='checkbox'?e.checked:e.value}

@@ -19,7 +19,11 @@ const FAKE = { query: 'x', count: 3, results: [
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   const searches = [];
-  await page.route('**/api/youtube/search**', r => { searches.push(new URL(r.request().url()).searchParams.get('q')); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FAKE) }); });
+  // R6-2: aparte nep-resultaten voor de tuning-test
+  const FAKE_TUNE = { results: [
+    { id: 'tuned000001', title: 'BMW M3 G80 750 HP Stage 2 acceleration onboard', channel: 'X', dur: 200, url: 'https://www.youtube.com/watch?v=tuned000001' },
+    { id: 'stock000001', title: 'BMW M3 G80 acceleration onboard', channel: 'X', dur: 200, url: 'https://www.youtube.com/watch?v=stock000001' }] };
+  await page.route('**/api/youtube/search**', r => { const q = new URL(r.request().url()).searchParams.get('q'); searches.push(q); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(/tuningtest/.test(q) ? FAKE_TUNE : FAKE) }); });
   await page.goto(BASE + '/fh6-audio.html');
   await page.waitForFunction(() => typeof RS !== 'undefined' && RS.terms && document.querySelectorAll('#ytTerms button').length, null, { timeout: 20000 });
   check('zoektermen: 10 knoppen (Acc 5, Idle 2, Dec 3)', await page.locator('#ytTerms button').count() === 10);
@@ -31,6 +35,8 @@ const FAKE = { query: 'x', count: 3, results: [
   await page.waitForFunction(() => document.querySelectorAll('#recoCard .result').length >= 3, null, { timeout: 8000 }).catch(() => {});
   check('aanbevolen: 3 video\'s voor de M3', await page.locator('#recoCard .result').count() === 3);
   check('model ingevuld uit de startlijst', await page.inputValue('#ytModel') === 'BMW M3 G80', await page.inputValue('#ytModel'));
+  check('R6-1: fabriekswaarde 503 pk uit de startlijst, met herkomst', await page.inputValue('#ytHp') === '503'
+        && /Modelnaam uit de startlijst · pk uit de startlijst/.test(await page.textContent('#ytModelSrc')), await page.textContent('#ytModelSrc'));
   const card = await page.textContent('#recoCard');
   check('aanbevolen: rollen met oordeel en stuk', /Acc goed 63\.8–66\.7 s/.test(card) && /Dec goed 363\.5–366\.5 s/.test(card), card.slice(0, 400));
   check('aanbevolen: aftermarket-waarschuwing bij de Speedhaus-video', /aftermarket uitlaat/.test(card));
@@ -58,6 +64,30 @@ const FAKE = { query: 'x', count: 3, results: [
   await page.click('#recoPrefsSave');
   await page.waitForFunction(() => /Mijn Kanaal/.test(document.getElementById('recoCard').textContent), null, { timeout: 5000 }).catch(() => {});
   check('voorkeurskanalen bewaard', /Acc AutoTopNL, Mijn Kanaal/.test(await page.textContent('#recoCard')));
+
+  // R6-1: eigen modelnaam per auto (bewaard op de server), en terug naar de standaard
+  await page.fill('#ytModel', 'BMW M3 Competition G80');
+  await page.dispatchEvent('#ytModel', 'change');
+  await page.waitForFunction(() => /eigen naam/.test(document.getElementById('ytModelSrc').textContent), null, { timeout: 5000 }).catch(() => {});
+  const rcar = await (await page.request.get(BASE + '/api/recsearch/recommended?vehicle=BMW_M3_21')).json();
+  check('R6-1: eigen modelnaam bewaard voor de auto', rcar.model === 'BMW M3 Competition G80' && rcar.model_src === 'eigen'
+        && /eigen naam/.test(await page.textContent('#ytModelSrc')) && /BMW M3 Competition G80/.test(await page.textContent('#recoCard')), JSON.stringify(rcar.model));
+  await page.reload();
+  await page.waitForFunction(() => typeof RS !== 'undefined' && RS.reco && RS.reco.model, null, { timeout: 20000 }).catch(() => {});
+  await page.evaluate(() => { document.getElementById('vehicle').value = 'BMW_M3_21'; });
+  await page.waitForFunction(() => RS.veh === 'BMW_M3_21' && document.getElementById('ytModel').value, null, { timeout: 8000 }).catch(() => {});
+  check('R6-1: na herladen staat de eigen naam er weer', await page.inputValue('#ytModel') === 'BMW M3 Competition G80', await page.inputValue('#ytModel'));
+  await page.click('#ytCarReset');
+  await page.waitForFunction(() => document.getElementById('ytModel').value === 'BMW M3 G80', null, { timeout: 5000 }).catch(() => {});
+  check('R6-1: "standaard herstellen" zet de naam uit de startlijst terug', await page.inputValue('#ytModel') === 'BMW M3 G80'
+        && /Modelnaam uit de startlijst/.test(await page.textContent('#ytModelSrc')) && await page.locator('#ytCarReset').count() === 0);
+  // R6-2: getunede video onder de standaardvideo, met badge
+  await page.fill('#ytQuery', 'BMW M3 G80 tuningtest');
+  await page.click('button[onclick="searchYoutube()"]');
+  await page.waitForFunction(() => document.querySelectorAll('#ytResults .result').length === 2, null, { timeout: 8000 }).catch(() => {});
+  const tt = await page.$$eval('#ytResults .result', rs => rs.map(r => r.textContent));
+  check('R6-2: getunede video (750 HP, Stage 2) onder de standaardvideo met "getuned?"', tt.length === 2 && /acceleration onboard/.test(tt[0])
+        && !/750 HP/.test(tt[0]) && /750 HP/.test(tt[1]) && /getuned\?/.test(tt[1]), tt.join(' | '));
 
   // opname laden (alsof het de AutoTopNL-video is): curve, daarna vanzelf de score
   const up = await page.request.post(BASE + '/api/uploads', { multipart: { file: { name: 'motor.wav', mimeType: 'audio/wav', buffer: fs.readFileSync(WAV) } } });
@@ -91,7 +121,7 @@ const FAKE = { query: 'x', count: 3, results: [
   await p2.goto(BASE + '/fh6-audio.html');
   await p2.waitForFunction(() => typeof RS !== 'undefined' && RS.terms && document.getElementById('recoCard').textContent.length > 10, null, { timeout: 20000 }).catch(() => {});
   const txt = await p2.textContent('#source');
-  check('EN: kaart, model, aftermarket en zoektermen vertaald', /Recommended for this car/.test(txt) && /Model \(for the search terms\)/.test(txt)
+  check('EN: kaart, model, aftermarket en zoektermen vertaald', /Recommended for this car/.test(txt) && /Model name \(per car\)/.test(txt) && /Factory power \(hp\)/.test(txt)
         && /also aftermarket/.test(txt) && /Search terms per role/.test(txt) && /with 'stock' appended/.test(txt), txt.slice(0, 600));
   check('EN: geen Nederlandse kaarttekst', !/Aanbevolen voor deze auto|Voorkeurskanalen|Kies of importeer/.test(txt));
   check('EN: knop "gentle pull 1000–3500 rpm"', /gentle pull 1000–3500 rpm/.test(await p2.textContent('#ytTerms')));
