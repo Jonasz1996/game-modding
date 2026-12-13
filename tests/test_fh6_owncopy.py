@@ -261,6 +261,23 @@ def test_app():
     assert "Eigen kopie:" in eff["text"]
     assert not (pe / "G_I6TM_Test_Mod_1_Eng.zip").exists(), "dry run schrijft niets"
 
+    # R5: echt installeren werkt de autolijst bij (auto-record + engsynth), zonder 'Scan autolijst'
+    jc = tmp / "data" / "jobs" / "aaaaaaaaaaa2" / "cfg" / "out" / "mediapc" / "Audio" / "ModularCars"
+    jc.mkdir(parents=True)
+    (jc / "CAR_A-Engine.xml").write_bytes(car_xml(["G_I6TM_Test_Mod_1_Eng"] * 3, ["CAR_A_Exh"] * 3, ["CAR_A_Int"] * 3))
+    r = c.post("/api/game/install", json={"job_id": "aaaaaaaaaaa2", "dry_run": False, "manifest": False})
+    assert r.status_code == 200, r.text
+    idx = json.loads((tmp / "data" / "cars" / "index.json").read_text())
+    car_a = next(x for x in idx["cars"] if x["code"] == "CAR_A")
+    assert car_a["Engine_Race"] == "G_I6TM_Test_Mod_1_Eng", car_a
+    assert "G_I6TM_Test_Mod_1_Eng" in {p["name"] for p in car_a["parts"]}
+    assert idx["engsynth"]["g_i6tm_test_mod_1_eng"]["zip"]["mediapc"]["file"] == "G_I6TM_Test_Mod_1_Eng.zip"
+    assert c.post("/api/game/restore", json={"id": r.json()["backup"]}).status_code == 200
+    idx = json.loads((tmp / "data" / "cars" / "index.json").read_text())
+    car_a = next(x for x in idx["cars"] if x["code"] == "CAR_A")
+    assert car_a["Engine_Race"] == "CAR_AR_Eng", "terugzetten werkt de autolijst ook bij"
+    assert "g_i6tm_test_mod_1_eng" not in idx["engsynth"], "verwijderde bank weg uit de autolijst"
+
     # idempotent: opnieuw toepassen maakt niets dubbel
     pv3 = c.post("/api/owncopy/preview", json={"scope": "all", "include_encrypted": True}).json()["summary"]
     assert pv3["todo"] == 0 and pv3["done"] == 2 and pv3["skipped"] == 1, pv3

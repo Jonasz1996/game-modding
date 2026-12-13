@@ -1064,9 +1064,15 @@ def register(app, C):
                 "outtmpl": str(tmp / f"yt{vid}.%(ext)s"), "match_filter": ydl_mod.utils.match_filter_func(f"duration <= {max_min * 60}")}
 
         def run():
-            with ydl_mod.YoutubeDL(opts) as ydl:
-                inf = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
-                return inf, (ydl.prepare_filename(inf) if inf else None)
+            for attempt in range(3):  # YouTube geeft soms een tijdelijke 403 op de audiostream: opnieuw lukt meestal
+                try:
+                    with ydl_mod.YoutubeDL(opts) as ydl:
+                        inf = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
+                        return inf, (ydl.prepare_filename(inf) if inf else None)
+                except Exception as e:
+                    if attempt == 2 or "403" not in str(e):
+                        raise
+                    time.sleep(1.5 * (attempt + 1))
         try:
             info, src = with_deadline(run, YT_FETCH_S, "YouTube downloaden")
         except HTTPException:
