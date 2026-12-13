@@ -37,6 +37,18 @@ SECTIONS = {
     "cars": {"label": "car-zips (media/Cars + mediapc/Cars)", "paths": ["media/Cars", "mediapc/Cars"], "default": False},
 }
 BACKUP_DIR = "ModLab-backups"
+# Gerichte back-ups (en herstel) mogen alleen hier komen: mediapc/ en de bestanden van Universal Radio (fh6_radio)
+# naast forzahorizon6.exe. Nooit de game-exe of andere bestanden in de hoofdmap.
+ROOT_EXTRA_FILES = {"version.dll"}
+ROOT_EXTRA_DIRS = ("fh6-radio/",)
+
+
+def partial_path_ok(rel):
+    parts = rel.split("/")
+    if not rel or ".." in parts or "" in parts:
+        return False
+    low = rel.lower()
+    return low.startswith("mediapc/") or low in ROOT_EXTRA_FILES or low.startswith(ROOT_EXTRA_DIRS)
 ID_RE = re.compile(r"\d{8}_\d{6}(_\d+)?")
 SKIP = (".modlab-part",)
 
@@ -164,8 +176,8 @@ def register(app, C):
         tfs, root, _ = target()
         rels = list(dict.fromkeys("/".join(x for x in r.split("/") if x) for r in rels))
         for r in rels:
-            if ".." in r.split("/") or not r.lower().startswith("mediapc/"):
-                raise HTTPException(400, f"gerichte back-up alleen voor bestanden in mediapc/: {r}")
+            if not partial_path_ok(r):
+                raise HTTPException(400, f"gerichte back-up alleen voor bestanden in mediapc/ (of Universal Radio): {r}")
         bid = new_id(tfs, root)
         base = G.join(root, bid)
         man = {"id": bid, "kind": "partial", "label": label or "", "auto": auto, "created": time.time(),
@@ -288,8 +300,7 @@ def register(app, C):
 
     def allowed(man, rel):
         if partial(man):
-            return rel.lower() in {p.lower() for p in man.get("paths", [])} and rel.lower().startswith("mediapc/") \
-                and ".." not in rel.split("/")
+            return rel.lower() in {p.lower() for p in man.get("paths", [])} and partial_path_ok(rel)
         return in_sections(rel, man.get("sections", []))
 
     def current_files(g, man):

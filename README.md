@@ -61,6 +61,13 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   niets). Tot 9 kaarten per pagina. **Menu-mod uit een zip**: een zelf gedownloade menu-mod (bv. Endgame Mod Menu)
   ongewijzigd in `mediapc` zetten en weer verwijderen, met back-up; alleen XML/XAML/swatchbin, dll/exe geweigerd.
   Test: `python tests/test_fh6_addon.py`.
+- **FH6 Radio** (`plugins/fh6_radio.py`, `ui/fh6-radio.html`): installeert de mod **FH6 Universal Radio** (g0ldyy,
+  Nexus 215, GPLv3): eigen radiozender via Streamer Mode met YouTube-links, internetradio, eigen muziek, Spotify en
+  Jellyfin (dashboard op poort 8420 van de game-pc). Versie 1.1.10 zit ongewijzigd in `vendor/universal-radio/` met
+  licentie en bronlink; een nieuwere release-zip upload je op de pagina. Zet `version.dll` en `fh6-radio/` naast
+  `forzahorizon6.exe` via de game-bron, met gerichte back-up op de game-pc, weigert als de game draait, vervangt een
+  `version.dll` van een andere mod alleen na bevestiging en laat `fh6-radio/config.toml` (jouw instellingen) staan.
+  Verwijderen haalt de bestanden weer weg (optie: alles opruimen). Test: `python tests/test_fh6_radio.py`.
 - **FH6 Paint jobs** (`plugins/fh6_livery.py`, `plugins/fh6_livery_format.py`, `plugins/fh6_livery_planner.py`,
   `ui/fh6-livery.html`): leest via de game-bron de onversleutelde zips in `media/Livery` (Grub-bundles).
   **Bibliotheek**: alle vinyl-vormen (`Vinyls.zip`, 2D-meshes → SVG, per set, eigen kleur) en decals (`Decals.zip`,
@@ -120,10 +127,12 @@ Gewone zip-methodes (Stored, Deflate, Deflate64, BZip2, LZMA, Zstandard) worden 
 │   ├── fh6_tuning.py       # tuning-blad per auto uit de telemetrie (geen game-bestanden)
 │   ├── fh6_settings.py     # game-instellingen: grafisch menu/FOV, weer, tijd, rendering (met back-up)
 │   ├── fh6_addon.py        # eigen pauzetab en pauzepagina's (op de Season Changer), met back-up
+│   ├── fh6_radio.py        # Universal Radio-mod installeren/verwijderen (version.dll + fh6-radio/), met back-up
 │   ├── fh6_livery*.py      # paint jobs: bibliotheek (Grub-bundles), vinyl-planner, eigen decals
 │   └── reshade.py
 ├── ui/                 # statische frontend (fh6-audio.html is de hoofdpagina voor audio)
 ├── vendor/fh6synth/    # CLI-tool, in de container gekopieerd naar /app/tools/fh6synth
+├── vendor/universal-radio/ # release-zip FH6 Universal Radio 1.1.10 (GPLv3, LICENSE + SOURCE.md)
 ├── tests/              # rooktest (python tests/smoke_test.py)
 ├── Dockerfile
 ├── docker-compose.yaml
