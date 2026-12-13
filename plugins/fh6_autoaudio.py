@@ -3,7 +3,7 @@
 Stappen (achtergrondtaak, voortgang via /api/autoaudio/jobs/{id}):
   1. auto     — autogegevens uit de game-index; de lokale AI (optioneel) maakt er de echte auto/motor en
                 zoekopdrachten van (bv. TOY_SupraRZHE_98 -> "Toyota Supra MK4 RZ 2JZ-GTE"). Zonder AI: regels.
-  2. zoeken   — YouTube; video's van 1-10 min; AI (optioneel) beoordeelt de titels (stock/getuned/onboard/muziek),
+  2. zoeken   — YouTube; video's van 1-15 min; AI (optioneel) beoordeelt de titels (stock/getuned/onboard/muziek),
                 anders trefwoordregels. Max. 3 video's verder.
   3. ophalen  — downloaden + opnamescore (bestaande RPM-analyse) per video.
   4. knippen  — beste Idle/Acc/Dec over alle video's; Acc/Dec alleen als genoeg cycli bruikbaar zijn (anders het
@@ -30,7 +30,7 @@ NAME = "Automatische audiomod"
 OPS = []
 
 MAX_VIDEOS = 3
-MIN_DUR, MAX_DUR = 60, 10 * 60      # langer: de opnamescore heeft dan >1,6 GB RAM nodig (CT 130 heeft 2 GB)
+MIN_DUR, MAX_DUR = 60, 15 * 60      # langer: de opnamescore heeft dan te veel RAM nodig (CT 130 heeft 4 GB)
 MIN_USABLE = 8          # minimaal aantal bruikbare cycli voor een Acc/Dec-stuk
 MAX_EXTRA = 3
 LEVELS = ["Stock", "Street", "Sport"]
@@ -346,7 +346,7 @@ def register(app, C):
                         results.append(r)
             results = [r for r in results if not r.get("dur") or MIN_DUR <= r["dur"] <= MAX_DUR]
             if not results:
-                raise HTTPException(404, "geen bruikbare video's gevonden (1-10 min)")
+                raise HTTPException(404, "geen bruikbare video's gevonden (1-15 min)")
             for r in results:
                 r["rule"] = title_score(r, mw, j["wish"], year)
             results.sort(key=lambda r: -r["rule"])
