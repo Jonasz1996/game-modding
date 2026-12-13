@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · Telemetrie 2.0</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1300px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}h3{font-size:14px;margin:12px 0 6px;color:var(--ac)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 9px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+button.mini{padding:2px 8px;font-size:12px}button.on{border-color:var(--ac);color:var(--ac)}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+tr.sel td{background:#2a1e1a}tbody.click tr{cursor:pointer}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:12px}@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.mapbox{position:relative;background:#0b0a10;border:1px solid var(--line);border-radius:10px;overflow:hidden;aspect-ratio:1/1}
+.mapbox canvas{width:100%;height:100%;display:block;cursor:grab}
+.legend{position:absolute;left:8px;bottom:8px;background:#000a;border-radius:6px;padding:3px 8px;font-size:12px}
+.kpi{display:flex;gap:18px;flex-wrap:wrap}.kpi div b{display:block;font-size:20px}
+.note{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0;font-size:13px}
+.dpos{color:var(--bad)}.dneg{color:var(--ok)}
+</style></head><body><main>
+<div class="top"><div><h1>⏱️ <span data-i18n="title"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
+<div class="row"><span id="langsw"></span><a href="/fh6.html" data-i18n="back"></a></div></div>
+
+<div class="section">
+ <div class="row" style="justify-content:space-between"><div class="kpi" id="kpi"></div>
+ <div class="row"><a href="/fh6-dash.html" target="_blank"><button class="pri" data-i18n="openDash"></button></a><button id="bend" data-i18n="endSession"></button></div></div>
+ <small id="livemsg" class="muted"></small>
+</div>
+
+<div class="section">
+ <h2>🏁 <span data-i18n="gateT"></span></h2>
+ <small data-i18n="gateHelp"></small>
+ <div class="row" style="margin-top:8px"><label><span data-i18n="gateW"></span> <input type="number" id="gw" value="15" min="3" max="100" style="width:70px"> m</label>
+ <button id="bgate" class="pri" data-i18n="gateHere"></button><button id="bgclear" data-i18n="gateClear"></button><span id="gmsg"></span></div>
+</div>
+
+<div class="grid">
+ <div>
+  <div class="mapbox"><canvas id="map" width="1024" height="1024"></canvas><div class="legend" id="legend"></div></div>
+  <div class="row" style="margin-top:6px"><label><span data-i18n="season"></span> <select id="season"><option value="Spring" data-i18n="Spring"></option><option value="Summer" data-i18n="Summer"></option><option value="Autumn" data-i18n="Autumn"></option><option value="Winter" data-i18n="Winter"></option></select></label>
+   <label><span data-i18n="detail"></span> <select id="lvl"><option value="0">1</option><option value="1">4</option><option value="2">16</option></select></label>
+   <label><span data-i18n="colorBy"></span> <select id="colorby"><option value="speed" data-i18n="cSpeed"></option><option value="lap" data-i18n="cLap"></option></select></label>
+   <label class="row"><input type="checkbox" id="follow" checked> <span data-i18n="follow"></span></label>
+   <button id="bfit" class="mini" data-i18n="fitView"></button><button id="bcal" class="mini" data-i18n="calibrate"></button></div>
+  <div id="calbox" class="section" hidden>
+   <h3 data-i18n="calT"></h3><div class="note" data-i18n-html="calHelp"></div>
+   <div class="row"><button id="bpos" data-i18n="usePos"></button><label>X <input id="cx" type="number" style="width:110px"></label><label>Z <input id="cz" type="number" style="width:110px"></label><span id="calmsg" class="muted"></span></div>
+   <table><thead><tr><th>X</th><th>Z</th><th>u</th><th>v</th><th></th></tr></thead><tbody id="calpts"></tbody></table>
+   <div class="row" style="margin-top:6px"><button id="bcalsave" class="pri" data-i18n="calSave"></button><span id="calfit" class="muted"></span></div>
+  </div>
+ </div>
+ <div>
+  <div class="section" style="margin-top:0">
+   <h2 data-i18n="sessT"></h2>
+   <table><thead><tr><th data-i18n="when"></th><th data-i18n="car"></th><th>km</th><th data-i18n="laps"></th></tr></thead><tbody id="sess" class="click"></tbody></table>
+  </div>
+  <div class="section" id="detail" hidden></div>
+  <div class="section"><h2 data-i18n="bestsT"></h2><table><tbody id="bests"></tbody></table></div>
+ </div>
+</div>
+
+<script>
+I18N.add({
+ title:{nl:'Telemetrie 2.0',en:'Telemetry 2.0'},
+ subtitle:{nl:'Live dashboard voor je telefoon, rondetijden met delta, ritten en je gereden lijn op de kaart',en:'Live dashboard for your phone, lap times with delta, drives and your driven line on the map'},
+ back:{nl:'← FH6-plugins',en:'← FH6 plugins'},
+ openDash:{nl:'📱 Dashboard openen',en:'📱 Open dashboard'},endSession:{nl:'Rit afsluiten',en:'End drive'},
+ waiting:{nl:'Wacht op telemetrie: zet in FH6 "Data Out" aan (IP van de ModLab-server, poort {p}). Raakt geen gamebestanden.',en:'Waiting for telemetry: turn on "Data Out" in FH6 (IP of the ModLab server, port {p}). Touches no game files.'},
+ k_speed:{nl:'Snelheid',en:'Speed'},k_lap:{nl:'Ronde',en:'Lap'},k_delta:{nl:'Delta',en:'Delta'},k_dist:{nl:'Deze rit',en:'This drive'},k_car:{nl:'Auto',en:'Car'},
+ gateT:{nl:'Start/finish-lijn (vrije wereld)',en:'Start/finish line (free roam)'},
+ gateHelp:{nl:'In een race telt de game de rondes zelf. In de vrije wereld: rij naar de plek waar je ronde begint en klik op de knop terwijl je rijdt; de lijn staat dwars op je rijrichting. Elke keer dat je er in dezelfde richting overheen rijdt, telt een ronde.',en:'In a race the game counts the laps itself. In free roam: drive to where your lap starts and click the button while driving; the line is across your driving direction. Each time you cross it in the same direction, a lap counts.'},
+ gateW:{nl:'Breedte (halve)',en:'Width (half)'},gateHere:{nl:'Lijn hier zetten',en:'Set line here'},gateClear:{nl:'Lijn weghalen',en:'Remove line'},
+ gateOn:{nl:'Lijn staat op X {x}, Z {z}',en:'Line is at X {x}, Z {z}'},gateOff:{nl:'Geen lijn',en:'No line'},
+ season:{nl:'Seizoen',en:'Season'},Spring:{nl:'Lente',en:'Spring'},Summer:{nl:'Zomer',en:'Summer'},Autumn:{nl:'Herfst',en:'Autumn'},Winter:{nl:'Winter',en:'Winter'},
+ detail:{nl:'Tegels',en:'Tiles'},colorBy:{nl:'Kleur',en:'Colour'},cSpeed:{nl:'snelheid',en:'speed'},cLap:{nl:'ronde',en:'lap'},follow:{nl:'live volgen',en:'follow live'},
+ fitView:{nl:'Passend',en:'Fit'},calibrate:{nl:'Kaart ijken',en:'Calibrate map'},
+ calT:{nl:'Kaart ijken',en:'Calibrate map'},
+ calHelp:{nl:'De game geeft je positie in meters (X/Z), maar hoe dat op de kaart valt, is niet bekend. Rij naar een herkenbare plek (kruispunt, brug, kaap), klik op "Mijn positie" en klik daarna op die plek op de kaart. Twee punten ver uit elkaar zijn genoeg; met drie of meer wordt het nauwkeuriger. Zonder ijking zie je je lijn zonder kaart eronder.',en:'The game gives your position in metres (X/Z), but how that falls on the map is not known. Drive to a recognisable spot (junction, bridge, cape), click "My position" and then click that spot on the map. Two points far apart are enough; three or more is more accurate. Without calibration you see your line without the map underneath.'},
+ usePos:{nl:'Mijn positie',en:'My position'},clickMap:{nl:'klik nu op de kaart',en:'now click on the map'},calSave:{nl:'IJking opslaan',en:'Save calibration'},
+ calFit:{nl:'{n} punten, afwijking {e} px',en:'{n} points, error {e} px'},noCal:{nl:'Kaart nog niet geijkt: lijn zonder kaart.',en:'Map not calibrated yet: line without map.'},
+ sessT:{nl:'Ritten',en:'Drives'},when:{nl:'Wanneer',en:'When'},car:{nl:'Auto',en:'Car'},laps:{nl:'Rondes',en:'Laps'},active:{nl:'nu',en:'now'},
+ lapsT:{nl:'Rondes',en:'Laps'},time:{nl:'Tijd',en:'Time'},delta:{nl:'Delta',en:'Delta'},best:{nl:'beste',en:'best'},partial:{nl:'deels',en:'partial'},
+ csv:{nl:'CSV',en:'CSV'},del:{nl:'Verwijderen',en:'Delete'},confirmDel:{nl:'Deze rit verwijderen?',en:'Delete this drive?'},
+ topSpeed:{nl:'Top',en:'Top'},driveTime:{nl:'Rijtijd',en:'Driving time'},
+ bestsT:{nl:'Beste rondes',en:'Best laps'},src_gate:{nl:'eigen lijn',en:'own line'},src_race:{nl:'race',en:'race'},
+ noSess:{nl:'Nog geen ritten.',en:'No drives yet.'},
+});
+const T=(k,v)=>I18N.t(k,v);const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function errText(d){if(d&&typeof d==='object'&&(d.nl||d.en))return I18N.pick(d.nl,d.en);return I18N.err(String(d))}
+async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error(errText((j&&j.detail)||t||String(r.status)));return j}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+const fmtT=s=>{if(s==null)return'–';const m=Math.floor(s/60),x=s-m*60;return (m?m+':'+(x<10?'0':''):'')+x.toFixed(3)};
+const carTxt=c=>c?(c.name||c.car_name?(c.name||c.car_name)+' · ':'')+'#'+c.ordinal+' '+c.class+' '+c.pi:'–';
+$('langsw').innerHTML=I18N.switcher();I18N.apply();
+
+// ------------------------------------------------ kaart
+const cv=$('map'),ctx=cv.getContext('2d');const N=1024;
+let CAL={points:[],fit:null,season:'Summer'},LIVE=null,SESS=null,SEL=null,tiles={},view={s:1,x:0,y:0},calMode=false,pending=null;
+function w2m(x,z){const m=CAL.fit&&CAL.fit.m;if(!m)return null;return [(m[0][0]*x+m[0][1]*z+m[0][2])*N,(m[1][0]*x+m[1][1]*z+m[1][2])*N]}
+let auto=null;// zonder ijking: eigen schaal uit de punten
+function autoFrom(pts){if(!pts.length)return null;let a=1e9,b=-1e9,c=1e9,d=-1e9;for(const p of pts){a=Math.min(a,p[0]);b=Math.max(b,p[0]);c=Math.min(c,p[1]);d=Math.max(d,p[1])}const s=0.9*N/Math.max(b-a,d-c,50);return {s,ox:N/2-(a+b)/2*s,oy:N/2+(c+d)/2*s}}
+function P(x,z){const q=w2m(x,z);if(q)return q;if(!auto)return [N/2,N/2];return [auto.ox+x*auto.s,auto.oy-z*auto.s]}
+function loadTiles(){
+ tiles={};if(!CAL.fit)return draw();const lv=+$('lvl').value,n=2**lv,season=$('season').value;
+ for(let r=0;r<n;r++)for(let c=0;c<n;c++){const im=new Image();im.onload=draw;im.onerror=()=>{};im.src=`/api/map/tile.png?season=${season}&tile=${lv}-${r}-${c}&max=${lv?512:1024}`;tiles[`${r}-${c}`]={im,r,c,n}}
+}
+function speedCol(v){const t=Math.max(0,Math.min(1,v/250));return `hsl(${220-220*t},90%,55%)`}
+function draw(){
+ ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#0b0a10';ctx.fillRect(0,0,N,N);
+ ctx.setTransform(view.s,0,0,view.s,view.x,view.y);
+ for(const k in tiles){const t=tiles[k];if(t.im.complete&&t.im.naturalWidth)ctx.drawImage(t.im,t.c*N/t.n,t.r*N/t.n,N/t.n,N/t.n)}
+ const lw=2.5/view.s;
+ const line=(pts,colFn)=>{for(let i=1;i<pts.length;i++){if(Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1])>150)continue;const a=P(pts[i-1][0],pts[i-1][1]),b=P(pts[i][0],pts[i][1]);ctx.strokeStyle=colFn(i);ctx.lineWidth=lw;ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke()}};
+ if(SEL){
+  if($('colorby').value==='lap'&&SEL.laps.length){const cols=['#ff7a3c','#5fd0ff','#9be564','#ff5fa2','#ffd35f','#b38cff'];
+   SEL.laps.forEach((l,i)=>line(l.xy,()=>cols[i%cols.length]))}
+  else line(SEL.points,i=>speedCol(SEL.points[i][2]));
+ }
+ if(LIVE&&LIVE.tail&&(!SEL||SEL.id===(LIVE.session||{}).id)){line(LIVE.tail,i=>speedCol(LIVE.tail[i][2]));
+  if(LIVE.pos){const q=P(LIVE.pos.x,LIVE.pos.z);ctx.fillStyle='#fff';ctx.strokeStyle='#ff7a3c';ctx.lineWidth=3/view.s;ctx.beginPath();ctx.arc(q[0],q[1],7/view.s,0,7);ctx.fill();ctx.stroke()}}
+ if(G&&G.gate){const g=G.gate,h=g.half||15,a=P(g.x+g.hz*h,g.z-g.hx*h),b=P(g.x-g.hz*h,g.z+g.hx*h);ctx.strokeStyle='#fff';ctx.lineWidth=4/view.s;ctx.setLineDash([6/view.s,4/view.s]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();ctx.setLineDash([])}
+ if(calMode)for(const p of CAL.points){ctx.fillStyle='#ffc45e';ctx.beginPath();ctx.arc(p.u*N,p.v*N,6/view.s,0,7);ctx.fill()}
+ $('legend').textContent=CAL.fit?'0 → 250 km/h':T('noCal');
+}
+let G=null;
+// zoomen/schuiven
+let drag=null;
+cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect(),mx=(e.clientX-r.left)/r.width*N,my=(e.clientY-r.top)/r.height*N,f=e.deltaY<0?1.25:0.8;const s=Math.max(1,Math.min(32,view.s*f));const k=s/view.s;view.x=mx-(mx-view.x)*k;view.y=my-(my-view.y)*k;view.s=s;if(s===1){view.x=0;view.y=0}$('follow').checked=false;draw()},{passive:false});
+cv.addEventListener('mousedown',e=>{drag={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y,moved:false}});
+window.addEventListener('mousemove',e=>{if(!drag)return;const r=cv.getBoundingClientRect(),k=N/r.width;const dx=(e.clientX-drag.x)*k,dy=(e.clientY-drag.y)*k;if(Math.abs(dx)+Math.abs(dy)>4)drag.moved=true;view.x=drag.vx+dx;view.y=drag.vy+dy;draw()});
+window.addEventListener('mouseup',e=>{if(drag&&!drag.moved&&calMode)calClick(e);drag=null});
+function calClick(e){const r=cv.getBoundingClientRect(),px=(e.clientX-r.left)/r.width*N,py=(e.clientY-r.top)/r.height*N;const u=(px-view.x)/view.s/N,v=(py-view.y)/view.s/N;
+ const x=parseFloat($('cx').value),z=parseFloat($('cz').value);if(!isFinite(x)||!isFinite(z)){$('calmsg').textContent='X/Z?';return}
+ CAL.points.push({x,z,u:+u.toFixed(5),v:+v.toFixed(5)});$('cx').value='';$('cz').value='';$('calmsg').textContent='';renderCal();draw()}
+function renderCal(){$('calpts').innerHTML=CAL.points.map((p,i)=>`<tr><td>${p.x.toFixed(1)}</td><td>${p.z.toFixed(1)}</td><td>${p.u.toFixed(3)}</td><td>${p.v.toFixed(3)}</td><td><button class="mini" data-i="${i}">✕</button></td></tr>`).join('');
+ $('calpts').querySelectorAll('button').forEach(b=>b.onclick=()=>{CAL.points.splice(+b.dataset.i,1);renderCal();draw()});
+ $('calfit').textContent=CAL.fit?T('calFit',{n:CAL.fit.n,e:(CAL.fit.rms*N).toFixed(1)}):''}
+$('bcal').onclick=()=>{calMode=!calMode;$('calbox').hidden=!calMode;$('bcal').classList.toggle('on',calMode);if(calMode){view={s:1,x:0,y:0};$('follow').checked=false}renderCal();draw()};
+$('bpos').onclick=()=>{if(LIVE&&LIVE.pos){$('cx').value=LIVE.pos.x;$('cz').value=LIVE.pos.z;$('calmsg').textContent=T('clickMap')}};
+$('bcalsave').onclick=async()=>{try{CAL=await post('/api/tele/mapcal',{points:CAL.points,season:$('season').value});renderCal();loadTiles()}catch(e){$('calfit').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('season').onchange=loadTiles;$('lvl').onchange=loadTiles;$('colorby').onchange=draw;
+$('bfit').onclick=()=>{view={s:1,x:0,y:0};const pts=SEL?SEL.points:(LIVE&&LIVE.tail)||[];if(pts.length&&CAL.fit){let a=1e9,b=-1e9,c=1e9,d=-1e9;for(const p of pts){const q=P(p[0],p[1]);a=Math.min(a,q[0]);b=Math.max(b,q[0]);c=Math.min(c,q[1]);d=Math.max(d,q[1])}const s=Math.max(1,Math.min(32,0.85*N/Math.max(b-a,d-c,20)));view={s,x:N/2-(a+b)/2*s,y:N/2-(c+d)/2*s}}draw()};
+
+// ------------------------------------------------ live
+async function live(){
+ try{LIVE=await api('/api/tele/live?tail=1500');
+  const L=LIVE.lap;
+  if(!LIVE.car){$('kpi').innerHTML='';$('livemsg').textContent=T('waiting',{p:(LIVE.status||{}).port||5685})}
+  else{$('livemsg').textContent='';
+   $('kpi').innerHTML=`<div><small>${esc(T('k_car'))}</small><b>${esc(carTxt(LIVE.car))}</b></div><div><small>${esc(T('k_speed'))}</small><b>${LIVE.speed_kmh} km/h</b></div>`+
+    `<div><small>${esc(T('k_lap'))}</small><b>${L?fmtT(L.time):'–'}</b></div><div><small>${esc(T('k_delta'))}</small><b class="${L&&L.delta>0?'dpos':'dneg'}">${L&&L.delta!=null?(L.delta>0?'+':'')+L.delta.toFixed(2):'–'}</b></div>`+
+    `<div><small>${esc(T('k_dist'))}</small><b>${LIVE.session?LIVE.session.dist_km+' km':'–'}</b></div>`;
+   if(!SEL||SEL.id===(LIVE.session||{}).id){auto=CAL.fit?null:autoFrom(LIVE.tail||[]);
+    if($('follow').checked&&LIVE.pos&&view.s>1){const q=P(LIVE.pos.x,LIVE.pos.z);view.x=N/2-q[0]*view.s;view.y=N/2-q[1]*view.s}draw()}}
+ }catch(e){$('livemsg').textContent=e.message}
+ setTimeout(live,LIVE&&LIVE.car&&LIVE.age_s<3?500:2000)}
+
+// ------------------------------------------------ ritten
+async function loadSess(){
+ const l=await api('/api/tele/sessions');
+ $('sess').innerHTML=l.map(s=>`<tr data-id="${esc(s.id)}" class="${SEL&&SEL.id===s.id?'sel':''}"><td>${esc(I18N.date(s.start))}${s.active?` <span class="ok">● ${esc(T('active'))}</span>`:''}</td><td>${esc(carTxt({...s.car,car_name:s.car_name}))}</td><td>${s.dist_km}</td><td>${s.laps}${s.best_lap?' · '+fmtT(s.best_lap):''}</td></tr>`).join('')||`<tr><td class="muted">${esc(T('noSess'))}</td></tr>`;
+ $('sess').querySelectorAll('tr[data-id]').forEach(tr=>tr.onclick=()=>openSess(tr.dataset.id))}
+async function openSess(id){
+ SEL=await api('/api/tele/sessions/'+id);auto=CAL.fit?null:autoFrom(SEL.points);view={s:1,x:0,y:0};$('follow').checked=false;
+ const d=$('detail');d.hidden=false;
+ d.innerHTML=`<h2>${esc(I18N.date(SEL.start))}</h2><div class="kpi"><div><small>km</small><b>${(SEL.dist_m/1000).toFixed(2)}</b></div><div><small>${esc(T('topSpeed'))}</small><b>${Math.round(SEL.max_kmh)} km/h</b></div><div><small>${esc(T('driveTime'))}</small><b>${Math.round(SEL.drive_s/60)} min</b></div></div>`+
+  (SEL.laps.length?`<h3>${esc(T('lapsT'))}</h3><table><thead><tr><th>#</th><th>${esc(T('time'))}</th><th>${esc(T('delta'))}</th><th></th></tr></thead><tbody>`+SEL.laps.map(l=>`<tr><td>${l.n}</td><td>${fmtT(l.time)}${l.best?` <span class="ok">★ ${esc(T('best'))}</span>`:''}</td><td class="${l.delta>0?'dpos':'dneg'}">${l.delta!=null?(l.delta>0?'+':'')+l.delta.toFixed(3):''}</td><td><small>${esc(T('src_'+l.source))}${l.partial?' · '+esc(T('partial')):''}</small></td></tr>`).join('')+'</tbody></table>':'')+
+  `<div class="row" style="margin-top:8px"><a href="/api/tele/sessions/${esc(id)}/csv"><button class="mini">${esc(T('csv'))}</button></a><button class="mini" id="bdel">${esc(T('del'))}</button></div>`;
+ $('bdel').onclick=async()=>{if(!confirm(T('confirmDel')))return;await post(`/api/tele/sessions/${id}/delete`);SEL=null;d.hidden=true;loadSess();draw()};
+ loadSess();draw()}
+async function loadBests(){
+ const l=await api('/api/tele/bests');
+ $('bests').innerHTML=l.map(b=>`<tr><td>${fmtT(b.time)}</td><td>${esc(carTxt({...(b.car||{}),car_name:b.car_name}))}</td><td><small>${esc(T('src_'+b.source))}</small></td><td><button class="mini" data-k="${esc(b.key)}">✕</button></td></tr>`).join('')||'<tr><td class="muted">–</td></tr>';
+ $('bests').querySelectorAll('button').forEach(b=>b.onclick=async()=>{await post('/api/tele/bests/delete',{key:b.dataset.k});loadBests()})}
+async function loadGate(){G=await api('/api/tele/gate');$('gmsg').textContent=G.gate?T('gateOn',{x:G.gate.x,z:G.gate.z}):T('gateOff');draw()}
+$('bgate').onclick=async()=>{try{await post('/api/tele/gate',{half:+$('gw').value});loadGate()}catch(e){$('gmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('bgclear').onclick=async()=>{await post('/api/tele/gate',{clear:true});loadGate()};
+$('bend').onclick=async()=>{await post('/api/tele/session/end');loadSess()};
+I18N.onchange(()=>{loadSess();loadBests();loadGate();if(SEL)openSess(SEL.id)});
+(async()=>{CAL=await api('/api/tele/mapcal');$('season').value=CAL.season||'Summer';renderCal();loadTiles();loadSess();loadBests();loadGate();live();setInterval(()=>{loadSess();loadBests()},15000)})();
+</script></main></body></html>
