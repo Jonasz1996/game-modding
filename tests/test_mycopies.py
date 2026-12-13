@@ -59,6 +59,8 @@ def main():
     c = TestClient(modlab.app)
 
     assert c.get("/api/mycopies").json()["items"] == [], "nog niets"
+    pl = c.get("/api/plugins")   # webronde 3 punt 4: was 500 door audio_workbench zonder OPS
+    assert pl.status_code == 200 and any(p["ID"] == "audio_workbench" and p["OPS"] == [] for p in pl.json()), pl.text
     c.post("/api/cars/scan")
     for _ in range(100):
         if c.get("/api/cars/scan").json()["state"] != "running":
