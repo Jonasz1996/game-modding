@@ -9,6 +9,12 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+
+def raw_text(p):
+    """Tekst zonder regeleinde-omzetting (Path.read_text(newline=) bestaat pas vanaf Python 3.13)."""
+    with open(p, encoding="utf-8", newline="") as f:
+        return f.read()
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -136,7 +142,7 @@ def main():
     assert prof[1]["name"] == "LogitechG923 PS4"
     body = {"kind": "ffb", "profile": "ControllerFFB-0X046DC266.ini", "edits": {"RoadFeelScaleAsphalt": "0.8"}}
     c.post("/api/handling/install", json={**body, "dry_run": False}).raise_for_status()
-    w = (game / "mediapc" / "wheeltunablesettingspc" / "ControllerFFB-0X046DC266.ini").read_text(newline="")
+    w = raw_text((game / "mediapc" / "wheeltunablesettingspc" / "ControllerFFB-0X046DC266.ini"))
     assert "RoadFeelScaleAsphalt 0.8\r\n" in w and "DynFFBScale 1.0\r\n" in w
     assert c.post("/api/handling/preview", json={"kind": "ffb", "profile": "ControllerFFB.ini",
                                                  "edits": {"SteerTorqueShouldSmooth": "ja"}}).status_code == 400
