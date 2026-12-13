@@ -1360,5 +1360,12 @@ I18N.phrases({
 "# effecten geladen": "# effects loaded",
 "De actieve preset staat buiten de ReShade-map": "The active preset is outside the ReShade folder",
 "Geen actieve preset gevonden (PresetPath ontbreekt in ReShade.ini)": "No active preset found (PresetPath missing in ReShade.ini)",
-"Actieve preset uit de game geladen": "Active preset loaded from the game"
+"Actieve preset uit de game geladen": "Active preset loaded from the game",
+"geen bruikbare video's gevonden (1-15 min), ook niet met eenvoudiger zoektermen: geef bij 'wens' de gangbare naam (bv. 'Supra MK4 A80 2JZ-GTE')": "no usable videos found (1-15 min), not even with simpler search terms: give the common name as 'wish' (e.g. 'Supra MK4 A80 2JZ-GTE')",
+"AI nu niet beschikbaar": "AI not available right now",
+"GPU in gebruik door een andere dienst": "GPU in use by another service",
+"AI niet bereikbaar (Ollama op de AI-box antwoordt niet)": "AI not reachable (Ollama on the AI box does not answer)",
+"niets bruikbaars gevonden, eenvoudiger zoeken": "nothing usable found, simpler search",
+"samenvatting noemde getallen die niet in de gegevens staan": "summary mentioned numbers that are not in the data",
+"geen cloud-sleutel ingesteld": "no cloud key set"
 });

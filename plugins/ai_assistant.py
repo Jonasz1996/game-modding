@@ -387,7 +387,7 @@ def register(app, C):
 
         @staticmethod
         @contextmanager
-        def gpu_gate(label="textures", timeout=600):
+        def gpu_gate(label="textures", timeout=600, ollama_plugin=None):
             ok, why = window()
             if not ok:
                 msg = {"paused": "AI is gepauzeerd (gamen)", "outside": "buiten het GPU-venster",
@@ -396,11 +396,18 @@ def register(app, C):
             if not Q.gpu_lock.acquire(timeout=timeout):
                 raise HTTPException(503, "AI-GPU is bezig met een andere taak; probeer het zo opnieuw.")
             try:
-                ok, why = vram_check()
-                if not ok:
-                    raise HTTPException(503, f"AI-worker kan nu niet: {why}. Andere diensten op de AI-box houden het "
-                                             "videogeheugen vast; probeer het later of zet de taak in de wachtrij "
-                                             "op de AI-pagina.")
+                if ollama_plugin:
+                    # Ollama-vraag: de VRAM-drempel van de worker geldt niet (ons eigen geladen model telt niet als
+                    # bezet); alleen wachten als een model van een andere dienst verdrongen zou worden.
+                    ok, why = ollama_gpu_check(ollama_plugin)
+                    if not ok:
+                        raise HTTPException(503, f"AI nu niet beschikbaar: {why}.")
+                else:
+                    ok, why = vram_check()
+                    if not ok:
+                        raise HTTPException(503, f"AI-worker kan nu niet: {why}. Andere diensten op de AI-box houden "
+                                                 "het videogeheugen vast; probeer het later of zet de taak in de "
+                                                 "wachtrij op de AI-pagina.")
                 yield
             finally:
                 Q.gpu_lock.release()
@@ -412,12 +419,14 @@ def register(app, C):
         if not p.get("enabled", True):
             raise HTTPException(503, "AI staat uit voor " + plugin)
         cloud = (p.get("provider") or "ollama") == "cloud"
-        ok, _ = ready({"target": "cloud" if cloud else "ollama", "kind": "audio"})
-        if not ok:
-            raise HTTPException(503, "AI niet bereikbaar")
         if cloud:
+            if not key():
+                raise HTTPException(503, "geen cloud-sleutel ingesteld")
             return llm_for(plugin)(system, user)
-        with Hook.gpu_gate(plugin, timeout=timeout):
+        if not h_ollama().get("ok"):
+            raise HTTPException(503, "AI niet bereikbaar (Ollama op de AI-box antwoordt niet)")
+        # echte reden doorgeven (venster, GPU bij een andere dienst, bezig), niet altijd 'niet bereikbaar'
+        with Hook.gpu_gate(plugin, timeout=timeout, ollama_plugin=plugin):
             return llm_for(plugin)(system, user)
 
     def hook_enqueue(kind, plugin, label, params, wait=False):

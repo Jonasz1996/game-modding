@@ -608,6 +608,32 @@ r = c.post("/api/ai/textures/upscale", files={"image": ("t.png", b.getvalue(), "
 check("plugin uit -> 409", r.status_code == 409)
 c.put("/api/ai/config", json={"plugins": {"textures": {"enabled": True}}})
 
+# ---------------------------------------------------------------- R3-2/R3-9: LLM-vraag voor andere plugins (automatische audiomod)
+c.put("/api/ai/config", json={"plugins": {"audio": {"provider": "ollama", "model": "llama3.1:8b"}}})
+FAKE["chat"] = '{"ok": 1}'
+FAKE["vram"] = 300   # eigen llama-model zit in het VRAM -> worker ziet weinig vrij; geldt niet voor Ollama
+try:
+    out = C.ai.ask("audio", "sys", "user")
+    check("R3-2: Ollama-vraag met eigen geladen model gaat door ondanks lage worker-VRAM", out.strip() == '{"ok": 1}', out)
+except HTTPException as e:
+    check("R3-2: Ollama-vraag met eigen geladen model gaat door ondanks lage worker-VRAM", False, e.detail)
+FAKE["vram"] = 6000
+c.put("/api/ai/config", json={"plugins": {"audio": {"model": "qwen2.5:7b"}}})  # niet geladen; andere dienst wel
+try:
+    C.ai.ask("audio", "sys", "user")
+    check("R3-9: GPU bij andere dienst -> echte reden, niet 'niet bereikbaar'", False)
+except HTTPException as e:
+    check("R3-9: GPU bij andere dienst -> echte reden, niet 'niet bereikbaar'", e.status_code == 503
+          and "andere dienst" in e.detail and "niet bereikbaar" not in e.detail, e.detail)
+c.post("/api/ai/window/pause", json={"paused": True})
+try:
+    C.ai.ask("audio", "sys", "user")
+    check("R3-9: gepauzeerd -> reden 'gepauzeerd'", False)
+except HTTPException as e:
+    check("R3-9: gepauzeerd -> reden 'gepauzeerd'", "gepauzeerd" in e.detail, e.detail)
+c.post("/api/ai/window/pause", json={"paused": False})
+c.put("/api/ai/config", json={"plugins": {"audio": {"model": "llama3.1:8b"}}})
+
 # ---------------------------------------------------------------- 10. cloud
 c.put("/api/ai/config", json={"cloud": {"type": "anthropic", "url": BOX, "model": "claude-test"},
                               "plugins": {"reshade": {"provider": "cloud"}}})
