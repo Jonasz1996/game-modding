@@ -27,7 +27,7 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
 </style></head><body><main>
 <div class="top"><div><h1>🏎️ FH6 Handling</h1><div class="muted">Telemetrie en tuning-advies, ondergrond-grip en force feedback</div></div>
 <a href="/">← ModLab</a></div>
-<div class="tabs"><button data-tab="tel" class="on">Telemetrie</button><button data-tab="surf">Ondergrond</button><button data-tab="ffb">Force feedback</button><button data-tab="pack">Auto inpakken</button><button data-tab="bak">Back-ups</button></div>
+<div class="tabs"><button data-tab="tel" class="on">Telemetrie</button><button data-tab="surf">Ondergrond</button><button data-tab="ffb">Force feedback</button><button data-tab="pack">Auto inpakken</button><button data-tab="cars">Per auto</button><button data-tab="tune">Tuning-blad</button><button data-tab="bak">Back-ups</button></div>
 
 <!-- ================================================================ TELEMETRIE -->
 <section id="tab-tel">
@@ -142,9 +142,46 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
 </section>
 
 <!-- ================================================================ BACK-UPS -->
+<!-- ================================================================ PER AUTO -->
+<section id="tab-cars" class="hidden">
+ <div class="section"><h2>Wat staat er in de game (mediapc)</h2>
+  <p class="muted">Alleen lezen. De echte rij-eigenschappen per auto (vermogen, gewicht, banden, overbrenging) zitten in de versleutelde
+   <code>gamedbRC.slt</code> en zijn niet te bewerken; stel ze in via het tuningmenu van de game (zie <b>Tuning-blad</b>).</p>
+  <div class="row"><button onclick="loadCars()">Ververs</button><input id="carsQ" placeholder="zoek auto" oninput="renderCars()">
+   <label class="row" style="gap:4px"><input type="checkbox" id="carsMod" onchange="renderCars()">alleen auto's met een eigen versie</label></div>
+  <div id="carsInfo" class="status muted"></div>
+  <h3>Globaal (alle auto's)</h3><div id="carsGlobal"></div>
+  <h3>Per auto</h3><div id="carsList" style="max-height:520px;overflow:auto"></div>
+ </div>
+</section>
+
+<!-- ================================================================ TUNING-BLAD -->
+<section id="tab-tune" class="hidden">
+ <div class="section"><h2>Tuning-blad per auto</h2>
+  <p class="muted">Advieswaarden voor het <b>tuningmenu in de game</b>, uit je telemetrie. Vul je huidige instellingen in als <b>basis</b>;
+   het advies is een verandering daarop met de reden erbij. Raakt geen game-bestanden. Auto's herkent de telemetrie aan hun nummer: geef ze een naam.</p>
+  <div class="row"><select id="tuneSel" onchange="loadSheet()"></select><button onclick="loadSheets()">Ververs lijst</button></div>
+  <div id="tuneBox" class="hidden">
+   <div class="row" style="margin-top:10px"><input id="tuneName" placeholder="naam, bv. BMW M3 circuit" style="min-width:260px">
+    <select id="tuneCode"><option value="">(koppel aan autocode, optioneel)</option></select>
+    <button onclick="saveSheet({snapshot:true})">Telemetrie van nu bewaren</button>
+    <button onclick="saveSheet({take_advice:true})">Advies overnemen als eigen waarden</button>
+    <button class="pri" onclick="saveSheet()">Opslaan</button></div>
+   <div id="tuneInfo" class="status muted"></div>
+   <div id="tuneTable"></div>
+   <h3>Notities</h3><textarea id="tuneNotes" rows="3" style="width:100%;font:inherit;background:var(--panel2);color:inherit;border:1px solid var(--line);border-radius:7px;padding:8px"></textarea>
+   <div class="row" style="margin-top:8px"><a id="tuneCsv" href="#"><button>CSV</button></a><a id="tuneJson" href="#"><button>JSON</button></a>
+    <a id="tunePrint" href="#" target="_blank"><button>Afdrukbare versie</button></a><button class="danger" onclick="delSheet()">Blad verwijderen</button></div>
+   <div id="tuneOut" class="status"></div>
+  </div>
+ </div>
+</section>
+
 <section id="tab-bak" class="hidden">
  <div class="section"><h2>Back-ups</h2>
-  <p class="muted">Elk bestand dat ModLab in de game overschrijft of verwijdert, wordt eerst op de server bewaard.</p>
+  <p class="muted">Elk bestand dat ModLab in de game overschrijft of verwijdert, wordt eerst bewaard: nieuwe back-ups op de
+   <b>game-pc</b> (map <code>ModLab-backups</code>, met sha256, zie ook <a href="/fh6-backup.html">Back-up alles</a>), oudere op de server.
+   Terugzetten maakt eerst nog een back-up van de huidige staat.</p>
   <button onclick="loadBackups()">Ververs</button><div id="bakList" style="margin-top:10px"></div><div id="bakOut" class="status"></div>
  </div>
 </section>
@@ -158,8 +195,8 @@ function say(id,msg,cls){const e=$(id);e.className='status '+(cls||'');e.innerHT
 async function dl(u,b,name){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});if(!r.ok){throw new Error((await r.json()).detail)}const bl=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=name;a.click()}
 let tab='tel';
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
- ['tel','surf','ffb','pack','bak'].forEach(t=>$('tab-'+t).classList.toggle('hidden',t!==tab));
- if(tab==='surf'&&!SURF)loadSurf();if(tab==='ffb'&&!FFBL)loadFfbList();if(tab==='bak')loadBackups()});
+ ['tel','surf','ffb','pack','cars','tune','bak'].forEach(t=>$('tab-'+t).classList.toggle('hidden',t!==tab));
+ if(tab==='surf'&&!SURF)loadSurf();if(tab==='ffb'&&!FFBL)loadFfbList();if(tab==='bak')loadBackups();if(tab==='cars')loadCars();if(tab==='tune')loadSheets()});
 
 /* ------------------------------------------------------------------ telemetrie */
 let recOn=false;
@@ -239,12 +276,13 @@ function preset(n){if(n==='orig'){EDIT={};renderSurf();return}
  if(n==='feel'){$('mulRoad').value=1;$('mulOff').value=1;$('mulFfb').value=1.25}
  applyMul()}
 function clean(e){const o={};for(const[s,p]of Object.entries(e))if(Object.keys(p).length)o[s]=p;return o}
-function changesHtml(files){return files.map(f=>`<b>${esc(f.target)}</b> (${f.size} bytes)${f.exists!==undefined?(f.exists?' · overschrijft bestaand bestand':' · nieuw bestand'):''}<br>`+(f.changes.length?'<pre>'+f.changes.map(c=>`${c.surface?c.surface+'.':''}${c.param}: ${c.old} → ${c.new}`).join('\n')+'</pre>':'<small>geen wijzigingen t.o.v. origineel</small>')).join('')}
-async function surfPreview(){try{const d=await post('/api/handling/preview',{kind:'surfaces',edits:clean(EDIT)});say('surfOut',changesHtml(d.files))}catch(e){say('surfOut',esc(e.message),'bad')}}
+function diffHtml(d){return d?'<details open><summary>diff t.o.v. wat de game nu gebruikt</summary><pre>'+d.split('\n').map(l=>`<span class="${l.startsWith('+++')||l.startsWith('---')||l.startsWith('@@')?'muted':l.startsWith('+')?'ok':l.startsWith('-')?'bad':''}">${esc(l)}</span>`).join('\n')+'</pre></details>':''}
+function changesHtml(files,run){return (run===true?'<p class="bad">Forza Horizon 6 draait: installeren wordt geweigerd tot je de game afsluit.</p>':run===null?'<p class="warn">Kan niet zien of de game draait: sluit hem voor het installeren.</p>':'')+files.map(f=>`<b>${esc(f.target)}</b> (${f.size} bytes)${f.exists!==undefined?(f.exists?' · overschrijft bestaand bestand':' · nieuw bestand'):''}<br>`+(f.changes.length?'<pre>'+f.changes.map(c=>`${c.surface?c.surface+'.':''}${c.param}: ${c.old} → ${c.new}`).join('\n')+'</pre>':'<small>geen wijzigingen t.o.v. origineel</small>')+diffHtml(f.diff)).join('')}
+async function surfPreview(){try{const d=await post('/api/handling/preview',{kind:'surfaces',edits:clean(EDIT)});say('surfOut',changesHtml(d.files,d.game_running))}catch(e){say('surfOut',esc(e.message),'bad')}}
 async function surfDownload(){try{await dl('/api/handling/download',{kind:'surfaces',edits:clean(EDIT)},'modlab_handling_ondergrond.zip')}catch(e){say('surfOut',esc(e.message),'bad')}}
 async function surfInstall(){try{const b={kind:'surfaces',edits:clean(EDIT)};const d=await post('/api/handling/install',{...b,dry_run:true});
- if(!confirm('Dit schrijft naar de game-map:\n'+d.files.map(f=>f.target+' ('+f.changes.length+' wijzigingen)').join('\n')+'\n\nEen bestaand bestand gaat eerst naar de back-ups. Doorgaan?'))return;
- const r=await post('/api/handling/install',{...b,dry_run:false});say('surfOut',`<span class="ok">Geïnstalleerd.</span> Back-up: ${esc(r.backup)}. Herstart de game om het te testen.`);loadSurf()}catch(e){say('surfOut',esc(e.message),'bad')}}
+ if(!confirm('Dit schrijft naar de game-map:\n'+d.files.map(f=>f.target+' ('+f.changes.length+' wijzigingen)').join('\n')+'\n\nEen bestaand bestand gaat eerst naar een back-up op de game-pc. Doorgaan?'))return;
+ const r=await post('/api/handling/install',{...b,dry_run:false});say('surfOut',`<span class="ok">Geïnstalleerd.</span> Back-up: ${esc(r.backup)} (${r.where==='game-pc'?'op de game-pc':'op de server'}). Herstart de game om het te testen.`);loadSurf()}catch(e){say('surfOut',esc(e.message),'bad')}}
 async function surfRemove(){if(!confirm('De eigen versie in mediapc/Physics verwijderen (met back-up)? De game gebruikt dan het origineel.'))return;
  try{const r=await post('/api/handling/remove',{kind:'surfaces'});say('surfOut',r.removed?`<span class="ok">Verwijderd.</span> Back-up: ${esc(r.backup)}`:esc(r.note));loadSurf()}catch(e){say('surfOut',esc(e.message),'bad')}}
 
@@ -260,11 +298,11 @@ async function ffbLoad(){try{FEDIT={};FFB=await api('/api/handling/ffb/'+encodeU
   <td>${ro?'<small>vast</small>':`<input data-k="${esc(p.key)}" data-o="${esc(p.value)}" value="${esc(p.value)}">`}</td><td><small>${esc(p.hint||'')}</small></td></tr>`}).join('')+'</tbody></table>';
  $('ffbTable').querySelectorAll('input').forEach(i=>i.onchange=()=>{if(i.value.trim()===i.dataset.o)delete FEDIT[i.dataset.k];else FEDIT[i.dataset.k]=i.value.trim();i.classList.toggle('chg',i.value.trim()!==i.dataset.o)})}catch(e){say('ffbOut',esc(e.message),'bad')}}
 const fb=()=>({kind:'ffb',profile:$('ffbSel').value,edits:FEDIT});
-async function ffbPreview(){try{const d=await post('/api/handling/preview',fb());say('ffbOut',changesHtml(d.files))}catch(e){say('ffbOut',esc(e.message),'bad')}}
+async function ffbPreview(){try{const d=await post('/api/handling/preview',fb());say('ffbOut',changesHtml(d.files,d.game_running))}catch(e){say('ffbOut',esc(e.message),'bad')}}
 async function ffbDownload(){try{await dl('/api/handling/download',fb(),'modlab_handling_ffb.zip')}catch(e){say('ffbOut',esc(e.message),'bad')}}
 async function ffbInstall(){try{const d=await post('/api/handling/install',{...fb(),dry_run:true});
  if(!confirm('Dit schrijft naar de game-map:\n'+d.files.map(f=>f.target+' ('+f.changes.length+' wijzigingen)').join('\n')+'\n\nDoorgaan?'))return;
- const r=await post('/api/handling/install',{...fb(),dry_run:false});say('ffbOut',`<span class="ok">Geïnstalleerd.</span> Back-up: ${esc(r.backup)}`);loadFfbList()}catch(e){say('ffbOut',esc(e.message),'bad')}}
+ const r=await post('/api/handling/install',{...fb(),dry_run:false});say('ffbOut',`<span class="ok">Geïnstalleerd.</span> Back-up: ${esc(r.backup)} (${r.where==='game-pc'?'op de game-pc':'op de server'})`);loadFfbList()}catch(e){say('ffbOut',esc(e.message),'bad')}}
 async function ffbRemove(){if(!confirm('Eigen versie van dit profiel verwijderen (met back-up)?'))return;
  try{const r=await post('/api/handling/remove',{kind:'ffb',profile:$('ffbSel').value});say('ffbOut',r.removed?`<span class="ok">Verwijderd.</span> Back-up: ${esc(r.backup)}`:esc(r.note));loadFfbList()}catch(e){say('ffbOut',esc(e.message),'bad')}}
 
@@ -290,7 +328,43 @@ setInterval(()=>{if(tab==='pack'&&$('packSrc').value)packCheck()},10000);
 
 /* ------------------------------------------------------------------ back-ups */
 async function loadBackups(){try{const d=await api('/api/handling/backups');
- $('bakList').innerHTML=d.length?'<table><tr><th>id</th><th>wat</th><th>overschreven</th><th>nieuw</th><th></th></tr>'+d.map(b=>`<tr><td>${esc(b.id)}</td><td>${esc(b.label)}${b.error?' <span class="bad">'+esc(b.error)+'</span>':''}</td><td>${b.overwritten}</td><td>${b.added}</td>
- <td>${b.restored?'<small>teruggezet</small>':`<button onclick="restore('${esc(b.id)}')">Terugzetten</button>`}</td></tr>`).join('')+'</table>':'<span class="muted">nog geen back-ups</span>'}catch(e){say('bakOut',esc(e.message),'bad')}}
-async function restore(id){if(!confirm('Back-up '+id+' terugzetten?'))return;try{const r=await post('/api/handling/restore',{id});say('bakOut','<span class="ok">Teruggezet.</span><pre>'+esc(r.actions.join('\n'))+'</pre>');loadBackups()}catch(e){say('bakOut',esc(e.message),'bad')}}
+ $('bakList').innerHTML=d.length?'<table><tr><th>id</th><th>waar</th><th>wat</th><th>overschreven</th><th>nieuw</th><th></th></tr>'+d.map(b=>`<tr><td>${esc(b.id)}</td><td>${b.where==='game-pc'?'game-pc':'server'}</td><td>${esc(b.label)}${b.error?' <span class="bad">'+esc(b.error)+'</span>':''}</td><td>${b.overwritten}</td><td>${b.added}</td>
+ <td>${b.restored?'<small>teruggezet</small>':`<button onclick="restore('${esc(b.id)}','${b.where}')">Terugzetten</button>`}</td></tr>`).join('')+'</table>':'<span class="muted">nog geen back-ups</span>'}catch(e){say('bakOut',esc(e.message),'bad')}}
+async function restore(id,where){if(!confirm('Back-up '+id+' terugzetten?'))return;try{const r=await post('/api/handling/restore',{id,where});say('bakOut','<span class="ok">Teruggezet.</span><pre>'+esc(r.actions.join('\n'))+'</pre>');loadBackups()}catch(e){say('bakOut',esc(e.message),'bad')}}
+
+/* ------------------------------------------------------------------ per auto */
+let CARS=null;
+const kb=n=>n==null?'':n>=1e6?(n/1e6).toFixed(1)+' MB':(n/1e3).toFixed(0)+' kB';
+async function loadCars(){say('carsInfo','lezen…','muted');try{CARS=await api('/api/handling/overview');
+ say('carsInfo',`${CARS.cars.length} auto's · ${CARS.car_zips} eigen car-zips in mediapc/Cars · ${CARS.audio_xmls} eigen motor-xml's · bron ${esc(CARS.source)}`+
+  (CARS.vortex?' · <span class="warn">mediapc wordt (deels) door Vortex beheerd</span>':'')+(CARS.indexed?'':' · <span class="warn">scan eerst de autolijst bij FH6 Audio voor alle auto\'s</span>')+
+  (CARS.game_running?' · <span class="bad">game draait</span>':''),'muted');
+ $('carsGlobal').innerHTML='<table><tr><th>bestand</th><th>wat</th><th>eigen versie</th></tr>'+CARS.global.map(g=>`<tr><td><code>${esc(g.path)}</code></td><td>${esc(g.label)}</td><td>${g.override?'<span class="ok">ja</span>'+(g.count!=null?` (${g.count})`:g.size?` (${kb(g.size)})`:''):'<span class="muted">nee (origineel)</span>'}</td></tr>`).join('')+'</table>';
+ renderCars()}catch(e){say('carsInfo',esc(e.message),'bad')}}
+function renderCars(){if(!CARS)return;const q=$('carsQ').value.trim().toLowerCase(),m=$('carsMod').checked;
+ const l=CARS.cars.filter(c=>(!q||c.code.toLowerCase().includes(q))&&(!m||c.car_zip||c.audio_xml));
+ $('carsList').innerHTML='<table><tr><th>auto</th><th>eigen car-zip (mediapc/Cars)</th><th>oudere versies (.bak)</th><th>eigen motorgeluid</th></tr>'+l.slice(0,800).map(c=>`<tr><td>${esc(c.code)}${c.in_index?'':' <small class="muted">(niet in autolijst)</small>'}</td>
+  <td>${c.car_zip?esc(c.car_zip.name)+' <small>'+kb(c.car_zip.size)+'</small>':'<span class="muted">—</span>'}</td><td>${c.baks||''}</td><td>${c.audio_xml?'<a href="/fh6-sounds.html">ja</a>':'<span class="muted">—</span>'}</td></tr>`).join('')+'</table>'}
+
+/* ------------------------------------------------------------------ tuning-blad */
+let SHEET=null;
+async function loadSheets(){try{const l=await api('/api/tuning/sheets');const v=$('tuneSel').value;
+ $('tuneSel').innerHTML='<option value="">— kies een auto —</option>'+l.map(s=>`<option value="${s.ordinal}">${esc(s.name||('auto '+s.ordinal))}${s.session_samples?` · rijdt nu/deze sessie (${s.drivetrain||''} PI ${s.pi??''})`:''}${s.saved?'':' · nieuw'}</option>`).join('');
+ if(v)$('tuneSel').value=v;if(!l.length)say('tuneOut','Nog geen auto\'s: zet Data Out aan (tab Telemetrie) en rijd een stuk.','muted');
+ if(!$('tuneCode').dataset.loaded){try{const c=await api('/api/cars?limit=200');let all=c.items,p=1;while(all.length<c.total&&p<10){p++;all=all.concat((await api('/api/cars?limit=200&page='+p)).items)}
+  all.forEach(x=>$('tuneCode').add(new Option(x.code,x.code)));$('tuneCode').dataset.loaded=1}catch(e){}}
+ if($('tuneSel').value)loadSheet()}catch(e){say('tuneOut',esc(e.message),'bad')}}
+const nv=v=>v==null?'':String(v);
+function renderSheet(s){SHEET=s;$('tuneBox').classList.remove('hidden');$('tuneName').value=s.name||'';$('tuneCode').value=s.code||'';$('tuneNotes').value=s.notes||'';
+ const sm=s.summary_used;say('tuneInfo',sm?`Advies uit ${s.live?'de telemetrie van deze sessie':'de bewaarde telemetrie'}: ${sm.samples} samples, ${(sm.car||{}).drivetrain||''}, klasse ${(sm.car||{}).class??'?'} PI ${(sm.car||{}).pi??'?'} · ${s.advice_count} instellingen met advies`+(s.summary_at?` · bewaard ${new Date(s.summary_at*1000).toLocaleString()}`:''):'Nog geen telemetrie voor deze auto: rijd een stuk met Data Out aan.','muted');
+ let g=null;$('tuneTable').innerHTML='<table><tr><th>instelling</th><th>basis (nu in de game)</th><th>advies</th><th>geadviseerd</th><th>eigen waarde</th><th>waarom</th></tr>'+s.rows.map(r=>{let h='';if(r.group!==g){g=r.group;h=`<tr><td colspan="6"><b style="color:var(--ac)">${esc(g)}</b></td></tr>`}
+  return h+`<tr><td>${esc(r.label)} <small>${esc(r.unit)}</small></td><td><input data-k="${r.key}" data-t="base" value="${nv(r.base)}" inputmode="decimal"></td>
+  <td class="${r.advice?'chg':''}">${esc(r.advice)}</td><td>${r.advised!=null?r.advised:''}</td><td><input data-k="${r.key}" data-t="own" value="${nv(r.own)}" inputmode="decimal"></td><td><small>${esc(r.why)}</small></td></tr>`}).join('')+'</table>';
+ const o=s.ordinal;$('tuneCsv').href=`/api/tuning/sheet/${o}/export?fmt=csv`;$('tuneJson').href=`/api/tuning/sheet/${o}/export?fmt=json`;$('tunePrint').href=`/api/tuning/sheet/${o}/print`}
+async function loadSheet(){const o=$('tuneSel').value;if(!o){$('tuneBox').classList.add('hidden');return}try{renderSheet(await api('/api/tuning/sheet/'+o))}catch(e){say('tuneOut',esc(e.message),'bad')}}
+async function saveSheet(extra){const o=$('tuneSel').value;if(!o)return;const base={},own={};
+ document.querySelectorAll('#tuneTable input').forEach(i=>{if(i.value.trim()!=='')(i.dataset.t==='base'?base:own)[i.dataset.k]=i.value.trim()});
+ try{renderSheet(await post('/api/tuning/sheet/'+o,{name:$('tuneName').value,code:$('tuneCode').value,notes:$('tuneNotes').value,base,own,...(extra||{})}));say('tuneOut','<span class="ok">Opgeslagen.</span>');loadSheets()}catch(e){say('tuneOut',esc(e.message),'bad')}}
+async function delSheet(){const o=$('tuneSel').value;if(!o||!confirm('Tuning-blad van deze auto verwijderen?'))return;
+ try{await api('/api/tuning/sheet/'+o,{method:'DELETE'});$('tuneBox').classList.add('hidden');loadSheets()}catch(e){say('tuneOut',esc(e.message),'bad')}}
 </script></body></html>
