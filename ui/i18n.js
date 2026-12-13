@@ -40,9 +40,151 @@
       return `<span class="i18n-sw"><button data-lang="nl" onclick="I18N.set('nl')">NL</button><button data-lang="en" onclick="I18N.set('en')">EN</button></span>`;
     },
   };
+  /* Automatische vertaling voor pagina's zonder eigen I18N.add-teksten:
+     <script src="/i18n.js" data-auto></script> laadt /i18n-en.js (Nederlands -> Engels per zin) en
+     vertaalt tekst, placeholders, titels en alert/confirm/prompt, ook wat later door de pagina wordt
+     ingevoegd. Getallen tellen niet mee bij het opzoeken (sleutel '12 bestanden' = '# bestanden'). */
+  const me = document.currentScript;
+  const AUTO = !!(me && me.hasAttribute('data-auto'));
+  const PH = {}, PHL = {}, frags = [], cache = new Map(), orig = new WeakMap(), oattr = new WeakMap();
+  let fragRe = null;
+  const NUM = /\d+(?:[.,]\d+)?/g;
+  const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'CANVAS', 'SVG']);
+  const ATTRS = ['placeholder', 'title', 'aria-label'];
+  I.phrases = function (d) {
+    for (const [k, v] of Object.entries(d)) {
+      PH[k] = v; PHL[k.toLowerCase()] = v;
+      if (/\s/.test(k.trim())) frags.push(k);
+    }
+    frags.sort((a, b) => b.length - a.length);
+    const esc = frags.map(f => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    fragRe = esc.length ? new RegExp('(?<![\\wÀ-ÿ])(' + esc.join('|') + ')(?![\\wÀ-ÿ])', 'g') : null;
+    cache.clear();
+  };
+  function look(core) {
+    if (core in PH) return PH[core];
+    const l = core.toLowerCase();
+    if (l in PHL) {
+      const v = PHL[l], up = core[0] !== core[0].toLowerCase();
+      return (up ? v[0].toUpperCase() : v[0].toLowerCase()) + v.slice(1);
+    }
+    return null;
+  }
+  // Vertaal één tekst (één tekstknoop of één regel), of geef null als er niets te vertalen viel.
+  I.tr = function (text) {
+    if (text == null) return null;
+    text = String(text);
+    if (cache.has(text)) return cache.get(text);
+    let out = null;
+    const m = text.match(/^([^A-Za-zÀ-ÿ0-9]*)([\s\S]*?)([\s:.…!?,;·—–\-)\]]*)$/);
+    if (m && /[A-Za-zÀ-ÿ]{2}/.test(m[2])) {
+      const nums = [];
+      const core = m[2].replace(/\s+/g, ' ').replace(NUM, x => { nums.push(x); return '#'; });
+      let t = look(core);
+      // sleutels mogen hun slot-')' wel of niet hebben: 'Uitlaat (Exh' en 'Map (optioneel)'
+      const cl = m[3].match(/^[\s.…]*[)\]]+/);
+      if (t == null && cl) { t = look(core + cl[0].trim()); if (t != null) m[3] = m[3].slice(cl[0].length); }
+      if (t == null && fragRe) {
+        let hit = false;
+        const fc = core + (cl ? cl[0].trim() : '');
+        t = fc.replace(fragRe, f => { hit = true; return PH[f]; });
+        if (!hit) t = null; else if (cl) m[3] = m[3].slice(cl[0].length);
+      }
+      if (t != null) { let i = 0; out = m[1] + t.replace(/#/g, () => (i < nums.length ? nums[i++] : '#')) + m[3]; }
+    }
+    if (text.includes('\n') && out == null) {
+      const parts = text.split('\n').map(x => I.tr(x) ?? x);
+      const j = parts.join('\n');
+      out = j !== text ? j : null;
+    }
+    cache.set(text, out);
+    return out;
+  };
+  function skipEl(el) {
+    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+      if (SKIP.has(e.tagName.toUpperCase()) || e.isContentEditable || e.hasAttribute('data-no-i18n')) return true;
+    }
+    return false;
+  }
+  function doText(n) {
+    const rec = orig.get(n);
+    if (rec && n.nodeValue === rec.tr) return;          // al vertaald door ons
+    const v = n.nodeValue;
+    if (!v || !v.trim() || skipEl(n.parentElement)) return;
+    const t = I.tr(v);
+    if (t != null && t !== v) { orig.set(n, { o: v, tr: t }); n.nodeValue = t; }
+  }
+  function doAttrs(el) {
+    if (skipEl(el)) return;
+    let rec = oattr.get(el);
+    const names = ATTRS.slice();
+    if (el.tagName === 'INPUT' && /^(button|submit|reset)$/i.test(el.type)) names.push('value');
+    for (const a of names) {
+      const v = el.getAttribute(a);
+      if (!v || (rec && rec[a] && rec[a].tr === v)) continue;
+      const t = I.tr(v);
+      if (t != null && t !== v) { rec = rec || {}; rec[a] = { o: v, tr: t }; oattr.set(el, rec); el.setAttribute(a, t); }
+    }
+  }
+  function walk(root) {
+    if (!root) return;
+    if (root.nodeType === 3) return doText(root);
+    if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
+    if (root.nodeType === 1) doAttrs(root);
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) n.nodeType === 3 ? doText(n) : doAttrs(n);
+  }
+  function restore(root) {
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      if (n.nodeType === 3) { const r = orig.get(n); if (r && n.nodeValue === r.tr) n.nodeValue = r.o; orig.delete(n); }
+      else { const r = oattr.get(n); if (r) { for (const [a, x] of Object.entries(r)) if (n.getAttribute(a) === x.tr) n.setAttribute(a, x.o); oattr.delete(n); } }
+    }
+  }
+  let obs = null, ntitle = null;
+  function autoApply() {
+    if (!AUTO || !document.body) return;
+    if (I.lang === 'en') {
+      if (ntitle == null) ntitle = document.title;
+      document.title = I.tr(ntitle) || ntitle;
+      walk(document.body);
+      if (!obs) {
+        obs = new MutationObserver(ms => {
+          for (const m of ms) {
+            if (m.type === 'characterData') doText(m.target);
+            else if (m.type === 'attributes') doAttrs(m.target);
+            else m.addedNodes.forEach(walk);
+          }
+        });
+        obs.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS.concat('value') });
+      }
+    } else {
+      if (obs) { obs.disconnect(); obs = null; }
+      if (ntitle != null) document.title = ntitle;
+      restore(document.body);
+    }
+  }
+  if (AUTO) {
+    for (const f of ['alert', 'confirm', 'prompt']) {
+      const o = window[f].bind(window);
+      window[f] = (msg, ...rest) => o(I.lang === 'en' && msg != null ? (I.tr(String(msg)) ?? msg) : msg, ...rest);
+    }
+    I.onchange(autoApply);
+    const sc = document.createElement('script');
+    sc.src = '/i18n-en.js';
+    sc.onload = () => { if (document.readyState !== 'loading') autoApply(); };
+    document.head.appendChild(sc);
+    document.addEventListener('DOMContentLoaded', () => {
+      if (!document.querySelector('.i18n-sw')) {
+        const d = document.createElement('div');
+        d.className = 'i18n-float'; d.innerHTML = I.switcher(); document.body.appendChild(d); I.apply();
+      }
+      autoApply();
+    });
+  }
   window.I18N = I;
   const st = document.createElement('style');
-  st.textContent = '.i18n-sw{display:inline-flex;gap:2px}.i18n-sw button{padding:3px 8px;font-size:12px}.i18n-sw button.on{background:var(--ac,#ff7a3c);color:#1a1010;border-color:var(--ac,#ff7a3c);font-weight:700}';
+  st.textContent = '.i18n-sw{display:inline-flex;gap:2px}.i18n-sw button{padding:3px 8px;font-size:12px}.i18n-float{position:fixed;top:8px;right:10px;z-index:9999;background:rgba(20,20,24,.85);border-radius:6px;padding:3px}.i18n-sw button.on{background:var(--ac,#ff7a3c);color:#1a1010;border-color:var(--ac,#ff7a3c);font-weight:700}';
   document.head.appendChild(st);
   document.addEventListener('DOMContentLoaded', () => I.apply());
 })();
