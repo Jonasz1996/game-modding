@@ -128,7 +128,8 @@ Per kanaal (`Exh`, `Eng`, `Int`), in `Acc` en `Dec`:
 | `start_s`, `end_s` | knip de opname (seconden), bv. om schakelen of stilte weg te halen |
 | `num_loops` / `loops` | aantal loops (standaard 13, gelijk verdeeld) of een exacte lijst, bv. `[2000, 2500, 3000]` |
 | `cycles` | `{ "3000": 44 }`: cycli per loop. Standaard 32 (laagste) tot 64 (hoogste), zoals RST |
-| `grains_per_loop` | uit hoeveel opeenvolgende cycli een loop gemaakt wordt (standaard 6) |
+| `grains_per_loop` | `auto` (standaard): zoveel mogelijk verschillende motorcycli rond het toerental (minstens 6, tot het aantal cycli van de loop), heen-en-terug gerijgd zodat de naad niet springt. Een getal (bv. `6`) = oud gedrag: die paar cycli worden herhaald, wat als een vast patroon kan klinken |
+| `grain_span` | bij `auto`: hoe ver het toerental van een gebruikte cyclus van het loop-toerental mag liggen (standaard `0.04` = ±4 %). Elke cyclus wordt op de juiste lengte gezet |
 | `loops_from` | `{ "3000": "constant_3000.wav" }`: maak die loop uit een aparte constante opname. Klinkt levendiger |
 | `dec_order` | `granules` (standaard), `audio` of `keep`: hoe een dalende Dec-sweep oplopend wordt opgeslagen |
 | `master_volume` | (op kanaalniveau) overschrijft MasterVolume in de xml |
