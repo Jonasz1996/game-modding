@@ -13,6 +13,12 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   analyseren, Idle/Acc/Dec-stukken knippen, loops en granules bouwen, MS-ADPCM-zip + EngineSynth-xml maken,
   vergelijken met het origineel en (met back-up) in de game-map zetten inclusief `zipmanifest.user.xml`.
   Onder de motorkap draait de CLI-tool `vendor/fh6synth`.
+- **FH6 Opname zoeken** (`plugins/fh6_recsearch.py`, stap 03 van FH6 Audio): zoektermen per rol (Acc/Idle/Dec)
+  met het model van de auto (standaard met "stock"), een voor-score op titel, kanaal en duur met badges (onboard,
+  muziek, praten, aftermarket-uitlaat, Doppler), de kaart "Aanbevolen voor deze auto" (startlijst
+  `plugins/fh6_recsearch_known.json` met beoordeelde video's, alleen metadata, plus de opnames uit eerdere builds) met
+  instelbare voorkeurskanalen, en na het downloaden een score per rol met het beste stuk als voorstel.
+  Test: `python tests/test_fh6_recsearch.py` en `python tests/test_ui_recsearch.py`.
 - **FH6 Handling** (`plugins/fh6_handling.py`): live telemetrie via de officiële Data Out (UDP) met
   tuning-advies, editor voor grip/stuurgevoel per ondergrond (`NatalSurfaceTypes.xml`) en force feedback per
   stuur, en "Inpakken en installeren" van een automap naar `mediapc/Cars` (zoals FTS Zipper). Versleutelde
@@ -127,6 +133,7 @@ Gewone zip-methodes (Stored, Deflate, Deflate64, BZip2, LZMA, Zstandard) worden 
 ├── plugins/
 │   ├── fh6_audio.py        # audio-analyse, review-banks, Freesound, YouTube, automod
 │   ├── audio_workbench.py  # stap-voor-stap werkbank (importeren, bouwen, vergelijken)
+│   ├── fh6_recsearch.py    # opname zoeken: zoektermen, voor-score, aanbevolen opnames, score per rol
 │   ├── fh6_cars.py         # game-koppeling (SMB/lokaal), autolijst, installeren met back-up
 │   ├── fh6_handling.py     # telemetrie + tuning-advies, ondergrond/FFB-editor, auto inpakken
 │   ├── fh6_sounds.py       # geluid per auto: overzicht, uniek toewijzen, toepassen met back-up, csv
