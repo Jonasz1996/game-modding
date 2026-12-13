@@ -273,6 +273,13 @@ class Channel:
         L = np.diff(offs)
         self.log(f'     {len(L)} granules, {an.len_to_rpm(L[0]):.0f}->{an.len_to_rpm(L[-1]):.0f} rpm, '
                  f'NCC gem. {np.mean(sc):.2f}, onzeker {weak}, methode {mode}{note}')
+        try:
+            import rpmtrack
+            for w in rpmtrack.audio_quality(x).get('warnings', []):
+                if 'clipt' in w:  # de andere waarschuwingen gaan over de herkenning, die staat hierboven al
+                    self.log(f'     ! {w}')
+        except Exception:
+            pass
         return x, offs
 
     def _sweep(self, key):

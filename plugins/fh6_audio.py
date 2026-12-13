@@ -317,6 +317,10 @@ def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=0, octave="auto", me
         c["rpm_max"] = int(rpm_max or rt.DEFAULT_MAX.get(engine, 9000))
     c["method"] = method
     c["dur"] = round(len(x) / SR, 3)
+    try:
+        c["quality"] = rt.audio_quality(x, c.get("conf"))
+    except Exception:  # alleen informatie: mag de curve niet tegenhouden
+        c["quality"] = None
     if len(_CURVES) >= 6:
         _CURVES.pop(next(iter(_CURVES)))
     _CURVES[key] = c
@@ -333,6 +337,8 @@ def curve_json(c, engine):
         out["conf"] = [round(float(v), 2) for v in np.nan_to_num(c["conf"])]
         out["alternatives"] = c.get("alternatives") or []
         out["margin"] = c.get("margin")
+    if c.get("quality"):
+        out["quality"] = c["quality"]
     sc = c.get("scale_check")
     if sc:
         out["scale_check"] = {"factor": sc.get("factor"), "margin": sc.get("margin"),

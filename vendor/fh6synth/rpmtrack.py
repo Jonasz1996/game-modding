@@ -771,3 +771,39 @@ def segment_auto(x, cyl, rpm_start=None, rpm_end=None, engine="petrol", rpm_max=
     info.update({"mode": best["mode"], "weak": best["weak"], "ncc": best["ncc"],
                  "candidates": [{k: v for k, v in c.items() if k not in ("offs", "sc")} for c in cands]})
     return best["offs"], best["sc"], info
+
+
+def audio_quality(x, conf=None, sr=48000):
+    """Snelle controle van een ruwe opname, met korte waarschuwingen (Nederlands).
+
+    clip_pct: aandeel samples in afgevlakte toppen (>= 4 samples op rij binnen 2 % van de piek). Een opname
+    die clipt klinkt in-game vervormd, ook na de afwerking. low_pct: energie onder 60 Hz t.o.v. alles boven
+    20 Hz (stationair van een 4/6-cilinder zit daar ook, dus alleen een waarschuwing als het erg veel is).
+    clear_pct: hoeveel van de opname de toerentalherkenning duidelijk volgt (zekerheid >= 0,5)."""
+    from scipy.signal import welch
+    x = np.asarray(x, dtype=float)
+    out = {"warnings": []}
+    if len(x) < 64:
+        return out
+    peak = float(np.max(np.abs(x))) or 1.0
+    near = np.abs(x) >= 0.98 * peak
+    d = np.diff(np.concatenate([[0], near.astype(np.int8), [0]]))
+    runs = np.nonzero(d == -1)[0] - np.nonzero(d == 1)[0]
+    clip = float(runs[runs >= 4].sum()) / len(x)
+    out["clip_pct"] = round(100 * clip, 2)
+    out["peak_dbfs"] = round(20 * math.log10(peak / 32768.0), 1)
+    f, P = welch(x, sr, nperseg=min(8192, len(x)))
+    tot = float(P[f >= 20].sum()) or 1.0
+    out["low_pct"] = round(100 * float(P[(f >= 20) & (f < 60)].sum()) / tot, 1)
+    if conf is not None and len(conf):
+        out["clear_pct"] = round(100 * float(np.mean(np.nan_to_num(np.asarray(conf, dtype=float)) >= 0.5)), 1)
+    if out["clip_pct"] >= 0.1:
+        out["warnings"].append(f"opname clipt ({out['clip_pct']:g} % van de samples in afgevlakte toppen): kies stukken "
+                               "zonder clipping, anders klinkt het in-game vervormd")
+    if out["low_pct"] >= 60:
+        out["warnings"].append(f"{out['low_pct']:g} % van de energie zit onder 60 Hz: als dat geen stationair is, is het "
+                               "wind of rijgeluid; dat stoort de herkenning en de klank")
+    if out.get("clear_pct") is not None and out["clear_pct"] < 50:
+        out["warnings"].append(f"de herkenning volgt maar {out['clear_pct']:g} % van de opname duidelijk (vage stukken in "
+                               "de golfvorm): controleer daar het toerental")
+    return out

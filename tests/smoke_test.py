@@ -212,9 +212,11 @@ with wave.open(str(revp), "wb") as w:
     w.writeframes((xr / np.max(np.abs(xr)) * 20000).astype("<i2").tobytes())
 res = client.get("/api/audio/rpm-curve", params={"path": str(revp), "cyl": 6, "rpm_max": "", "engine": "petrol"})
 d = res.json() if res.status_code == 200 else {}
-check("API rpm-curve nieuw: automatisch max. toerental, zekerheid, extra stukken",
+check("API rpm-curve nieuw: automatisch max. toerental, zekerheid, extra stukken, kwaliteit",
       res.status_code == 200 and d.get("method") == "new" and d.get("rpm_max") == 9000 and len(d.get("conf", [])) == len(d.get("rpms", []))
-      and "acc_all" in d.get("regions", {}), res.text[:300])
+      and "acc_all" in d.get("regions", {}) and d.get("quality", {}).get("clip_pct") == 0, res.text[:300])
+qc = rpmtrack.audio_quality(np.clip(xr / np.max(np.abs(xr)) * 60000, -32000, 32000))
+check("kwaliteit: clipping herkend", qc["clip_pct"] > 1 and any("clipt" in w for w in qc["warnings"]), str(qc))
 res = client.get("/api/audio/rpm-curve", params={"path": str(revp), "cyl": 6, "rpm_max": "12000", "method": "old"})
 check("API rpm-curve oud werkt nog", res.status_code == 200 and res.json().get("method") == "old", res.text[:300])
 res = client.post("/api/audio/analyze-region", json={"path": str(revp), "start": 4.0, "end": 4.8, "cyl": 6, "rpm_max": ""})
