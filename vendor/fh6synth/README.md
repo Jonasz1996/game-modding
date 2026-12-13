@@ -86,6 +86,7 @@ Tips: houd rijwind, muziek en praten weg. Een vaste microfoonpositie (achter de 
 | `extract <zip> <map>` | pakt een (Deflate-)motorzip uit en zet de wav's om naar gewone PCM om te beluisteren | `PY fh6synth/fh6synth.py extract samples/zips/G_V8RST_FOR_Coyote_Race_1_Exh.zip coyote_wavs` |
 | `synth-test <map> [--cyl N] [--template xml]` | maakt een synthetische testmotor + config | zie hierboven |
 | `roundtrip <zip> --cyl N [--out MAP]` | herbouwt een bestaande motor uit zijn eigen sweeps en vergelijkt (zelftest) | `PY fh6synth/fh6synth.py roundtrip samples/zips/G_V8RST_FOR_Coyote_Race_1_Exh.zip --cyl 8` |
+| `ingame <zip>... --cyl N [--out MAP] [--keep-xml] [--idle-db dB]` | maakt een bestaande eigen mod-zip in-game klaar (zie hieronder); de xml met dezelfde naam ernaast gaat mee | `PY fh6synth/fh6synth.py ingame G_V8TTM_BMW_M8_20_Mod_2_Exh.zip --cyl 8` |
 
 `extract` en `roundtrip` werken alleen op Deflate-zips, zoals die van mods. De originele game-zips gebruiken een eigen Forza-compressie.
 
@@ -203,3 +204,25 @@ alleen toevoegen/vervangen van de eigen regels, BOM en CRLF blijven behouden, he
 De GUI (stap 06) kiest het onderdeel dat je bouwt (standaard afgeleid van de zipnaam van de basisbank): `Exh` uitlaat, `Eng` motor, `Int` inlaat.
 Naam, bestanden (`<naam>_<code>.zip/.xml`) en de verwijzing in de auto-xml (Exhaust/Engine/Intake) volgen daaruit; Trn/Tbo/DSC/CSC worden herkend
 maar geweigerd met een duidelijke melding. Via de config kunnen meerdere onderdelen in één build: `"channels": {"Eng": {...}, "Int": {...}}`.
+
+---
+
+## In-game afwerking (standaard aan)
+
+`build` en het commando `ingame` werken een ruwe opname af tot iets dat zich in de game gedraagt als de RST-motoren.
+De maatstaf komt uit `refcompare.py` op 25 leesbare RST-zips (20 Exh, 5 Eng). Wat er gebeurt (`ingame.py`):
+
+| probleem in ruwe/oude builds | RST (mediaan) | wat de afwerking doet |
+|---|---|---|
+| loop = 6 granules steeds herhaald, hoorbaar 'ratelend' (herhaling 0,37-0,83) | 0,005-0,02 | zoveel mogelijk verschillende cycli rond het loop-toerental, geordend als vloeiende keten; te weinig eigen materiaal: aanvullen uit de andere groep (Acc/Dec) of heen-en-terug, nooit een vast kort patroon |
+| granules die geen hele cyclus zijn (pitchfout 10-90 cent) | ~1 cent | echte periode per granule gemeten (NCC met de volgende cyclus) en granules die nergens op lijken weggelaten |
+| sweep = ruwe opname (M8: 101 s, 35 % oplopend) | 85-98 % oplopend, jitter 0,1-0,4 % | nieuwe sweep: granules gesorteerd op toerental, elke granule exact op zijn doel-rpm, crossfades, 0,25 % rpm per granule |
+| niveau daalt met toerental en springt op en neer | Exh +1,2, Eng +2,5 dB per 1000 rpm | één vloeiende doelcurve voor loops en sweep; luidste Acc-loop -15 LUFS |
+| Dec luider dan Acc, idle 7-12 dB boven Acc | Dec -3 (Exh) / -7 (Eng) dB, idle -11 dB | vaste verhoudingen per kanaal (`rel_db` bij Idle overschrijft) |
+| veel energie onder 80 Hz (15-57 %) | 0,3 % | hoogdoorlaat op ~0,55 x vuurfrequentie + klankhelling (dB/oct) richting RST per kanaal |
+| xml: GranularBalanceMin altijd 0, NormEngineRPM-boost tot 25 %, trage blend | 0 -> 1 vanaf begin Dec-sweep, boost alleen < 5 % | `xml_ingame`: blend 600/800/2000, NormEngineRPM 1,35 -> 1 bij 5 %, balans-stap op Dec-sweep, MinRPM = idle, MasterVolume per cilinders |
+
+Uitzetten: `"ingame": false` per kanaal in de config (oude bouw), `"xml_ingame": false` om de xml niet aan te raken.
+Bijstellen: `"ingame_opts": {"target_lufs": -14, "tilt_strength": 0.5, "cycle_even": 0.5, "loop_tol": 0.03}`.
+De build-log noemt loops waar de opname te dun is ("weinig verschillende cycli") of buiten het opgenomen bereik ligt:
+daar helpt alleen een betere/langere opname. Meet na met `refcompare.py --ref <RST-zips> --test <jouw zips>`.

@@ -1139,6 +1139,9 @@ def register(app, C):
             if not 1 <= cy <= 16:
                 raise HTTPException(400, "Cilinders moet tussen 1 en 16 liggen.")
             config["cylinders"] = cy
+        if body.get("ingame") in (True, False):
+            for ch in config.get("channels", {}).values():
+                ch["ingame"] = bool(body["ingame"])
         if body.get("idle_gain") not in (None, ""):
             try:
                 g = float(body["idle_gain"])
@@ -1303,6 +1306,8 @@ def register(app, C):
                 if idle.get("gain") not in (None, ""):
                     channel["Idle"]["gain"] = float(idle["gain"])
             channel["min_rpm"] = None
+            if body.get("ingame") is False:  # standaard aan: in-game afwerking in fh6synth (ingame.py)
+                channel["ingame"] = False
             if channel.get("Idle") and sp["part"] != "Exh":
                 # Motor/inlaat: idle volgt de verhouding van het origineel (bv. -9 dB onder de laagste Acc-loops)
                 rel = ref_idle_rel_db(meta)

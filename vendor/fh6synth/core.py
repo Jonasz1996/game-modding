@@ -292,6 +292,93 @@ class Channel:
         return out
 
     def build(self):
+        if self.cfg.get('ingame', True):
+            return self._build_ingame()
+        return self._build_classic()
+
+    def _build_ingame(self):
+        """Zelfde bestanden als _build_classic, maar met de in-game afwerking (ingame.py): schone oplopende
+        sweep, loops zonder herhalingspatroon, niveau/klank naar RST-maatstaf. Uit te zetten met "ingame": false."""
+        import ingame
+        ch, base = self.ch, self.base
+        groups = {}
+        for key in ('Acc', 'Dec'):
+            c = self.cfg[key]
+            x, offs = self._sweep(key)
+            L = np.diff(offs)
+            rlo, rhi = np.percentile(an.K / L, [2, 98])
+            rpms = c.get('loops')
+            if not rpms:
+                n = c.get('num_loops', 13)
+                rpms = [int(round(v)) for v in np.linspace(rlo * 1.01, rhi * 0.99, n)]
+            rpms = sorted(int(r) for r in rpms)
+            if key == 'Dec':
+                rpms = rpms[::-1]
+            cyc_over = {int(k): v for k, v in c.get('cycles', {}).items()} if isinstance(c.get('cycles'), dict) else {}
+            lo, hi = min(rpms), max(rpms)
+            extra = []
+            for r, path in c.get('loops_from', {}).items():  # constante opnames vullen de pool aan
+                sx, so, _ = self._steady(path, int(r))
+                extra.append((sx - np.mean(sx), so))
+            groups[key] = {'x': x - np.mean(x), 'offs': offs, 'extra': extra,
+                           'loops': [(r, int(cyc_over.get(r) or default_cycles(r, lo, hi))) for r in rpms]}
+        idle = self.cfg.get('Idle')
+        idl = None
+        if idle:
+            rpm = int(idle['rpm'])
+            cyc = int(idle.get('cycles', 32))
+            sx, so, sc = self._steady(idle['file'], rpm, idle.get('start_s'), idle.get('end_s'))
+            k = min(8, len(so) - 3)
+            best = max(range(1, len(sc) - k), key=lambda i: np.mean(sc[i:i + k]))
+            # idle: zoveel mogelijk verschillende stationaire cycli (zelfde pool-aanpak als de loops)
+            t = ingame.granule_table([(sx - np.mean(sx), so)])
+            seq, _, _ = ingame.pick_loop_granules(t, rpm, cyc, tol=0.04, seed=7) if t['use'].sum() >= 4 \
+                else (list(range(best, best + k)), 0, 0)
+            y = ingame.build_loop(t, seq, loop_len(rpm, cyc), cyc) if t['use'].sum() >= 4 \
+                else build_loop(sx, so, seq, loop_len(rpm, cyc), cyc)
+            rel = idle.get('rel_db')
+            if rel in (None, '') and idle.get('gain') not in (None, ''):
+                # oude betekenis 'gain x2 = standaard' -> relatief t.o.v. de RST-standaard
+                rel = ingame.PROFILE.get(ch, ingame.PROFILE['Exh'])['idle_db'] + 20 * np.log10(float(idle['gain']) / IDLE_GAIN_DEFAULT)
+            idl = {'y': y - np.mean(y), 'rpm': rpm, 'cycles': cyc, 'rel_db': rel}
+        res = ingame.finish(ch, groups, idl, cyl=self.cyl, opts=self.cfg.get('ingame_opts'), log=self.log)
+        lines = {}
+        for key in ('Acc', 'Dec'):
+            r = res[key]
+            prefix = f'{ch}_{key}_{base}'
+            datn = f'{prefix}_{key}_Sweep_GS.dat'
+            wavn = f'{datn}_ADPCM.wav'
+            self.pcm[wavn] = r['sweep']
+            self.files[datn] = ('\r\n'.join(str(int(v)) for v in r['dat']) + '\r\n').encode()
+            ls = [f'ThrottleLevel,{key}', f'Granular,{datn},{wavn}']
+            for i, (rpm, cyc, y, *_) in enumerate(r['loops'], 1):
+                fn = f'{key}_{i:02d}_{key}_{rpm}_ADPCM.wav'
+                self.pcm[fn] = y
+                ls.append(f'Loop,{rpm},{fn},{cyc}')
+            lines[key] = [f'{prefix}.txt', ls]
+        if idl:
+            fn = f'Idle_Dec_{idl["rpm"]}_ADPCM.wav'
+            self.pcm[fn] = res['idle']
+            self.idle_fn = fn
+            lines['Dec'][1].append(f'Loop,{idl["rpm"]},{fn},{idl["cycles"]}')
+        for key, (name, ls) in lines.items():
+            self.files[name] = ('\r\n'.join(ls) + '\r\n').encode()
+        self.idle_rpm = idl['rpm'] if idl else None
+        self.dec_sweep_lo = int(res['Dec']['rpms'][0])
+        self.ingame_report = res['report']
+        self.ingame_done = True
+        sp = self.cfg.get('spectacle')
+        if sp:
+            import spectacle
+            for i, k in enumerate(sorted(self.pcm)):
+                self.pcm[k] = spectacle.process(k, self.pcm[k], sp, seed=i)
+            self.log(f'  [{self.ch}] spektakel: {sp}')
+        eq = self.cfg.get('eq')
+        if eq:
+            self._apply_eq(eq)
+        return self
+
+    def _build_classic(self):
         ch, base = self.ch, self.base
         lines = {}
         for key in ('Acc', 'Dec'):
@@ -388,6 +475,15 @@ class Channel:
         self.eq_gain_db = eq.get('gain_db', 0)
 
     def encode(self, peak_db=-3.0):
+        if getattr(self, 'ingame_done', False):
+            # niveaus liggen al vast (LUFS-doelcurve); alleen eq-gain en een zachte limiter op -1 dBFS
+            import ingame
+            g = 10 ** (getattr(self, 'eq_gain_db', 0) / 20)
+            self.log(f'  [{self.ch}] in-game niveaus behouden (geen piek-normalisatie), MS-ADPCM encoderen ...')
+            for k, v in self.pcm.items():
+                y, _ = ingame._limit((v - np.mean(v)) * g)
+                self.files[k] = msadpcm.encode(to_int16(y))
+            return self
         peak = max(np.max(np.abs(v)) for v in self.pcm.values())
         gain = (32767 * 10 ** (peak_db / 20)) / peak if peak_db is not None and peak > 0 else 1.0
         # gain_db uit 'eq' moet hoorbaar blijven t.o.v. andere kanalen: normaliseer naar piek + gain_db

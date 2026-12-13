@@ -9,6 +9,9 @@ Commando's:
   identify <zip|xml>...                          herken onderdeel: Eng/Exh/Int/Trn/Tbo/DSC/CSC
   synth-test <map> [--cyl 8]                     maak een synthetische testmotor (sweeps + idle) + config
   roundtrip <motor.zip> --cyl N [--out MAP]      herbouw een bestaande motor uit zijn eigen sweeps en vergelijk
+  ingame <motor.zip>... --cyl N [--xml X] [--out MAP]   bestaande (eigen) mod-zip in-game klaar maken:
+                                                 sweep opnieuw opbouwen, loops zonder herhaling, niveau en klank
+                                                 zoals RST (zie ingame.py); optioneel de EngineSynth-xml mee
   zoek <groups.json> [--group ID] [--download-previews]   Freesound-kandidaten (CC0/CC-BY, API-key nodig)
   index --game <game-map> [--out MAP] [--make MER]   auto -> motor-index (CSV/JSON) uit ModularCars (alleen lezen)
 
@@ -95,6 +98,12 @@ def cmd_build(a):
         if tpl:
             txt = open(rel(tpl), encoding='utf-8-sig').read()
             txt = core.engine_xml(txt, min_rpm=ccfg.get('min_rpm', chan.idle_rpm), master_volume=ccfg.get('master_volume'))
+            if getattr(chan, 'ingame_done', False) and ccfg.get('xml_ingame', cfg.get('xml_ingame', True)):
+                import ingame
+                txt = ingame.xml_ingame(txt, dec_sweep_lo=chan.dec_sweep_lo,
+                                        idle_rpm=ccfg.get('min_rpm') or chan.idle_rpm, cylinders=cyl)
+                if ccfg.get('master_volume'):
+                    txt = core.engine_xml(txt, master_volume=ccfg['master_volume'])
             if a.dry_run:
                 print(f'  zou schrijven: {zipname}.xml (template {tpl}, MinRPM={chan.idle_rpm})')
             else:
@@ -264,6 +273,84 @@ def cmd_roundtrip(a):
     print(f'herbouwde zip: {zp}')
 
 
+def cmd_ingame(a):
+    """Herwerk bestaande EngineSynth-zips met de in-game afwerking (bron = hun eigen sweeps)."""
+    import ingame
+    out = _guard(a.out)
+    es_dir = os.path.join(out, 'mediapc', 'Audio', 'EngineSynth')
+    os.makedirs(es_dir, exist_ok=True)
+    summary = {}
+    for zp in a.zip:
+        src = core.read_engine_zip(zp)
+        zname = os.path.splitext(os.path.basename(zp))[0]
+        base, ch = zname.rsplit('_', 1)
+        print(f'{zname}:')
+        groups, idle, txt_lines = {}, None, {}
+        for key in ('Acc', 'Dec'):
+            tname = f'{ch}_{key}_{base}.txt'
+            ls = src['txt'][tname]
+            gran = ls[1].split(',')
+            x = msadpcm.decode(src['wav'][gran[2]]).astype(np.float64)
+            offs = src['dat'][gran[1]]
+            loops = []
+            for l in ls[2:]:
+                f = l.split(',')
+                if f[0] != 'Loop':
+                    continue
+                if f[2].startswith('Idle'):
+                    iy = msadpcm.decode(src['wav'][f[2]]).astype(np.float64)
+                    idle = {'y': iy - iy.mean(), 'rpm': int(f[1]), 'cycles': int(f[3]), 'fn': f[2],
+                            'rel_db': a.idle_db}
+                    continue
+                loops.append((int(f[1]), int(f[3]), f[2]))
+            # bestaande loops als extra bronmateriaal (elke cyclus = een granule op het juiste toerental)
+            extra = []
+            for r, c, fn in loops:
+                ly = msadpcm.decode(src['wav'][fn]).astype(np.float64)
+                if fn in src['wav'] and len(ly) > c * 32:
+                    extra.append((ly - ly.mean(), np.round(np.arange(c + 1) * (len(ly) / c)).astype(np.int64)))
+            groups[key] = {'x': x - x.mean(), 'offs': offs, 'loops': [(r, c) for r, c, _ in loops], 'names': loops,
+                           'gran': gran, 'extra': extra}
+            txt_lines[key] = (tname, ls)
+        res = ingame.finish(ch, groups, idle, cyl=a.cyl)
+        files = {}
+        for key in ('Acc', 'Dec'):
+            r, g = res[key], groups[key]
+            datn, wavn = g['gran'][1], g['gran'][2]
+            files[datn] = ('\r\n'.join(str(int(v)) for v in r['dat']) + '\r\n').encode()
+            files[wavn] = msadpcm.encode(core.to_int16(r['sweep']))
+            ls = [f'ThrottleLevel,{key}', f'Granular,{datn},{wavn}']
+            for (rpm, cyc, y, *_), (_, _, fn) in zip(r['loops'], g['names']):
+                files[fn] = msadpcm.encode(core.to_int16(y))
+                ls.append(f'Loop,{rpm},{fn},{cyc}')
+            if key == 'Dec' and idle is not None:
+                files[idle['fn']] = msadpcm.encode(core.to_int16(res['idle']))
+                ls.append(f"Loop,{idle['rpm']},{idle['fn']},{idle['cycles']}")
+            files[txt_lines[key][0]] = ('\r\n'.join(ls) + '\r\n').encode()
+        missing = set(src['files']) - set(files)
+        if missing:
+            print(f'  ! niet herwerkt (ongewijzigd overgenomen): {sorted(missing)}')
+            z = ziputil.open_zip(zp)
+            for n in missing:
+                files[n] = z.read(n)
+        open(os.path.join(es_dir, zname + '.zip'), 'wb').write(core.make_zip(files))
+        xml = None
+        for cand in (a.xml or []):
+            if os.path.basename(cand).lower() == (zname + '.xml').lower():
+                xml = cand
+        if xml is None and os.path.isfile(os.path.splitext(zp)[0] + '.xml'):
+            xml = os.path.splitext(zp)[0] + '.xml'
+        if xml and not a.keep_xml:
+            t = open(xml, encoding='utf-8-sig').read()
+            t = ingame.xml_ingame(t, dec_sweep_lo=res['Dec']['rpms'][0], idle_rpm=idle['rpm'] if idle else None,
+                                  cylinders=a.cyl)
+            open(os.path.join(es_dir, zname + '.xml'), 'w', encoding='utf-8', newline='\r\n').write(t)
+            print(f'  xml aangepast: {os.path.basename(xml)}')
+        summary[zname] = res['report']
+    json.dump(summary, open(os.path.join(out, 'ingame_rapport.json'), 'w'), indent=1, default=str)
+    print(f'Klaar: {es_dir} (+ ingame_rapport.json). Meet na met refcompare.py; kopieer zelf naar de game (eerst back-up).')
+
+
 def cmd_identify(a):
     """Herken welk onderdeel (Eng/Exh/Int/Trn/Tbo/DSC/CSC) een zip, kanaal-xml of auto-xml is."""
     for path in a.files:
@@ -355,6 +442,11 @@ def main():
     t.add_argument('--template'); t.set_defaults(f=cmd_synth_test)
     r = s.add_parser('roundtrip'); r.add_argument('zip'); r.add_argument('--cyl', type=float, required=True)
     r.add_argument('--out', default='out/roundtrip'); r.set_defaults(f=cmd_roundtrip)
+    g = s.add_parser('ingame'); g.add_argument('zip', nargs='+'); g.add_argument('--cyl', type=int, required=True)
+    g.add_argument('--out', default='out/ingame'); g.add_argument('--xml', nargs='*', help="EngineSynth-xml('s) met dezelfde naam")
+    g.add_argument('--keep-xml', action='store_true', help='xml niet aanpassen')
+    g.add_argument('--idle-db', type=float, help='idle t.o.v. laagste Acc-loop (standaard RST-mediaan per kanaal)')
+    g.set_defaults(f=cmd_ingame)
     d = s.add_parser('identify'); d.add_argument('files', nargs='+', help='zip, kanaal-xml of auto-xml')
     d.set_defaults(f=cmd_identify)
     x = s.add_parser('index'); x.add_argument('--game', required=True, help='game-map (alleen gelezen)')
