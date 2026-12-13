@@ -22,6 +22,8 @@ from pathlib import Path
 from fastapi import HTTPException
 from fastapi.responses import Response, StreamingResponse
 
+from plugins import fh6_gamefiles as G
+
 LEVELS = ("Stock", "Street", "Sport", "Race")
 CHANNELS = ("Engine", "Exhaust", "Intake")
 TREES = ("media", "mediapc")          # mediapc overschrijft media (zoals carindex)
@@ -242,6 +244,13 @@ def fs_error(e):
     msg = str(e) or name
     hint = ""
     low = (name + msg).lower()
+    if any(k in low for k in ("failed to connect", "no route to host", "errno 113", "errno 111", "errno 110",
+                              "network is unreachable", "host is down", "connection refused")):
+        import re as _re
+        m = _re.search(r"'([^']+:\d+)'", msg)
+        where = f" ({m.group(1)})" if m else ""
+        return HTTPException(502, f"Game-pc niet bereikbaar via SMB{where}: staat de pc aan en is hij in het netwerk? "
+                                  f"Controleer ook het IP-adres en de Windows-firewall (poort 445). [{name}: {msg[:160]}]")
     if "logon" in low or "authentication" in low or "access_denied" in low or "accessdenied" in low:
         hint = " (controleer gebruikersnaam/wachtwoord en of de gebruiker leesrechten op de share heeft)"
     elif "timed out" in low or "timeout" in low or "refused" in low or "unreachable" in low or "gaierror" in low:
@@ -379,6 +388,9 @@ def register(app, C, carindex, fsmod):
                         e["levels"].append(lv)
         info = carindex.parse_engine_name(car["Exhaust_Stock"] or car["Engine_Stock"])
         car.update({k: info.get(k, "") for k in ("fuel", "layout", "aspiration", "era", "family")})
+        # aanzuiging van de auto zelf (Turbo-/compressorprofiel in de auto-xml), niet van de generieke geluidsbank
+        car["bank_aspiration"] = car["aspiration"]
+        car["aspiration"] = carindex.car_aspiration(p, car["aspiration"])
         car["parts"] = list(parts.values())
         return car
 
@@ -829,7 +841,13 @@ def register(app, C, carindex, fsmod):
                          "note": (f"{mf['added']} zip(s) toevoegen, {mf['changed']} bijwerken" if todo else "al correct, ongewijzigd")})
         effect = install_effect(str(body.get("job_id") or ""))
         if dry:
-            return {"dry_run": True, "source": fs.desc, "files": view, "manifest_note": mf_note, "effect": effect}
+            try:
+                running = G.game_running(fs)
+            except Exception:  # alleen informatie bij een proefrun
+                running = None
+            return {"dry_run": True, "source": fs.desc, "files": view, "manifest_note": mf_note, "effect": effect,
+                    "game_running": running}
+        G.refuse_if_running(fs)  # de game houdt zips open en leest de xml's bij het laden: eerst afsluiten
         stamp = time.strftime("%Y%m%d_%H%M%S")
         bdir = BACKUPS / stamp
         (bdir / "files").mkdir(parents=True, exist_ok=True)
@@ -890,6 +908,7 @@ def register(app, C, carindex, fsmod):
         """Zet een installatie terug: originelen terugschrijven, nieuw toegevoegde bestanden verwijderen."""
         bdir, man = read_manifest(str(body.get("id") or ""))
         fs = game_fs()
+        G.refuse_if_running(fs)
         done = []
         try:
             for rel in man.get("backed_up", []):

@@ -319,9 +319,30 @@ class Channel:
         return out
 
     def build(self):
-        if self.cfg.get('ingame', True):
-            return self._build_ingame()
-        return self._build_classic()
+        out = self._build_ingame() if self.cfg.get('ingame', True) else self._build_classic()
+        self._apply_role_gain(self.cfg.get('gain_db'))
+        return out
+
+    def _apply_role_gain(self, gains):
+        """Extra niveau per rol uit 'Herbouwen' (bv. {"Dec": 6} = Dec-loops en Dec-sweep 6 dB luider).
+        Idle (Idle_Dec_...) blijft zoals hij is; bij de in-game bouw vangt de limiter bij het encoderen pieken op."""
+        if not isinstance(gains, dict):
+            return
+        done = []
+        for role in ('Acc', 'Dec'):
+            try:
+                db = float(gains.get(role) or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if abs(db) < 0.05:
+                continue
+            g = 10 ** (db / 20)
+            for k in list(self.pcm):
+                if k.startswith(f'{role}_') or f'_{role}_Sweep_GS' in k:
+                    self.pcm[k] = self.pcm[k] * g
+            done.append(f'{role} {db:+.1f} dB')
+        if done:
+            self.log(f'  [{self.ch}] niveau aangepast bij herbouwen: ' + ', '.join(done))
 
     def _build_ingame(self):
         """Zelfde bestanden als _build_classic, maar met de in-game afwerking (ingame.py): schone oplopende
@@ -380,7 +401,10 @@ class Channel:
                     rel = ingame.PROFILE.get(ch, ingame.PROFILE['Exh'])['idle_db']
                 rel += 20 * np.log10(max(float(idle['gain']), 1e-3) / IDLE_GAIN_DEFAULT)
             idl = {'y': y - np.mean(y), 'rpm': rpm, 'cycles': cyc, 'rel_db': rel}
-        res = ingame.finish(ch, groups, idl, cyl=self.cyl, opts=self.cfg.get('ingame_opts'), log=self.log)
+        opts = dict(self.cfg.get('ingame_opts') or {})
+        if self.cfg.get('derive_from') and self.cfg.get('derive_from') != ch:
+            opts['derived'] = True  # zelfde knipsels als een ander onderdeel: klankprofiel van dit kanaal (ingame.DERIVED_TONE)
+        res = ingame.finish(ch, groups, idl, cyl=self.cyl, opts=opts, log=self.log)
         lines = {}
         for key in ('Acc', 'Dec'):
             r = res[key]

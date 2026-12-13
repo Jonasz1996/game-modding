@@ -429,6 +429,30 @@ def tone_fn(hp_hz, tilt_db_oct, f_lo=100, f_hi=8000, order=4):
     return g
 
 
+# Eng/Int gebouwd uit dezelfde knipsels als Exh (geen eigen opname uit motorruimte of inlaat). De helling gaat dan
+# naar de RST-mediaan van dat kanaal (gemeten, zie PROFILE: Eng helderder dan Exh, vooral bij Dec); de laag-shelf
+# (minder uitlaatdreun) en de lichte aanwezigheid zijn een SCHATTING (geen RST-Int, weinig Eng/Exh-paren gemeten),
+# daarom bewust mild. Een echte opname van dat onderdeel blijft beter.
+DERIVED_TONE = {
+    'Eng': {'shelf_hz': 150.0, 'shelf_db': -6.0, 'pres_hz': 2000.0, 'pres_db': 2.0, 'pres_oct': 1.2},
+    'Int': {'shelf_hz': 200.0, 'shelf_db': -8.0, 'pres_hz': 3000.0, 'pres_db': 3.0, 'pres_oct': 1.0},
+}
+
+
+def derived_fn(ch):
+    """Extra klankkleur (amplitude per frequentie) voor een afgeleid Eng/Int-kanaal, of None."""
+    d = DERIVED_TONE.get(ch)
+    if not d:
+        return None
+
+    def g(f):
+        f = np.maximum(f, 1e-3)
+        db = d['shelf_db'] / (1 + (f / d['shelf_hz']) ** 2)
+        db = db + d['pres_db'] * np.exp(-0.5 * (np.log2(f / d['pres_hz']) / d['pres_oct']) ** 2)
+        return 10 ** (db / 20)
+    return g
+
+
 def tilt_of(y):
     return rc.spec_feats(y / 32768.0)['tilt_db_oct']
 
@@ -512,8 +536,10 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
         rep[key] = {'granules_bron': int(mine.sum()), 'bruikbaar': int(t['use'].sum()),
                     'bruikbaar_pct': round(100 * float(t['use'].sum()) / max(1, int(mine.sum())), 1), 'bereik': [round(lo), round(hi)],
                     'sweep_granules': int(len(dat) - 1), 'sweep_rpm': [round(trs[0]), round(trs[-1])]}
+        order_note = (' (opgeslagen van laag naar hoog, zoals in RST ook voor Dec: de game kiest de granules op '
+                      'toerental, dus dit is geen fout)') if key == 'Dec' else ''
         log(f'  [{ch} {key}] {rep[key]["bruikbaar"]}/{rep[key]["granules_bron"]} granules bruikbaar, '
-            f'bereik {lo:.0f}-{hi:.0f} rpm -> sweep {len(dat)-1} granules oplopend {trs[0]:.0f}->{trs[-1]:.0f}')
+            f'bereik {lo:.0f}-{hi:.0f} rpm -> sweep {len(dat)-1} granules {trs[0]:.0f}->{trs[-1]:.0f} rpm{order_note}')
         # weinig bruikbaar of veel smaller dan opgegeven: ook als '!'-regel (de webinterface toont die apart)
         decl = sorted(float(v) for v in (groups[key].get('decl') or ()) if v)
         why = []
@@ -542,18 +568,28 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
 
     # --- klank: hoogdoorlaat + helling per groep (zelfde filter voor loops en sweep: in-game blenden ze).
     # De helling wordt gemeten NA de hoogdoorlaat en alleen bijgestuurd als ze buiten het RST-bereik valt.
+    # Afgeleid kanaal (Eng/Int uit de Exh-knipsels): eerst het klankprofiel, dan de helling naar de RST-mediaan.
     f_fire = lambda r: r / 60 * cyl / 2
+    extra = derived_fn(ch) if o.get('derived') else None
+    if extra is not None:
+        o = {**o, 'tilt_target': 'median'}
+        dt = DERIVED_TONE[ch]
+        log(f'  [{ch}] klankprofiel afgeleid kanaal: laag {dt["shelf_db"]:+.0f} dB onder ~{dt["shelf_hz"]:.0f} Hz, '
+            f'{dt["pres_db"]:+.0f} dB rond {dt["pres_hz"] / 1000:g} kHz, helling naar de RST-mediaan voor {ch}')
+        rep['afgeleid'] = dict(dt)
     for key in ('Acc', 'Dec'):
         r = res[key]
         lo_rpm = min([l[0] for l in r['loops']] + [float(r['rpms'][0])])
         hp = float(np.clip(o['hp_factor'] * f_fire(lo_rpm), 25, o['hp_max']))
-        hp_only = tone_fn(hp, 0.0, order=o['hp_order'])
+        hp_only0 = tone_fn(hp, 0.0, order=o['hp_order'])
+        hp_only = hp_only0 if extra is None else (lambda f, a=hp_only0: a(f) * extra(f))
         if r['loops']:
             cur = float(np.median([tilt_of(_fft_gain(l[2], hp_only)) for l in r['loops']]))
         else:
             cur = tilt_of(_fft_gain(r['sweep'], hp_only, circular=False))
         corr, target = tilt_correction(cur, prof, key, o)
-        fn = tone_fn(hp, corr, order=o['hp_order'])
+        fn0 = tone_fn(hp, corr, order=o['hp_order'])
+        fn = fn0 if extra is None else (lambda f, a=fn0: a(f) * extra(f))
         r['sweep'] = _fft_gain(r['sweep'], fn, circular=False)
         for l in r['loops']:
             l[2] = _fft_gain(l[2], fn)
@@ -570,6 +606,8 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
     if idle is not None:
         hp = float(np.clip(o['hp_factor'] * f_fire(idle['rpm']), 25, o['hp_max']))
         y0 = even_cycles(idle['y'], idle['cycles'], o['cycle_even'] * 0.5)
+        if extra is not None:
+            y0 = _fft_gain(y0, extra)
         cur = tilt_of(_fft_gain(y0, tone_fn(hp, 0.0, order=o['hp_order'])))
         corr, _ = tilt_correction(cur, prof, 'Idle', o)
         idle_y = _fft_gain(y0, tone_fn(hp, corr, order=o['hp_order']))
