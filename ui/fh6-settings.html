@@ -1,48 +1,56 @@
 <!doctype html>
 <html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ModLab · FH6 Game-instellingen</title>
+<script src="/i18n.js"></script>
 <style>
-:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b;--blue:#5db0ff}
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b;--blue:#5db0ff;--mod:#b98cff}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
 main{max-width:1500px;margin:auto;padding:20px}a{color:#ffad83}
-h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 6px}h3{font-size:14px;margin:14px 0 6px;color:var(--ac)}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 6px}h3{font-size:14px;margin:16px 0 6px;color:var(--ac)}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
-.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.tabs button.on{background:var(--ac);color:#1a1010;border-color:var(--ac);font-weight:700}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.tabs button.on,.seg button.on{background:var(--ac);color:#1a1010;border-color:var(--ac);font-weight:700}
 button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 9px}
 button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
-button:disabled{opacity:.5;cursor:default}
+button.mini{padding:2px 7px;font-size:12px}
 .section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
-.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.modc{color:var(--mod)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-weight:600}
-td input{width:130px}td select{min-width:130px}tr.chg td{background:#2c2030}tr.chg .lab{color:var(--ac);font-weight:700}
-.split{display:grid;grid-template-columns:360px 1fr;gap:12px}@media(max-width:900px){.split{grid-template-columns:1fr}}
-.flist{max-height:70vh;overflow:auto}.flist div{word-break:break-all;padding:5px 8px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:6px}
-.flist div:hover{background:var(--panel2)}.flist div.on{background:var(--ac);color:#1a1010}.flist div.on small{color:#1a1010}
-.tag{flex-shrink:0;font-size:11px;border:1px solid var(--line);border-radius:5px;padding:0 5px;white-space:nowrap}
-.sec{color:var(--muted);font-size:12px;font-style:italic;padding-top:10px}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600}
+td.val{white-space:nowrap;padding-top:9px}td.in{white-space:nowrap}td.in input[type=text]{width:110px}td.in select{min-width:120px}
+input[type=range]{width:150px;vertical-align:middle;padding:0;accent-color:var(--ac)}
+tr.chg td{background:#2c2030}tr.chg .lab{color:var(--ac)}tr.modded .lab::after{content:" ●";color:var(--mod)}
+.lab{font-weight:600}.help{color:var(--muted);font-size:12px;max-width:560px}.tech{color:#6f6880;font-size:11px;font-family:ui-monospace,monospace;word-break:break-all}
+.split{display:grid;grid-template-columns:330px 1fr;gap:14px}@media(max-width:900px){.split{grid-template-columns:1fr}}
+.topic>b{display:block;color:var(--ac);font-size:13px;margin:10px 0 3px}
+.fitem{padding:6px 8px;border-radius:7px;cursor:pointer;border:1px solid transparent}.fitem:hover{background:var(--panel2)}
+.fitem.on{border-color:var(--ac);background:#2a1f22}.fitem .d{font-size:12px;color:var(--muted)}
+.tag{font-size:11px;border:1px solid var(--line);border-radius:5px;padding:0 5px;white-space:nowrap;margin-left:4px}.tag.mod{border-color:var(--mod);color:var(--mod)}
+.sec{color:var(--muted);font-size:12px;font-style:italic;padding-top:12px}
+.note{border-left:3px solid var(--mod);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0;font-size:13px}
+.legend span{margin-right:14px}
 pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:380px;overflow:auto;font-size:12px}
-.hidden{display:none}.status{min-height:20px;margin:8px 0}.sticky{position:sticky;bottom:0;background:var(--panel);padding:10px 0;border-top:1px solid var(--line);margin-top:10px}
-.path{color:var(--muted);font-size:11px}
+.hidden{display:none}.status{min-height:20px}.sticky{position:sticky;bottom:0;background:var(--panel);padding:10px 0;border-top:1px solid var(--line);margin-top:10px;z-index:2}
+.seg{display:inline-flex;gap:2px}
 </style></head><body><main>
-<div class="top"><div><h1>⚙️ FH6 Game-instellingen</h1><div class="muted">Grafisch menu, verborgen waarden (FOV, spiegels), weer, tijd en rendering, rechtstreeks op de game-pc</div></div>
-<a href="/">← ModLab</a></div>
-<div id="stat" class="section status muted">laden…</div>
-<div class="tabs"><button data-tab="gfx" class="on">Grafisch</button><button data-tab="weer">Weer &amp; tijd</button><button data-tab="rendering">Rendering</button><button data-tab="bak">Back-ups</button></div>
+<div class="top"><div><h1>⚙️ <span data-i18n="title"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
+<div class="row"><span id="langsw"></span><a href="/" data-i18n="back"></a></div></div>
+<div id="stat" class="section status muted">…</div>
+<details class="section"><summary><b data-i18n="howTitle"></b></summary><div data-i18n-html="howBody" style="margin-top:8px"></div></details>
+<div class="tabs"><button data-tab="gfx" class="on" data-i18n="tabGfx"></button><button data-tab="weer" data-i18n="tabWeather"></button><button data-tab="rendering" data-i18n="tabRendering"></button><button data-tab="bak" data-i18n="tabBackups"></button></div>
 
 <section id="tab-gfx">
  <div class="section">
-  <h2>Grafische instellingen (UserConfigSelections)</h2>
-  <small>Hetzelfde als het grafische menu van de game, plus waarden die het menu niet toont. De game schrijft dit bestand bij het afsluiten: pas het alleen aan als FH6 dicht is. Namen met <span class="warn">(?)</span> zijn geschat.</small>
-  <div class="row" style="margin-top:8px"><input id="gfxFilter" placeholder="zoeken…" oninput="renderGfx()" style="width:220px">
-   <label><input type="checkbox" id="gfxRaw" onchange="renderGfx()" style="width:auto"> alle attributen tonen</label></div>
-  <div id="gfxBody" class="muted">laden…</div>
-  <div class="sticky row"><button onclick="preview('gfx')">Voorbeeld</button><button class="pri" onclick="save('gfx')">Opslaan op game-pc</button><button onclick="resetEdits('gfx')">Wijzigingen wissen</button><span id="gfxMsg"></span></div>
+  <h2 data-i18n="gfxTitle"></h2>
+  <small data-i18n="gfxNote"></small>
+  <div class="row" style="margin-top:10px"><input id="gfxFilter" data-i18n-ph="search" oninput="renderGfx()" style="width:220px">
+   <span class="seg" id="gfxMode"><button data-m="simple" class="on" data-i18n="simple"></button><button data-m="all" data-i18n="all"></button></span></div>
+  <div id="gfxBody" class="muted">…</div>
+  <div class="sticky row"><button onclick="preview('gfx')" data-i18n="preview"></button><button class="pri" onclick="save('gfx')" data-i18n="save"></button><button onclick="resetEdits('gfx')" data-i18n="discard"></button><span id="gfxMsg"></span></div>
   <pre id="gfxDiff" class="hidden"></pre>
  </div>
- <details class="section"><summary>Pad naar UserConfigSelections</summary>
-  <p class="muted">Leeg = automatisch zoeken onder <code>Users/*/AppData/Local/ForzaHorizon6/…</code> op de share.</p>
-  <div class="row"><input id="ucPath" style="width:600px" placeholder="Users/admin/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections"><button onclick="setUcPath()">Opslaan</button></div>
+ <details class="section"><summary data-i18n="ucPathTitle"></summary>
+  <p class="muted" data-i18n="ucPathNote"></p>
+  <div class="row"><input id="ucPath" style="width:600px" placeholder="Users/admin/AppData/Local/ForzaHorizon6/LocalStorage_Shared/ForzaUserConfigSelections/UserConfigSelections"><button onclick="setUcPath()" data-i18n="savePath"></button></div>
  </details>
 </section>
 
@@ -50,24 +58,29 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
 <section id="tab-rendering" class="hidden"></section>
 
 <section id="tab-bak" class="hidden">
- <div class="section"><h2>Back-ups van instellingen</h2>
-  <small>Voor elke wijziging gaat het oude bestand (met sha256) naar <code>ModLab-backups/instellingen/</code> naast de game-map. Herstellen maakt eerst zelf weer een back-up van de huidige staat.</small>
-  <div class="row" style="margin:8px 0"><button onclick="loadBackups()">Ververs</button><span id="bakMsg"></span></div>
-  <table><thead><tr><th>wanneer</th><th>omschrijving</th><th>bestanden</th><th></th></tr></thead><tbody id="bakBody"></tbody></table>
+ <div class="section"><h2 data-i18n="bakTitle"></h2>
+  <small data-i18n="bakNote"></small>
+  <div class="row" style="margin:8px 0"><button onclick="loadBackups()" data-i18n="refresh"></button><span id="bakMsg"></span></div>
+  <table><thead><tr><th data-i18n="when"></th><th data-i18n="desc"></th><th data-i18n="files"></th><th></th></tr></thead><tbody id="bakBody"></tbody></table>
  </div>
 </section>
 
 <template id="tplGroup">
  <div class="section">
   <div class="split">
-   <div><h2 class="gtitle"></h2><small class="gnote"></small><div class="flist" style="margin-top:8px"></div></div>
+   <div><h2 class="gtitle"></h2><small class="gnote"></small>
+    <div class="row" style="margin:8px 0"><label><input type="checkbox" class="onlymod" style="width:auto"> <span data-i18n="onlyMod"></span></label></div>
+    <div class="flist"></div></div>
    <div>
-    <div class="row"><b class="fname">kies een bestand</b><span class="forigin"></span></div>
-    <div class="fnote muted"></div>
-    <div class="row" style="margin:8px 0"><input class="ffilter" placeholder="zoeken…" style="width:220px"><label><input type="checkbox" class="fraw" style="width:auto"> bekijk XML</label></div>
+    <h2 class="fname" data-i18n="pickFile"></h2>
+    <div class="fdesc"></div>
+    <div class="fnotes"></div>
+    <div class="row" style="margin:10px 0"><input class="ffilter" data-i18n-ph="search" style="width:220px">
+     <span class="seg fmode"><button data-m="simple" class="on" data-i18n="simple"></button><button data-m="all" data-i18n="all"></button><button data-m="xml" data-i18n="xml"></button></span>
+     <span class="legend small muted"></span></div>
     <div class="fbody"></div>
     <pre class="fxml hidden"></pre>
-    <div class="sticky row"><button class="bprev">Voorbeeld</button><button class="pri bsave">Opslaan op game-pc</button><button class="breset">Wijzigingen wissen</button><span class="fmsg"></span></div>
+    <div class="sticky row"><button class="bprev" data-i18n="preview"></button><button class="pri bsave" data-i18n="save"></button><button class="breset" data-i18n="discard"></button><span class="fmsg"></span></div>
     <pre class="fdiff hidden"></pre>
    </div>
   </div>
@@ -75,10 +88,61 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
 </template>
 
 <script>
+I18N.add({
+ title:{nl:'FH6 Game-instellingen',en:'FH6 Game Settings'},
+ subtitle:{nl:'Grafische instellingen, camera, weer en rendering zelf bijregelen, ook wat andere modders al aangepast hebben',en:'Fine-tune graphics, camera, weather and rendering yourself, including what other modders already changed'},
+ back:{nl:'← ModLab',en:'← ModLab'},
+ howTitle:{nl:'Hoe werkt dit?',en:'How does this work?'},
+ howBody:{nl:'<ul><li><b>media/</b> is het origineel van de game. Daar wordt nooit iets in veranderd.</li><li><b>mediapc/</b> is de modmap: wat daar staat, wint van media/. Mods van anderen (bv. via Vortex) staan daar ook.</li><li>Waarden met een <span class="modc">●</span> zijn al aangepast door een mod: je ziet het origineel ernaast en kunt met ↺ terug naar het origineel.</li><li>Zit het origineel in een versleuteld archief (bv. Rendering.zip), dan is het niet te zien, alleen de mod-waarde.</li><li>Elke keer dat je opslaat, gaat het oude bestand eerst naar een back-up op de game-pc (tabblad Back-ups). Opslaan kan alleen als de game dicht is.</li><li><b>Eenvoudig</b> toont de instellingen met uitleg, <b>Alles</b> toont elke waarde in het bestand.</li></ul>',
+  en:'<ul><li><b>media/</b> is the game\'s original. Nothing is ever changed there.</li><li><b>mediapc/</b> is the mod folder: anything there overrides media/. Other people\'s mods (e.g. via Vortex) live there too.</li><li>Values marked <span class="modc">●</span> were already changed by a mod: the original is shown next to it and ↺ puts it back.</li><li>When the original is inside an encrypted archive (e.g. Rendering.zip) it cannot be shown, only the mod value.</li><li>Every save first copies the old file to a backup on the game PC (Backups tab). Saving only works while the game is closed.</li><li><b>Simple</b> shows explained settings, <b>All</b> shows every value in the file.</li></ul>'},
+ tabGfx:{nl:'Grafisch & camera',en:'Graphics & camera'},tabWeather:{nl:'Weer & tijd',en:'Weather & time'},tabRendering:{nl:'Rendering',en:'Rendering'},tabBackups:{nl:'Back-ups',en:'Backups'},
+ gfxTitle:{nl:'Grafische instellingen en camera',en:'Graphics settings and camera'},
+ gfxNote:{nl:'Hetzelfde als het grafische menu van de game, plus waarden die het menu niet toont (FOV, spiegels, reflecties). De game schrijft dit bestand bij het afsluiten, dus pas het aan terwijl FH6 dicht is. (?) = betekenis van de waarden geschat.',en:'Same as the game\'s graphics menu, plus values the menu does not show (FOV, mirrors, reflections). The game writes this file when it exits, so edit it while FH6 is closed. (?) = value meaning estimated.'},
+ search:{nl:'zoeken…',en:'search…'},simple:{nl:'Eenvoudig',en:'Simple'},all:{nl:'Alles',en:'All'},xml:{nl:'XML',en:'XML'},
+ preview:{nl:'Voorbeeld',en:'Preview'},save:{nl:'Opslaan op game-pc',en:'Save to game PC'},discard:{nl:'Wijzigingen wissen',en:'Discard changes'},
+ ucPathTitle:{nl:'Pad naar UserConfigSelections',en:'Path to UserConfigSelections'},
+ ucPathNote:{nl:'Leeg = automatisch zoeken onder Users/*/AppData/Local/ForzaHorizon6/… op de share.',en:'Empty = search automatically under Users/*/AppData/Local/ForzaHorizon6/… on the share.'},
+ savePath:{nl:'Opslaan',en:'Save'},refresh:{nl:'Ververs',en:'Refresh'},
+ bakTitle:{nl:'Back-ups van instellingen',en:'Settings backups'},
+ bakNote:{nl:'Voor elke wijziging gaat het oude bestand (met sha256) naar ModLab-backups/instellingen/ naast de game-map. Herstellen maakt eerst zelf weer een back-up.',en:'Before every change the old file (with sha256) goes to ModLab-backups/instellingen/ next to the game folder. Restoring first makes a backup itself.'},
+ when:{nl:'wanneer',en:'when'},desc:{nl:'omschrijving',en:'description'},files:{nl:'bestanden',en:'files'},
+ restore:{nl:'Herstel',en:'Restore'},noBackups:{nl:'nog geen back-ups',en:'no backups yet'},restored:{nl:'{n}× hersteld',en:'restored {n}×'},newFile:{nl:'nieuw',en:'new'},
+ onlyMod:{nl:'alleen bestanden met een mod',en:'only files with a mod'},pickFile:{nl:'Kies links een bestand',en:'Pick a file on the left'},
+ setting:{nl:'instelling',en:'setting'},original:{nl:'origineel',en:'original'},current:{nl:'nu',en:'current'},newv:{nl:'nieuw',en:'new'},
+ modTag:{nl:'mod',en:'mod'},origTag:{nl:'origineel',en:'original'},modOnly:{nl:'alleen mod',en:'mod only'},
+ legend:{nl:'<span><span class="modc">●</span> aangepast door een mod</span><span>↺ terug naar origineel</span>',en:'<span><span class="modc">●</span> changed by a mod</span><span>↺ back to original</span>'},
+ origMedia:{nl:'Het origineel uit media/ staat ernaast.',en:'The original from media/ is shown alongside.'},
+ origEnc:{nl:'Het origineel zit in een versleuteld archief in media/ en is niet te vergelijken.',en:'The original is inside an encrypted archive in media/ and cannot be compared.'},
+ origNone:{nl:'Er is geen origineel in media/: dit bestand komt volledig van een mod.',en:'There is no original in media/: this file comes entirely from a mod.'},
+ origSelf:{nl:'Dit is het origineel. Opslaan maakt een eigen versie in mediapc/ en laat media/ ongemoeid.',en:'This is the original. Saving creates your own copy in mediapc/ and leaves media/ untouched.'},
+ modInfo:{nl:'Info van de modmaker',en:'Info from the mod author'},
+ notReadable:{nl:'Niet leesbaar (versleuteld of binair): kan hier niet bewerkt worden.',en:'Not readable (encrypted or binary): cannot be edited here.'},
+ nothingSimple:{nl:'Voor dit bestand is nog geen uitleg; kies "Alles" om elke waarde te zien.',en:'No explanations for this file yet; choose "All" to see every value.'},
+ nothingFound:{nl:'niets gevonden',en:'nothing found'},noFiles:{nl:'geen bestanden',en:'no files'},
+ invalidXml:{nl:'De XML is nu al niet strikt geldig ({e}); bewerken kan, de game leest hem kennelijk toch.',en:'The XML is already not strictly valid ({e}); editing works, the game apparently reads it anyway.'},
+ nChanged:{nl:'{n} gewijzigd',en:'{n} changed'},noChanges:{nl:'nog niets gewijzigd',en:'nothing changed yet'},
+ previewMsg:{nl:'{n} wijziging(en) → {t}',en:'{n} change(s) → {t}'},newInMediapc:{nl:'(nieuw bestand in mediapc, origineel in media blijft staan)',en:'(new file in mediapc, original in media stays)'},
+ runningNoSave:{nl:'FH6 draait: opslaan kan nu niet',en:'FH6 is running: cannot save now'},
+ confirmSave:{nl:'{n} wijziging(en) opslaan in {t}?\nEr wordt eerst een back-up gemaakt.',en:'Save {n} change(s) to {t}?\nA backup is made first.'},
+ saved:{nl:'Opgeslagen in {t} ({n} wijziging(en)). Back-up: {b}',en:'Saved to {t} ({n} change(s)). Backup: {b}'},
+ discardQ:{nl:'Niet-opgeslagen wijzigingen weggooien?',en:'Discard unsaved changes?'},
+ confirmRestore:{nl:'Back-up {id} terugzetten? De huidige staat gaat eerst zelf in een back-up.',en:'Restore backup {id}? The current state is backed up first.'},
+ restoredMsg:{nl:'{a} (vorige staat: {b})',en:'{a} (previous state: {b})'},
+ source:{nl:'Bron',en:'Source'},setSource:{nl:'Bron instellen',en:'Set source'},
+ running:{nl:'● FH6 draait: opslaan en herstellen zijn geblokkeerd. Sluit de game eerst af.',en:'● FH6 is running: saving and restoring are blocked. Close the game first.'},
+ closed:{nl:'● FH6 is dicht',en:'● FH6 is closed'},unknownRun:{nl:'● niet te zien of FH6 draait',en:'● cannot tell whether FH6 is running'},
+ ucFound:{nl:'Grafische instellingen',en:'Graphics settings'},ucMissing:{nl:'Grafische instellingen niet gevonden',en:'Graphics settings not found'},
+ weerTitle:{nl:'Weer & tijd',en:'Weather & time'},weerNote:{nl:'Hoe vaak welk weer voorkomt, regen, wolken, en kleur en licht van het beeld per tijd van de dag.',en:'How often each weather occurs, rain, clouds, and image colour and light by time of day.'},
+ rendTitle:{nl:'Rendering',en:'Rendering'},rendNote:{nl:'Motion blur, filmkorrel, lenseffecten, mist, schaduwen, reflecties en meer. Bestanden onder "Technisch" alleen aanpassen als je weet wat je doet.',en:'Motion blur, film grain, lens effects, fog, shadows, reflections and more. Only change files under "Technical" if you know what you are doing.'},
+ toOrig:{nl:'terug naar origineel',en:'back to original'},guess:{nl:'betekenis geschat',en:'meaning estimated'},
+});
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const T=(k,v)=>I18N.t(k,v), P=(a,b)=>I18N.pick(a,b);
 async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error((j&&j.detail)||t||r.status);return j}
 const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+$('langsw').innerHTML=I18N.switcher();
+I18N.onchange(()=>{document.title='ModLab · '+T('title');renderStatus();renderGfx();for(const k of Object.keys(G)){renderList(k);renderFile(k)}loadBackups(true)});
 
 // ---------------------------------------------------------------- tabs
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
@@ -86,171 +150,202 @@ document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
  document.querySelectorAll('main>section').forEach(s=>s.classList.toggle('hidden',s.id!=='tab-'+b.dataset.tab));
  const t=b.dataset.tab; if(t==='bak')loadBackups(); if(G[t]&&!G[t].loaded)loadGroup(t);
 });
+function seg(el,cb){el.querySelectorAll('button').forEach(b=>b.onclick=()=>{el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));cb(b.dataset.m)})}
 
 // ---------------------------------------------------------------- status
-let STATUS={};
-async function loadStatus(){
- try{STATUS=await api('/api/settings/status')}catch(e){$('stat').innerHTML=`<span class="bad">${esc(e.message)}</span>`;return}
- const s=STATUS;let h=[];
- if(s.error)h.push(`<span class="bad">${esc(s.error)}</span> <a href="/fh6-audio.html">Bron instellen</a>`);
- else h.push(`Bron: <b>${esc(s.source)}</b>`);
- h.push(s.game_running===true?'<span class="bad">● FH6 draait: opslaan en herstellen zijn geblokkeerd. Sluit de game eerst af.</span>':
-        s.game_running===false?'<span class="ok">● FH6 is dicht</span>':'<span class="warn">● niet te zien of FH6 draait</span>');
- h.push(s.userconfig?`UserConfigSelections: <code>${esc(s.userconfig)}</code> <small>(${esc(s.userconfig_note)})</small>`:`<span class="warn">UserConfigSelections: ${esc(s.userconfig_note||'niet gevonden')}</span>`);
+let STATUS=null;
+async function loadStatus(){try{STATUS=await api('/api/settings/status')}catch(e){STATUS={error:e.message}}renderStatus()}
+function renderStatus(){
+ const s=STATUS;if(!s)return;let h=[];
+ if(s.error)h.push(`<span class="bad">${esc(s.error)}</span> <a href="/fh6-audio.html">${T('setSource')}</a>`);
+ else h.push(`${T('source')}: <b>${esc(s.source)}</b>`);
+ h.push(s.game_running===true?`<span class="bad">${T('running')}</span>`:s.game_running===false?`<span class="ok">${T('closed')}</span>`:`<span class="warn">${T('unknownRun')}</span>`);
+ h.push(s.userconfig?`${T('ucFound')}: <code>${esc(s.userconfig)}</code>`:`<span class="warn">${T('ucMissing')}: ${esc(s.userconfig_note||'')}</span>`);
  $('stat').innerHTML=h.join('<br>');$('ucPath').value=s.userconfig_setting||'';
 }
 async function setUcPath(){try{await post('/api/settings/userconfig_path',{path:$('ucPath').value});await loadStatus();loadGfx()}catch(e){alertMsg('gfxMsg',e)}}
 function alertMsg(id,e){const el=typeof id==='string'?$(id):id;el.innerHTML=`<span class="bad">${esc(e.message||e)}</span>`}
 
-// ---------------------------------------------------------------- gedeeld: editor-staat per scherm
-// ED[k] = {file, edits:{key:value}}
+// ---------------------------------------------------------------- gedeelde editor
 const ED={};
-function fieldInput(scope,f,meta){
+const isNum=f=>f.kind==='int'||f.kind==='float';
+function fieldInput(scope,f,info){
  const cur=ED[scope].edits[f.key]??f.value;
- const ch=meta&&meta.choices;
  const on=`onchange="setEdit('${scope}','${f.key}',this.value)"`;
+ const ch=info&&info.choices;
  if(ch){
-  const opts=Object.entries(ch).map(([v,l])=>`<option value="${esc(v)}"${String(cur)===v?' selected':''}>${esc(v===l?l:v+' · '+l)}</option>`);
+  const opts=Object.entries(ch).map(([v,l])=>{const lab=I18N.split(l);return `<option value="${esc(v)}"${String(cur)===v?' selected':''}>${esc(v===lab?lab:v+' · '+lab)}</option>`});
   if(!(String(cur) in ch))opts.unshift(`<option value="${esc(cur)}" selected>${esc(cur)}</option>`);
   return `<select ${on}>${opts.join('')}</select>`;
  }
- if(f.kind==='bool'){const up=/^[A-Z]/.test(f.value);return `<select ${on}>${['true','false'].map(v=>{const val=up?v[0].toUpperCase()+v.slice(1):v;return `<option value="${val}"${String(cur).toLowerCase()===v?' selected':''}>${val}</option>`}).join('')}</select>`}
- const t=f.kind==='text'?'text':'text" inputmode="decimal';
- return `<input type="${t}" value="${esc(cur)}" ${on}>`;
+ if(f.kind==='bool'){const up=/^[A-Z]/.test(f.value);return `<select ${on}>${['true','false'].map(v=>{const val=up?v[0].toUpperCase()+v.slice(1):v;return `<option value="${val}"${String(cur).toLowerCase()===v?' selected':''}>${v==='true'?'✔ ':'✘ '}${val}</option>`}).join('')}</select>`}
+ let h=`<input type="text" inputmode="${isNum(f)?'decimal':'text'}" value="${esc(cur)}" ${on} id="in-${scope}-${f.key}">`;
+ if(info&&isNum(f)&&info.min!=null&&info.max!=null&&!isNaN(+cur)){
+  const lo=Math.min(info.min,+cur),hi=Math.max(info.max,+cur),step=f.kind==='int'?1:+((hi-lo)/200).toPrecision(2);
+  h+=` <input type="range" min="${lo}" max="${hi}" step="${step}" value="${esc(cur)}" oninput="document.getElementById('in-${scope}-${f.key}').value=this.value" onchange="setEdit('${scope}','${f.key}',this.value)">`;
+ }
+ return h;
 }
 function setEdit(scope,key,v){
  const f=ED[scope].file.fields.find(x=>x.key===key);
  if(f&&String(v)===String(f.value))delete ED[scope].edits[key];else ED[scope].edits[key]=v;
  rerender(scope);
 }
+function toOrig(scope,key){const f=ED[scope].file.fields.find(x=>x.key===key);if(f&&f.orig!=null)setEdit(scope,key,f.orig)}
 function resetEdits(scope){ED[scope].edits={};rerender(scope);msgEl(scope).innerHTML='';diffEl(scope).classList.add('hidden')}
 function rerender(scope){scope==='gfx'?renderGfx():renderFile(scope)}
 function msgEl(scope){return scope==='gfx'?$('gfxMsg'):G[scope].el.querySelector('.fmsg')}
 function diffEl(scope){return scope==='gfx'?$('gfxDiff'):G[scope].el.querySelector('.fdiff')}
-function nChanges(scope){return Object.keys(ED[scope].edits).length}
+const nChanges=scope=>Object.keys(ED[scope].edits).length;
+function changedTag(scope){const n=nChanges(scope);return n?`<span class="warn">${T('nChanged',{n})}</span>`:''}
 async function preview(scope){
- const e=ED[scope];if(!e||!e.file)return;
- const m=msgEl(scope),d=diffEl(scope);
- if(!nChanges(scope)){m.innerHTML='<span class="muted">nog niets gewijzigd</span>';return}
+ const e=ED[scope];if(!e||!e.file)return;const m=msgEl(scope),d=diffEl(scope);
+ if(!nChanges(scope)){m.innerHTML=`<span class="muted">${T('noChanges')}</span>`;return}
  try{const r=await post('/api/settings/preview',{id:e.file.id,sha:e.file.sha,edits:e.edits});
-  m.innerHTML=`${r.changes.length} wijziging(en) → <code>${esc(r.target)}</code>${r.new_file?' <span class="warn">(nieuw bestand in mediapc, origineel in media blijft staan)</span>':''}`+
-   (r.game_running?' <span class="bad">FH6 draait: opslaan kan nu niet</span>':'');
-  d.textContent=r.diff||'(geen verschil)';d.classList.remove('hidden');
+  m.innerHTML=T('previewMsg',{n:r.changes.length,t:`<code>${esc(r.target)}</code>`})+(r.new_file?` <span class="warn">${T('newInMediapc')}</span>`:'')+(r.game_running?` <span class="bad">${T('runningNoSave')}</span>`:'');
+  d.textContent=r.diff||'—';d.classList.remove('hidden');
  }catch(x){alertMsg(m,x)}
 }
 async function save(scope){
  const e=ED[scope];if(!e||!e.file)return;const m=msgEl(scope);
- if(!nChanges(scope)){m.innerHTML='<span class="muted">nog niets gewijzigd</span>';return}
- if(!confirm(`${nChanges(scope)} wijziging(en) opslaan in ${e.file.target}?\nEr wordt eerst een back-up gemaakt.`))return;
+ if(!nChanges(scope)){m.innerHTML=`<span class="muted">${T('noChanges')}</span>`;return}
+ if(!confirm(T('confirmSave',{n:nChanges(scope),t:e.file.target})))return;
  try{const r=await post('/api/settings/save',{id:e.file.id,sha:e.file.sha,edits:e.edits});
-  ED[scope].edits={};
-  if(scope==='gfx')await loadGfx();else{await openFile(scope,e.file.id);await loadGroup(scope,true)}
-  msgEl(scope).innerHTML=`<span class="ok">Opgeslagen in ${esc(r.target)} (${r.changes.length} wijziging(en)). Back-up: ${esc(r.backup)}</span>`;
+  ED[scope].edits={};diffEl(scope).classList.add('hidden');
+  if(scope==='gfx')await loadGfx();else{await openFile(scope,e.file.id);loadGroup(scope,true)}
+  msgEl(scope).innerHTML=`<span class="ok">${esc(T('saved',{t:r.target,n:r.changes.length,b:r.backup}))}</span>`;
  }catch(x){alertMsg(m,x)}
 }
-function changedTag(scope){const n=nChanges(scope);return n?`<span class="warn">${n} gewijzigd</span>`:''}
+function row(scope,f,label,help,tech,info,guess,withOrig){
+ const chg=f.key in ED[scope].edits, modded=f.orig!=null&&f.orig!==f.value;
+ const back=modded?` <button class="mini" title="${T('toOrig')}" onclick="toOrig('${scope}','${f.key}')">↺</button>`:'';
+ const now=info&&info.choices&&info.choices[f.value]?`${esc(f.value)} · ${esc(I18N.split(info.choices[f.value]))}`:esc(f.value);
+ const origCell=!withOrig?'':`<td class="val">${f.orig!=null?esc(f.orig):'<span class="muted">–</span>'}</td>`;
+ return `<tr class="${chg?'chg':''} ${modded?'modded':''}"><td><span class="lab">${esc(label)}</span>${guess?` <span class="warn" title="${T('guess')}">(?)</span>`:''}${help?`<div class="help">${esc(help)}</div>`:''}<div class="tech">${esc(tech)}</div></td>
+  ${origCell}<td class="val">${now}</td><td class="in">${fieldInput(scope,f,info)}${back}</td></tr>`;
+}
+const thead=withOrig=>`<table><thead><tr><th>${T('setting')}</th>${withOrig?`<th>${T('original')}</th>`:''}<th>${T('current')}</th><th>${T('newv')}</th></tr></thead><tbody>`;
 
-// ---------------------------------------------------------------- Grafisch
-ED.gfx={file:null,edits:{}};
-const GFX_ORDER=['Menu-opties','Camera (FOV)','Beeld','Scherpte','Spiegels','Reflecties en cubemaps',"Auto's en detail",'Overig'];
+// ---------------------------------------------------------------- Grafisch & camera
+ED.gfx={file:null,edits:{}};let GFX_MODE='simple';
+seg($('gfxMode'),m=>{GFX_MODE=m;renderGfx()});
+const GFX_ORDER=['menu','cam','beeld','scherp','spiegel','refl','auto','rest'];
 async function loadGfx(){
  try{ED.gfx.file=await api('/api/settings/file?id=userconfig');ED.gfx.edits={};renderGfx()}
  catch(e){$('gfxBody').innerHTML=`<span class="bad">${esc(e.message)}</span>`}
 }
 function renderGfx(){
  const f=ED.gfx.file;if(!f)return;
- const q=$('gfxFilter').value.toLowerCase(),raw=$('gfxRaw').checked,meta=f.meta||{};
- const groups={};
+ const q=$('gfxFilter').value.toLowerCase(),meta=f.meta||{},groups={},names={};
  for(const x of f.fields){
   const m=meta[x.key];if(!m)continue;
-  if(!raw&&m.group!=='Menu-opties'&&!['value','dynamicValue','min','max'].includes(x.attr))continue;
-  if(!raw&&x.attr==='dynamicValue'&&f.fields.some(y=>y.path.join()===x.path.join()&&y.attr==='isDynamic'&&(ED.gfx.edits[y.key]??y.value)==='0'))continue;
-  const hay=(m.label+' '+m.id+' '+x.attr).toLowerCase();if(q&&!hay.includes(q))continue;
-  (groups[m.group]=groups[m.group]||[]).push([x,m]);
+  if(GFX_MODE==='simple'&&!m.simple)continue;
+  if(GFX_MODE==='simple'&&x.attr==='dynamicValue'&&f.fields.some(y=>y.path.join()===x.path.join()&&y.attr==='isDynamic'&&(ED.gfx.edits[y.key]??y.value)==='0'))continue;
+  const label=P(m.nl,m.en),help=P(m.help_nl,m.help_en);
+  if(q&&!(label+' '+m.id+' '+x.attr+' '+help).toLowerCase().includes(q))continue;
+  (groups[m.group]=groups[m.group]||[]).push([x,m,label,help]);names[m.group]=P(m.group_nl,m.group_en);
  }
  let h=[];
  for(const g of GFX_ORDER.concat(Object.keys(groups).filter(k=>!GFX_ORDER.includes(k)))){
   const rows=groups[g];if(!rows)continue;
-  h.push(`<h3>${esc(g)}</h3><table><thead><tr><th>instelling</th><th>nu</th><th>nieuw</th></tr></thead><tbody>`);
-  for(const [x,m] of rows){
-   const chg=x.key in ED.gfx.edits;
-   const now=m.choices&&m.choices[x.value]&&m.choices[x.value]!==x.value?`${esc(x.value)} · ${esc(m.choices[x.value])}`:esc(x.value);
-   h.push(`<tr class="${chg?'chg':''}"><td><span class="lab">${esc(m.label)}</span>${m.guess?' <span class="warn">(?)</span>':''}${m.label!==m.id?` <span class="path">${esc(m.id)}</span>`:''}</td><td>${now}</td><td>${fieldInput('gfx',x,m)}</td></tr>`);
-  }
+  h.push(`<h3>${esc(names[g])}</h3>`+thead(false));
+  for(const [x,m,label,help] of rows)h.push(row('gfx',x,label,help,m.id+(x.attr!=='value'?'.'+x.attr:''),m,m.guess,false));
   h.push('</tbody></table>');
  }
- $('gfxBody').innerHTML=(f.parse_error?`<p class="warn">Let op: de XML is nu al niet geldig (${esc(f.parse_error)}).</p>`:'')+(h.join('')||'<span class="muted">niets gevonden</span>');
+ $('gfxBody').innerHTML=(f.parse_error?`<p class="warn">${esc(T('invalidXml',{e:f.parse_error}))}</p>`:'')+(h.join('')||`<span class="muted">${T('nothingFound')}</span>`);
  $('gfxMsg').innerHTML=changedTag('gfx');
 }
 
 // ---------------------------------------------------------------- Weer & tijd / Rendering
-const G={
- weer:{title:'Weer & tijd',note:'Weersvoorspellingen en overgangen (Presets*.xml: chance, regendrempel), wolken (Sky) en post-effects per tijd van de dag (TimeOfDay).'},
- rendering:{title:'Rendering',note:'Motion blur, film grain, post effects, volumetrische mist, schaduwen, lens flares, water en meer (DatabaseFile-XML in mediapc/Rendering).'},
-};
+const G={weer:{title:'weerTitle',note:'weerNote'},rendering:{title:'rendTitle',note:'rendNote'}};
 for(const k of Object.keys(G)){
- const el=$('tplGroup').content.firstElementChild.cloneNode(true);$('tab-'+k).appendChild(el);G[k].el=el;ED[k]={file:null,edits:{}};
- el.querySelector('.gtitle').textContent=G[k].title;el.querySelector('.gnote').textContent=G[k].note;
- el.querySelector('.ffilter').oninput=()=>renderFile(k);el.querySelector('.fraw').onchange=()=>renderFile(k);
+ const el=$('tplGroup').content.firstElementChild.cloneNode(true);$('tab-'+k).appendChild(el);G[k].el=el;G[k].mode='simple';ED[k]={file:null,edits:{}};
+ el.querySelector('.gtitle').dataset.i18n=G[k].title;el.querySelector('.gnote').dataset.i18n=G[k].note;I18N.apply(el);
+ el.querySelector('.ffilter').oninput=()=>renderFile(k);el.querySelector('.onlymod').onchange=()=>renderList(k);
+ seg(el.querySelector('.fmode'),m=>{G[k].mode=m;renderFile(k)});
  el.querySelector('.bprev').onclick=()=>preview(k);el.querySelector('.bsave').onclick=()=>save(k);el.querySelector('.breset').onclick=()=>resetEdits(k);
 }
 async function loadGroup(k,keep){
  const g=G[k],list=g.el.querySelector('.flist');
- if(!keep)list.innerHTML='<span class="muted">laden…</span>';
- try{const r=await api('/api/settings/files?group='+k);g.loaded=true;g.files=r.files;
-  list.innerHTML=r.files.map(f=>{
-   const where=f.mediapc?(f.media?'eigen versie':'alleen mediapc'):'origineel';
-   const id='game:'+f.rel;
-   return `<div data-id="${esc(id)}" class="${ED[k].file&&ED[k].file.id===id?'on':''}"><span>${esc(f.rel)}${f.readable?'':' <span class="bad">🔒</span>'}</span><small><span class="tag">${where}</span></small></div>`}).join('')||'<span class="muted">geen bestanden</span>';
-  list.querySelectorAll('div[data-id]').forEach(d=>d.onclick=()=>{
-   if(nChanges(k)&&!confirm('Niet-opgeslagen wijzigingen weggooien?'))return;
-   list.querySelectorAll('div').forEach(x=>x.classList.toggle('on',x===d));openFile(k,d.dataset.id)});
- }catch(e){list.innerHTML=`<span class="bad">${esc(e.message)}</span>`}
+ if(!keep)list.innerHTML='<span class="muted">…</span>';
+ try{const r=await api('/api/settings/files?group='+k);g.loaded=true;g.files=r.files;g.topics=r.topics;renderList(k)}
+ catch(e){list.innerHTML=`<span class="bad">${esc(e.message)}</span>`}
+}
+function renderList(k){
+ const g=G[k];if(!g.files)return;const list=g.el.querySelector('.flist'),only=g.el.querySelector('.onlymod').checked;
+ const cur=ED[k].file&&ED[k].file.id;let h=[];
+ for(const t of g.topics){
+  const fs=g.files.filter(f=>f.info.topic===t.id&&(!only||f.mediapc));if(!fs.length)continue;
+  h.push(`<div class="topic"><b>${esc(P(t.nl,t.en))}</b>`);
+  for(const f of fs){
+   const id='game:'+f.rel,tag=f.mediapc?(f.media||f.media_zip?`<span class="tag mod">${T('modTag')}</span>`:`<span class="tag mod">${T('modOnly')}</span>`):`<span class="tag">${T('origTag')}</span>`;
+   h.push(`<div class="fitem${cur===id?' on':''}" data-id="${esc(id)}"><div>${esc(f.rel.split('/').pop())}${tag}${f.readable?'':' 🔒'}</div><div class="d">${esc(f.info.known?P(f.info.nl,f.info.en):f.rel)}</div></div>`);
+  }
+  h.push('</div>');
+ }
+ list.innerHTML=h.join('')||`<span class="muted">${T('noFiles')}</span>`;
+ list.querySelectorAll('.fitem').forEach(d=>d.onclick=()=>{
+  if(nChanges(k)&&!confirm(T('discardQ')))return;
+  list.querySelectorAll('.fitem').forEach(x=>x.classList.toggle('on',x===d));openFile(k,d.dataset.id)});
 }
 async function openFile(k,id){
- const el=G[k].el;ED[k]={file:null,edits:{}};el.querySelector('.fbody').innerHTML='<span class="muted">laden…</span>';
+ const el=G[k].el;ED[k]={file:null,edits:{}};el.querySelector('.fbody').innerHTML='<span class="muted">…</span>';
  el.querySelector('.fdiff').classList.add('hidden');el.querySelector('.fmsg').innerHTML='';
- try{ED[k].file=await api('/api/settings/file?id='+encodeURIComponent(id));renderFile(k)}
+ try{ED[k].file=await api('/api/settings/file?id='+encodeURIComponent(id));
+  const f=ED[k].file;
+  const want=f.readable&&!f.fields.some(x=>x.info&&x.info.simple&&x.info.known)?'all':'simple';
+  if(G[k].mode!=='xml'){G[k].mode=want;el.querySelectorAll('.fmode button').forEach(b=>b.classList.toggle('on',b.dataset.m===want))}
+  renderFile(k)}
  catch(e){el.querySelector('.fbody').innerHTML=`<span class="bad">${esc(e.message)}</span>`}
 }
+const GENERIC=/^(Aan|Enabled|Actief|Active|Ondersteund|Supported|Intensiteit|Intensity)$/;
 function renderFile(k){
- const el=G[k].el,f=ED[k].file;if(!f)return;
+ const el=G[k].el,f=ED[k].file;if(!f)return;const mode=G[k].mode;
  el.querySelector('.fname').textContent=f.id.slice(5);
- el.querySelector('.forigin').innerHTML=f.origin==='mediapc'?'<span class="tag">mediapc (wint van media)</span>':
-  '<span class="tag">origineel uit media</span> <small>opslaan maakt een eigen versie in mediapc</small>';
- const notes=[`gelezen: <code>${esc(f.path)}</code>`];
- if(f.target!==f.path)notes.push(`opslaan naar: <code>${esc(f.target)}</code>`);
- if(f.parse_error)notes.push(`<span class="warn">De XML is nu al niet strikt geldig (${esc(f.parse_error)}); bewerken kan, de game leest hem kennelijk toch.</span>`);
- el.querySelector('.fnote').innerHTML=notes.join('<br>');
- const raw=el.querySelector('.fraw').checked,xml=el.querySelector('.fxml');
- xml.classList.toggle('hidden',!raw);if(raw)xml.textContent=f.text||'';
- if(!f.readable){el.querySelector('.fbody').innerHTML=`<p class="bad">🔒 ${esc(f.note||'niet leesbaar')}</p>`;return}
- const q=el.querySelector('.ffilter').value.toLowerCase();
- let h=['<table><thead><tr><th>element</th><th>attribuut</th><th>nu</th><th>nieuw</th></tr></thead><tbody>'],sec=null,n=0;
+ el.querySelector('.fdesc').innerHTML=(f.info&&f.info.known?`<p>${esc(P(f.info.nl,f.info.en))}</p>`:'')+
+  `<small>${esc({media:T('origMedia'),encrypted:T('origEnc'),none:T('origNone'),self:T('origSelf')}[f.orig_source]||'')} <span class="tech">${esc(f.path)}${f.target!==f.path?' → '+esc(f.target):''}</span></small>`+
+  (f.parse_error?`<p class="warn">${esc(T('invalidXml',{e:f.parse_error}))}</p>`:'');
+ el.querySelector('.fnotes').innerHTML=(f.mod_notes||[]).length?`<div class="note"><b>${T('modInfo')}:</b> ${f.mod_notes.map(esc).join('<br>')}</div>`:'';
+ el.querySelector('.legend').innerHTML=f.orig_source==='media'?T('legend'):'';
+ const xml=el.querySelector('.fxml');xml.classList.toggle('hidden',mode!=='xml');if(mode==='xml')xml.textContent=f.text||'';
+ const body=el.querySelector('.fbody');
+ if(mode==='xml'){body.innerHTML='';return}
+ if(!f.readable){body.innerHTML=`<p class="bad">🔒 ${T('notReadable')}</p>`;return}
+ const q=el.querySelector('.ffilter').value.toLowerCase(),withOrig=f.orig_source==='media';
+ let h=[thead(withOrig)],sec=null,n=0;
  for(const x of f.fields){
-  const hay=(x.path.join(' ')+' '+x.attr+' '+x.section).toLowerCase();if(q&&!hay.includes(q))continue;
+  const i=x.info||{};if(mode==='simple'&&!(i.simple&&i.known))continue;
+  const label=P(i.nl,i.en)||x.attr,help=P(i.help_nl,i.help_en);
+  const p=x.path.slice(1),last=p.pop()||x.path[0];
+  const tech=`${p.length?p.join(' › ')+' › ':''}${last}${x.attr!=='value'?' · '+x.attr:''}`;
+  if(q&&!(label+' '+help+' '+tech+' '+x.section).toLowerCase().includes(q))continue;
   if(x.section!==sec){sec=x.section;if(sec)h.push(`<tr><td colspan="4" class="sec">${esc(sec)}</td></tr>`)}
-  const p=x.path.slice(1);const last=p.pop()||x.path[0];
-  h.push(`<tr class="${x.key in ED[k].edits?'chg':''}"><td><span class="lab">${esc(last)}</span>${p.length?`<div class="path">${esc(p.join(' › '))}</div>`:''}</td><td>${esc(x.attr)}</td><td>${esc(x.value)}</td><td>${fieldInput(k,x,null)}</td></tr>`);n++;
+  // algemene namen ('Aan', 'Intensiteit') krijgen het element erbij, zodat duidelijk is waarover het gaat
+  const owner=(p.length?p[p.length-1]:last).replace(/^\w+\[|\]$/g,'').split('.').pop();
+  const ctx=!last.startsWith('property[')&&last.includes('[')?last.slice(last.indexOf('[')+1,-1):'';
+  const lab=ctx?`${label}: ${ctx}`:GENERIC.test(label)?`${label} — ${owner}`:label;
+  h.push(row(k,x,lab,help,tech,i,false,withOrig));n++;
  }
  h.push('</tbody></table>');
- el.querySelector('.fbody').innerHTML=n?h.join(''):'<span class="muted">geen bewerkbare waarden</span>';
+ body.innerHTML=n?h.join(''):`<span class="muted">${mode==='simple'?T('nothingSimple'):T('nothingFound')}</span>`;
  el.querySelector('.fmsg').innerHTML=changedTag(k);
 }
 
 // ---------------------------------------------------------------- Back-ups
-async function loadBackups(){
- try{const r=await api('/api/settings/backups');
-  $('bakBody').innerHTML=r.map(b=>`<tr><td>${new Date(b.created*1000).toLocaleString('nl-BE')}</td><td>${esc(b.label)}${b.restores.length?` <small>(${b.restores.length}× hersteld)</small>`:''}</td>
-   <td><small>${b.files.map(esc).join('<br>')}${b.absent.length?'<br>nieuw: '+b.absent.map(esc).join('<br>'):''}</small></td><td><button onclick="restore('${esc(b.id)}')">Herstel</button></td></tr>`).join('')||'<tr><td colspan="4" class="muted">nog geen back-ups</td></tr>';
+let BAK=null;
+async function loadBackups(cached){
+ try{if(!cached||!BAK)BAK=await api('/api/settings/backups');
+  $('bakBody').innerHTML=BAK.map(b=>`<tr><td>${new Date(b.created*1000).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE')}</td><td>${esc(b.label)}${b.restores.length?` <small>(${T('restored',{n:b.restores.length})})</small>`:''}</td>
+   <td><small>${b.files.map(esc).join('<br>')}${b.absent.length?'<br>'+T('newFile')+': '+b.absent.map(esc).join('<br>'):''}</small></td><td><button onclick="restore('${esc(b.id)}')">${T('restore')}</button></td></tr>`).join('')||`<tr><td colspan="4" class="muted">${T('noBackups')}</td></tr>`;
  }catch(e){alertMsg('bakMsg',e)}
 }
 async function restore(id){
- if(!confirm(`Back-up ${id} terugzetten? De huidige staat gaat eerst zelf in een back-up.`))return;
- try{const r=await post('/api/settings/restore',{id});$('bakMsg').innerHTML=`<span class="ok">${r.actions.map(esc).join(', ')} (vorige staat: ${esc(r.auto_backup)})</span>`;loadBackups();loadGfx()}
+ if(!confirm(T('confirmRestore',{id})))return;
+ try{const r=await post('/api/settings/restore',{id});$('bakMsg').innerHTML=`<span class="ok">${esc(T('restoredMsg',{a:r.actions.join(', '),b:r.auto_backup}))}</span>`;loadBackups();loadGfx()}
  catch(e){alertMsg('bakMsg',e)}
 }
 
+document.title='ModLab · '+T('title');
 loadStatus().then(loadGfx);
 </script>
 </main></body></html>
