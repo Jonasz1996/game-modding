@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · FH6 Onderdelen & tuning</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1300px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 6px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:7px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}button:disabled{opacity:.5;cursor:default}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tabs{display:flex;gap:6px;margin:10px 0}.tabs button.on{border-color:var(--ac);color:var(--ac)}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
+.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
+.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.form label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--muted)}
+.form .pair{display:flex;gap:6px}.form .pair input{width:100%}
+select.big{min-width:260px}
+</style></head><body><main>
+<div class="top"><div><h1>🔧 <span data-i18n="title"></span></h1><div class="muted" data-i18n="sub"></div></div>
+<div class="row"><a href="/fh6-backup.html">💾 <span data-i18n="backup"></span></a><a href="/fh6.html">← Forza Horizon 6</a><span id="langsw"></span></div></div>
+<div id="src" class="muted"></div>
+<div class="tabs"><button data-t="wheels" class="on" data-i18n="tWheels"></button><button data-t="cars" data-i18n="tCars"></button><button data-t="tune" data-i18n="tTune"></button></div>
+
+<!-- ======================================================= velgen -->
+<div id="t-wheels">
+ <div class="section">
+  <h2 data-i18n="wTitle"></h2>
+  <div class="tip" data-i18n="wInfo"></div>
+  <div class="row" style="margin:8px 0"><select id="brand"></select><input id="wq" data-i18n-ph="search" style="width:180px"><span id="wcount" class="muted"></span></div>
+  <div class="row">
+   <label class="muted"><span data-i18n="target"></span><br><select id="target" class="big" size="10"></select></label>
+   <label class="muted"><span data-i18n="source"></span><br><select id="source" class="big" size="10"></select></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+   <button id="plan" data-i18n="plan"></button><button id="install" class="pri" data-i18n="install"></button>
+   <button id="pkg" data-i18n="pkg"></button>
+  </div>
+  <pre id="wout" style="display:none"></pre>
+ </div>
+ <div class="section">
+  <h2 data-i18n="active"></h2>
+  <table><thead><tr><th data-i18n="target"></th><th data-i18n="source"></th><th data-i18n="when"></th><th></th></tr></thead><tbody id="swaps"></tbody></table>
+ </div>
+</div>
+
+<!-- ======================================================= onderdelen per auto -->
+<div id="t-cars" style="display:none">
+ <div class="section">
+  <h2 data-i18n="cTitle"></h2>
+  <div class="tip" data-i18n="cInfo"></div>
+  <div class="row"><input id="cq" list="carlist" data-i18n-ph="carPh" style="width:280px"><datalist id="carlist"></datalist><button id="cload" class="pri" data-i18n="show"></button><span id="cstat" class="muted"></span></div>
+  <table style="margin-top:10px"><thead><tr><th data-i18n="part"></th><th data-i18n="variants"></th><th data-i18n="models"></th></tr></thead><tbody id="cparts"></tbody></table>
+ </div>
+</div>
+
+<!-- ======================================================= tune-calculator -->
+<div id="t-tune" style="display:none">
+ <div class="section">
+  <h2 data-i18n="tTitle"></h2>
+  <div class="tip" data-i18n="tInfo"></div>
+  <div class="row" style="margin:8px 0"><button id="fromtel" data-i18n="fromTel"></button><span id="telstat" class="muted"></span></div>
+  <div class="form">
+   <label><span data-i18n="weight"></span><input id="weight_kg" type="number" value="1300"></label>
+   <label><span data-i18n="front"></span><input id="front_pct" type="number" value="55"></label>
+   <label><span data-i18n="drive"></span><select id="drivetrain"><option>FWD</option><option selected>RWD</option><option>AWD</option></select></label>
+   <label><span data-i18n="purpose"></span><select id="purpose"></select></label>
+   <label><span data-i18n="power"></span><input id="power_kw" type="number" placeholder="kW"></label>
+   <label><span data-i18n="abs"></span><select id="abs"><option value="1" data-i18n="on"></option><option value="0" data-i18n="off"></option></select></label>
+   <label><span data-i18n="aero"></span><select id="aero"><option value="1" data-i18n="yes"></option><option value="0" data-i18n="no"></option></select></label>
+  </div>
+  <h2 style="margin-top:14px" data-i18n="ranges"></h2>
+  <div class="muted" data-i18n="rangesInfo"></div>
+  <div class="form" style="margin-top:6px">
+   <label><span data-i18n="springF"></span><div class="pair"><input id="spring_f_min" placeholder="min"><input id="spring_f_max" placeholder="max"></div></label>
+   <label><span data-i18n="springR"></span><div class="pair"><input id="spring_r_min" placeholder="min"><input id="spring_r_max" placeholder="max"></div></label>
+   <label><span data-i18n="rideF"></span><div class="pair"><input id="ride_f_min" placeholder="min"><input id="ride_f_max" placeholder="max"></div></label>
+   <label><span data-i18n="rideR"></span><div class="pair"><input id="ride_r_min" placeholder="min"><input id="ride_r_max" placeholder="max"></div></label>
+   <label><span data-i18n="aeroF"></span><div class="pair"><input id="aero_f_min" placeholder="min"><input id="aero_f_max" placeholder="max"></div></label>
+   <label><span data-i18n="aeroR"></span><div class="pair"><input id="aero_r_min" placeholder="min"><input id="aero_r_max" placeholder="max"></div></label>
+  </div>
+  <div class="row" style="margin-top:12px"><button id="calc" class="pri" data-i18n="calc"></button></div>
+ </div>
+ <div class="section" id="tres" style="display:none">
+  <h2 data-i18n="result"></h2>
+  <table><thead><tr><th data-i18n="setting"></th><th data-i18n="value"></th><th data-i18n="ofSlider"></th></tr></thead><tbody id="trows"></tbody></table>
+  <div id="tnotes"></div>
+  <div class="row" style="margin-top:10px">
+   <label class="muted"><span data-i18n="ordinal"></span> <input id="ordinal" style="width:110px"></label>
+   <label class="muted"><span data-i18n="carName"></span> <input id="carname" style="width:200px"></label>
+   <button id="tosheet" data-i18n="toSheet"></button><a href="/fh6-handling.html" data-i18n="openSheet"></a>
+  </div>
+  <div id="sheetstat" class="muted"></div>
+ </div>
+</div>
+</main>
+<script>
+I18N.add({
+ title:{nl:'FH6 Onderdelen & tuning',en:'FH6 Parts & tuning'},
+ sub:{nl:'Velgen omwisselen, onderdelen per auto bekijken en startwaarden voor het tuningmenu berekenen',en:'Swap wheels, view parts per car and calculate starting values for the tuning menu'},
+ backup:{nl:'Back-up',en:'Backup'},tWheels:{nl:'Velgen-wisselaar',en:'Wheel swapper'},tCars:{nl:'Onderdelen per auto',en:'Parts per car'},tTune:{nl:'Tune-calculator',en:'Tune calculator'},
+ wTitle:{nl:'Velg omwisselen (experimenteel)',en:'Swap a wheel (experimental)'},
+ wInfo:{nl:'Kies links de velg die je in de game selecteert en rechts de velg die je wilt zien. ModLab zet een kopie in mediapc met een regel in zipmanifest.user.xml, na een back-up. Puur uiterlijk: prijs, gewicht en PI blijven die van de linker velg. Nog niet in de game getest. Game eerst afsluiten.',en:'Pick on the left the wheel you select in the game and on the right the wheel you want to see. ModLab puts a copy in mediapc with a line in zipmanifest.user.xml, after a backup. Looks only: price, weight and PI stay those of the left wheel. Not tested in the game yet. Close the game first.'},
+ search:{nl:'zoek op naam',en:'search by name'},allBrands:{nl:'alle merken',en:'all brands'},
+ target:{nl:'Velg in de game',en:'Wheel in the game'},source:{nl:'Ziet eruit als',en:'Looks like'},
+ plan:{nl:'Plan bekijken',en:'Show plan'},install:{nl:'Installeren',en:'Install'},pkg:{nl:'Downloadpakket',en:'Download package'},
+ active:{nl:'Omgewisselde velgen',en:'Swapped wheels'},when:{nl:'Wanneer',en:'When'},undo:{nl:'Terugzetten',en:'Undo'},none:{nl:'Nog geen.',en:'None yet.'},
+ pickBoth:{nl:'Kies twee verschillende velgen.',en:'Pick two different wheels.'},
+ confirm:{nl:'Velg {t} vervangen door het model van {s}? Er wordt eerst een back-up gemaakt.',en:'Replace wheel {t} with the model of {s}? A backup is made first.'},
+ confirmUndo:{nl:'Velg {t} terugzetten naar het origineel?',en:'Restore wheel {t} to the original?'},
+ cTitle:{nl:'Onderdelen per auto',en:'Parts per car'},
+ cInfo:{nl:'Leest Manifest.xml uit de car-zip (alleen lezen): welke onderdelen je kunt wisselen en welke modellen erbij horen. Prijs, gewicht en PI staan in de versleutelde gamedb en worden niet gelezen.',en:'Reads Manifest.xml from the car zip (read only): which parts can be changed and which models belong to them. Price, weight and PI live in the encrypted game database and are not read.'},
+ carPh:{nl:'autocode, bv. ACU_IntegraR_01',en:'car code, e.g. ACU_IntegraR_01'},show:{nl:'Toon',en:'Show'},
+ part:{nl:'Onderdeel',en:'Part'},variants:{nl:'Varianten',en:'Variants'},models:{nl:'Modellen',en:'Models'},
+ fixed:{nl:'{n} vaste onderdelen, {p} wisselbare varianten',en:'{n} fixed parts, {p} swappable variants'},
+ tTitle:{nl:'Tune-calculator',en:'Tune calculator'},
+ tInfo:{nl:'Berekent startwaarden voor het tuningmenu uit gewicht, gewichtsverdeling, aandrijving en doel. Je voert ze zelf in de game in; er wordt niets in de game of de save geschreven. Daarna bijstellen met het tuning-blad (telemetrie).',en:'Calculates starting values for the tuning menu from weight, weight distribution, drivetrain and purpose. You enter them in the game yourself; nothing is written to the game or the save. Then refine with the tuning sheet (telemetry).'},
+ fromTel:{nl:'Haal aandrijving en vermogen uit de telemetrie',en:'Take drivetrain and power from telemetry'},
+ telNone:{nl:'Geen telemetrie: zet Data Out aan in de game (poort 5685) en rijd even.',en:'No telemetry: turn on Data Out in the game (port 5685) and drive a bit.'},
+ telOk:{nl:'Overgenomen van auto {o} (klasse {c}, PI {p}).',en:'Taken from car {o} (class {c}, PI {p}).'},
+ weight:{nl:'Gewicht (kg)',en:'Weight (kg)'},front:{nl:'Gewicht voor (%)',en:'Front weight (%)'},drive:{nl:'Aandrijving',en:'Drivetrain'},
+ purpose:{nl:'Doel',en:'Purpose'},power:{nl:'Vermogen (kW, optioneel)',en:'Power (kW, optional)'},abs:{nl:'ABS',en:'ABS'},aero:{nl:'Aero-onderdelen',en:'Aero parts'},
+ on:{nl:'aan',en:'on'},off:{nl:'uit',en:'off'},yes:{nl:'ja',en:'yes'},no:{nl:'nee',en:'no'},
+ ranges:{nl:'Schuifbereiken uit de game (optioneel)',en:'Slider ranges from the game (optional)'},
+ rangesInfo:{nl:'Neem het minimum en maximum over zoals de game ze bij deze auto toont. Zonder bereik krijg je een % van de schuif.',en:'Copy the minimum and maximum as the game shows them for this car. Without a range you get a % of the slider.'},
+ springF:{nl:'Veren voor',en:'Springs front'},springR:{nl:'Veren achter',en:'Springs rear'},rideF:{nl:'Rijhoogte voor',en:'Ride height front'},rideR:{nl:'Rijhoogte achter',en:'Ride height rear'},
+ aeroF:{nl:'Downforce voor',en:'Downforce front'},aeroR:{nl:'Downforce achter',en:'Downforce rear'},
+ calc:{nl:'Bereken',en:'Calculate'},result:{nl:'Startwaarden',en:'Starting values'},setting:{nl:'Instelling',en:'Setting'},value:{nl:'Waarde',en:'Value'},ofSlider:{nl:'% van de schuif',en:'% of slider'},
+ ordinal:{nl:'Auto-nummer (telemetrie)',en:'Car number (telemetry)'},carName:{nl:'Naam',en:'Name'},
+ toSheet:{nl:'Opslaan als basis in het tuning-blad',en:'Save as base in the tuning sheet'},openSheet:{nl:'Tuning-blad openen',en:'Open tuning sheet'},
+ needOrd:{nl:'Vul het auto-nummer in (of haal het uit de telemetrie).',en:'Fill in the car number (or take it from telemetry).'},
+ saved:{nl:'Opgeslagen als basis voor auto {o}.',en:'Saved as base for car {o}.'},
+ src:{nl:'Game-bron: {s}',en:'Game source: {s}'},busy:{nl:'bezig…',en:'working…'},
+});
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const t=(k,v)=>I18N.t(k,v);
+async function api(url,body,method){const o=body===undefined&&!method?{}:{method:method||'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)};
+ const r=await fetch(url,o);const j=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(I18N.err?I18N.err(j.detail||r.statusText):(j.detail||r.statusText));return j}
+
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+ for(const k of ['wheels','cars','tune'])$('t-'+k).style.display=k===b.dataset.t?'':'none';if(b.dataset.t==='cars')loadCars()});
+
+// ---------------------------------------------------------------- velgen
+let W={wheels:[],brands:[],swaps:{}};
+async function loadWheels(){try{W=await api('/api/parts/wheels');$('src').textContent=t('src',{s:W.source||''});renderWheels()}catch(e){$('src').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+function renderWheels(){
+ const b=$('brand').value;$('brand').innerHTML=`<option value="">${esc(t('allBrands'))}</option>`+W.brands.map(([k,n])=>`<option value="${esc(k)}">${esc(k)} (${n})</option>`).join('');$('brand').value=b;
+ const q=$('wq').value.toLowerCase();const l=W.wheels.filter(w=>(!b||w.brand===b)&&(!q||w.name.toLowerCase().includes(q)));
+ $('wcount').textContent=`${l.length} / ${W.wheels.length}`;
+ for(const id of ['target','source']){const v=$(id).value;$(id).innerHTML=l.map(w=>`<option value="${esc(w.name)}">${esc(w.name)}${W.swaps[w.name]&&id==='target'?' ⇄ '+esc(W.swaps[w.name].source):''}</option>`).join('');if(v)$(id).value=v}
+ const s=Object.entries(W.swaps);
+ $('swaps').innerHTML=s.length?s.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v.source)}</td><td>${I18N.date?I18N.date(v.at):''}</td><td><button data-undo="${esc(k)}">${esc(t('undo'))}</button></td></tr>`).join(''):`<tr><td colspan="4" class="muted">${esc(t('none'))}</td></tr>`;
+ document.querySelectorAll('[data-undo]').forEach(x=>x.onclick=()=>undo(x.dataset.undo));
+}
+$('brand').onchange=renderWheels;$('wq').oninput=renderWheels;
+function pick(){const tg=$('target').value,sr=$('source').value;if(!tg||!sr||tg===sr){alert(t('pickBoth'));return null}return {target:tg,source:sr}}
+function show(j){$('wout').style.display='';$('wout').textContent=JSON.stringify(j,null,1)}
+$('plan').onclick=async()=>{const p=pick();if(!p)return;$('wout').style.display='';$('wout').textContent=t('busy');try{show(await api('/api/parts/wheels/swap',{...p,dry_run:true}))}catch(e){$('wout').textContent=e.message}};
+$('install').onclick=async()=>{const p=pick();if(!p||!confirm(t('confirm',{t:p.target,s:p.source})))return;$('wout').style.display='';$('wout').textContent=t('busy');
+ try{show(await api('/api/parts/wheels/swap',{...p,dry_run:false}));loadWheels()}catch(e){$('wout').textContent=e.message}};
+$('pkg').onclick=()=>{const p=pick();if(p)location.href=`/api/parts/wheels/package?target=${encodeURIComponent(p.target)}&source=${encodeURIComponent(p.source)}`};
+async function undo(k){if(!confirm(t('confirmUndo',{t:k})))return;$('wout').style.display='';try{show(await api('/api/parts/wheels/unswap',{target:k,dry_run:false}));loadWheels()}catch(e){$('wout').textContent=e.message}}
+
+// ---------------------------------------------------------------- onderdelen per auto
+let carsLoaded=false;
+async function loadCars(){if(carsLoaded)return;try{const j=await api('/api/parts/cars');$('carlist').innerHTML=j.cars.map(c=>`<option value="${esc(c)}">`).join('');carsLoaded=true}catch(e){$('cstat').textContent=e.message}}
+let CAR=null;
+$('cload').onclick=async()=>{const n=$('cq').value.trim();if(!n)return;$('cstat').textContent=t('busy');try{CAR=await api('/api/parts/car/'+encodeURIComponent(n));renderCar()}catch(e){$('cstat').textContent=e.message;$('cparts').innerHTML=''}};
+function renderCar(){if(!CAR)return;$('cstat').textContent=t('fixed',{n:CAR.fixed,p:CAR.parts});
+ $('cparts').innerHTML=CAR.groups.map(g=>`<tr><td>${esc(I18N.pick(g.label_nl,g.label_en))}</td><td>${g.variants.length}</td><td>${g.variants.map(v=>`<div><small>#${esc(v.id)}</small> ${esc(v.models.join(', '))}</div>`).join('')}</td></tr>`).join('')}
+
+// ---------------------------------------------------------------- tune
+let META=null,RES=null;
+async function loadMeta(){META=await api('/api/parts/tune/meta');const v=$('purpose').value;$('purpose').innerHTML=META.purposes.map(p=>`<option value="${p.key}">${esc(I18N.pick(p.nl,p.en))}</option>`).join('');$('purpose').value=v||'road'}
+const IN=['weight_kg','front_pct','drivetrain','purpose','power_kw','spring_f_min','spring_f_max','spring_r_min','spring_r_max','ride_f_min','ride_f_max','ride_r_min','ride_r_max','aero_f_min','aero_f_max','aero_r_min','aero_r_max'];
+$('calc').onclick=async()=>{const b={};for(const k of IN){const v=$(k).value;if(v!=='')b[k]=v}b.abs=$('abs').value==='1';b.aero=$('aero').value==='1';
+ try{RES=await api('/api/parts/tune/calc',b);renderRes()}catch(e){alert(e.message)}};
+function renderRes(){if(!RES)return;$('tres').style.display='';
+ $('trows').innerHTML=RES.rows.map(r=>`<tr><td>${esc(I18N.pick(r.nl,r.en))}</td><td>${r.value??'—'} ${r.value!=null?esc(r.unit):''}</td><td>${r.pct!=null?r.pct+'%':''}</td></tr>`).join('');
+ $('tnotes').innerHTML=RES.notes.map(n=>`<div class="tip">${esc(I18N.pick(n.nl,n.en))}</div>`).join('')}
+$('fromtel').onclick=async()=>{try{const j=await api('/api/handling/telemetry/live');const c=j.car;if(!c){$('telstat').textContent=t('telNone');return}
+ if(c.drivetrain)$('drivetrain').value=c.drivetrain;if(j.power_kw>0&&!$('power_kw').value)$('power_kw').value=Math.round(j.power_kw);$('ordinal').value=c.ordinal;
+ $('telstat').textContent=t('telOk',{o:c.ordinal,c:c.class??'?',p:c.pi??'?'})}catch(e){$('telstat').textContent=t('telNone')}};
+$('tosheet').onclick=async()=>{const o=$('ordinal').value.trim();if(!/^-?\d+$/.test(o)){$('sheetstat').textContent=t('needOrd');return}
+ const body={base:RES.values};if($('carname').value.trim())body.name=$('carname').value.trim();
+ try{await api('/api/tuning/sheet/'+o,body);$('sheetstat').textContent=t('saved',{o})}catch(e){$('sheetstat').textContent=e.message}};
+
+$('langsw').innerHTML=I18N.switcher();I18N.apply();
+I18N.onchange(()=>{renderWheels();renderCar();loadMeta().then(renderRes);if(W.source)$('src').textContent=t('src',{s:W.source})});
+loadWheels();loadMeta();
+</script></body></html>
