@@ -734,7 +734,7 @@ def register(app, C):
                         "note": "terugzetten = de game gebruikt weer het origineel uit media/"})
         return out
 
-    def oc_revert(rel, dry_run=True):
+    def oc_revert(rel, dry_run=True, **_):
         if not any(r["name"].lower() == rel.lower() for r in C.owncopy_records("preset")):
             raise HTTPException(404, "deze eigen kopie is niet (meer) bekend")
         g = game()

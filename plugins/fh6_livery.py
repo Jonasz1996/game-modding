@@ -788,11 +788,13 @@ def register(app, C):
         real = f.find(DECAL_DST)
         if not real:
             return []
+        mine = sorted(x.stem for x in custom_dir.glob("*.png"))
         return [{"id": "Decals", "name": "Livery/Decals.zip", "names": ["Decals"], "files": [real],
                  "size": f.size(real) or 0, "actions": ["revert"],
+                 "origin": "paint jobs: eigen decals" + (f" ({', '.join(mine[:8])})" if mine else ""),
                  "note": "je eigen decals blijven in Paint jobs staan en kun je opnieuw installeren"}]
 
-    def oc_revert(_id, dry_run=True):
+    def oc_revert(_id, dry_run=True, **_):
         r = decal_uninstall({"dry_run": dry_run})
         return {"files": [r["target"]] if r.get("target") else [], "game_running": r.get("game_running"),
                 "log": r.get("log", [])}
