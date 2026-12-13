@@ -200,6 +200,7 @@ def register(app, C):
         out["custom"] = sorted(p.stem for p in custom_dir.glob("*.png"))
         out["decal_names"] = decal_names()
         out["installed"] = bool(f.find(DECAL_DST))
+        out["installed_decals"] = sorted(installed_decals()[1]) if out["installed"] else []
         return out
 
     @app.get("/api/livery/vinyl/{name}.svg")
@@ -225,13 +226,54 @@ def register(app, C):
     def decal_raw(name):
         return member(lib_zip("decals"), name, ".swatchbin", "Textures/")
 
+    inst = {"sig": None, "zip": None, "names": set()}
+
+    def installed_decals():
+        """(ZipFile, {decal}) van mediapc/Livery/Decals.zip: decals waarvan de textuur afwijkt van het origineel.
+        Gecachet op de grootte van de zip."""
+        f = fs()
+        real = f.find(DECAL_DST)
+        if not real:
+            return None, set()
+        size = f.size(real)
+        with lock:
+            if inst["sig"] == (real, size):
+                return inst["zip"], set(inst["names"])
+        try:
+            z = zipfile.ZipFile(io.BytesIO(f.read_bytes(real)))
+            orig = lib_zip("decals")
+            on = {i.filename.lower(): i for i in orig.infolist()}
+            changed = set()
+            for i in z.infolist():
+                n = i.filename
+                if n.lower().startswith("textures/") and n.lower().endswith(".swatchbin"):
+                    o = on.get(n.lower())
+                    if o is None or o.CRC != i.CRC or o.file_size != i.file_size:
+                        changed.add(n[9:-10])
+        except (zipfile.BadZipFile, OSError, HTTPException):
+            return None, set()
+        with lock:
+            inst.update(sig=(real, size), zip=z, names=changed)
+        return z, set(changed)
+
     @app.get("/api/livery/decal/{name}.png")
     def decal_png(name: str, download: bool = False, custom: bool = False):
         if custom:
+            # eigen versie: eerst de klaargezette afbeelding, anders de versie die in mediapc/Livery/Decals.zip staat
             p = custom_dir / f"{name}.png"
-            if not NAME_RE.fullmatch(name) or not p.is_file():
-                raise HTTPException(404, "geen eigen versie van deze decal")
-            png = p.read_bytes()
+            if not NAME_RE.fullmatch(name):
+                raise HTTPException(400, "ongeldige naam")
+            if p.is_file():
+                png = p.read_bytes()
+            else:
+                z, names_in = installed_decals()
+                hit = next((n for n in names_in if n.lower() == name.lower()), None)
+                if not z or not hit:
+                    raise HTTPException(404, "geen eigen versie van deze decal")
+                try:
+                    png = F.texture_png(z.read(f"Textures/{hit}.swatchbin"))
+                except (F.BundleError, KeyError) as e:
+                    raise HTTPException(422, f"{name}: {e}")
         else:
             png = png_cache.get(name.lower())
             if png is None:
@@ -681,6 +723,7 @@ def register(app, C):
         if body.get("dry_run", True):
             return {"dry_run": True, **plan}
         G.refuse_if_running(f)
+        inst.update(sig=None)
         log = []
         label = "paint jobs: eigen decals " + ", ".join(done[:8]) + ("…" if len(done) > 8 else "")
         bid, where = backup_targets(f, [DECAL_DST], label)
@@ -721,6 +764,7 @@ def register(app, C):
         if not real and not in_manifest:
             return {"dry_run": False, **plan, "log": ["niets te doen: er staat geen eigen Decals.zip in mediapc"]}
         G.refuse_if_running(f)
+        inst.update(sig=None)
         log = []
         if real:
             bid, where = backup_targets(f, [real], "paint jobs: eigen decals verwijderd")
