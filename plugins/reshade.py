@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import configparser
-import io
 import re
 import shutil
-import zipfile
 from pathlib import Path
 
 from fastapi import File, HTTPException, Request, UploadFile
@@ -147,16 +145,23 @@ def parse_ini(text: str) -> dict:
 
 
 def register(app, C):
-    base = C.DATA / "reshade"
+    base = (C.DATA / "reshade").resolve()
     for sub in ("shaders", "presets", "screenshots"):
         (base / sub).mkdir(parents=True, exist_ok=True)
 
-    def _resolve(rel: str, must_dir=False):
+    def _resolve(rel: str, must_dir=False, kind=None):
+        """kind: None = bestand (of map bij must_dir), 'any' = bestaand bestand of map, 'new' = mag nog niet bestaan."""
         q = (base / (rel or "")).resolve()
         try:
             q.relative_to(base)
         except ValueError:
             raise HTTPException(400, "pad buiten reshade-map")
+        if kind == "new":
+            return q
+        if kind == "any":
+            if q == base or not q.exists():
+                raise HTTPException(404, "niet gevonden")
+            return q
         if must_dir and not q.is_dir():
             raise HTTPException(400, "geen map")
         if not must_dir and not q.is_file():
@@ -191,7 +196,7 @@ def register(app, C):
 
     @app.post("/api/reshade/mkdir")
     def mkdir(body: dict):
-        _resolve(body.get("path", ""), must_dir=True).mkdir(parents=True, exist_ok=True)
+        _resolve(body.get("path", ""), kind="new").mkdir(parents=True, exist_ok=True)  # map bestaat nog niet
         return {"ok": True}
 
     @app.post("/api/reshade/upload")
@@ -212,7 +217,7 @@ def register(app, C):
 
     @app.delete("/api/reshade/file")
     def delete(path: str):
-        t = _resolve(path)
+        t = _resolve(path, kind="any")  # bestanden én mappen
         if t.is_dir():
             shutil.rmtree(t)
         else:
@@ -225,12 +230,9 @@ def register(app, C):
 
     @app.post("/api/reshade/ini")
     def write_ini(body: dict):
-        f = base / body.get("path", "")
-        f = f.resolve()
-        try:
-            f.relative_to(base)
-        except ValueError:
-            raise HTTPException(400, "pad buiten reshade-map")
+        f = _resolve(body.get("path", ""), kind="new")
+        if f.is_dir() or not f.name:
+            raise HTTPException(400, "geef een bestandsnaam op")
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(body.get("content", ""), encoding="utf-8")
         return {"path": body["path"]}

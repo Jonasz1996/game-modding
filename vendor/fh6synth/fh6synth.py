@@ -29,6 +29,7 @@ import channels  # noqa: E402
 import msadpcm  # noqa: E402
 import carindex  # noqa: E402
 import freesound  # noqa: E402
+import ziputil  # noqa: E402
 
 # Uitvoer naar de game-map of een netwerkshare wordt geweigerd (Linux, Windows en UNC-paden).
 _BLOCK = ('forza horizon', 'forzahorizon', '/gvfs/', 'smb-share:', '/mnt/smb', '\\\\')
@@ -147,15 +148,19 @@ def cmd_inspect(a):
 def cmd_extract(a):
     out = _guard(a.dir)
     os.makedirs(out, exist_ok=True)
-    z = core.read_engine_zip(a.zip)
-    import ziputil
     zz = ziputil.open_zip(a.zip)
-    for n in z['files']:
-        if n.endswith('.wav'):
-            write_pcm_wav(os.path.join(out, n.replace('_ADPCM.wav', '.wav')), msadpcm.decode(z['wav'][n]))
+    names = zz.namelist()
+    for n in names:
+        base = os.path.basename(n.replace('\\', '/'))
+        if not base or base in ('.', '..'):
+            continue  # mappen of rare namen: nooit buiten de uitvoermap schrijven
+        b = zz.read(n)
+        if base.lower().endswith('.wav') and msadpcm.parse_wav(b)['fmt']['tag'] == 2:
+            write_pcm_wav(os.path.join(out, base.replace('_ADPCM.wav', '.wav')), msadpcm.decode(b))
         else:
-            open(os.path.join(out, n), 'wb').write(zz.read(n))
-    print(f'{len(z["files"])} bestanden naar {out} (wav als PCM16)')
+            with open(os.path.join(out, base), 'wb') as f:
+                f.write(b)
+    print(f'{len(names)} bestanden naar {out} (MS-ADPCM-wav als PCM16)')
 
 
 # ----------------------------------------------------------------------------- synthetische test
@@ -361,7 +366,10 @@ def main():
     z.add_argument('--download-previews', action='store_true', help='hq-mp3-previews downloaden (128 kbps)')
     z.set_defaults(f=cmd_zoek)
     a = p.parse_args()
-    a.f(a)
+    try:
+        a.f(a)
+    except ziputil.EncryptedGameZip as e:
+        sys.exit(f'Fout: {e}')
 
 
 if __name__ == '__main__':

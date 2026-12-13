@@ -64,17 +64,20 @@ const src=r=>($('usepatch').checked&&r.has_patch)?'patch':'orig';
 const aud=(r,s)=>`/api/banks/${B.id}/audio?src=${s||src(r)}&name=${encodeURIComponent(r.name)}&t=${Date.now()}`;
 function tab(n){for(const k of[1,2]){$('p'+k).classList.toggle('hide',k!==n);$('t'+k).classList.toggle('on',k===n)}if(n===2)drawCompare()}
 async function banks(){const l=await (await fetch('/api/banks')).json();
- $('bank').innerHTML=l.map(b=>`<option value="${b.id}">${b.name} (${b.wavs} wav${b.patches?', '+b.patches+' patch':''})</option>`).join('');
+ $('bank').innerHTML=l.map(b=>`<option value="${b.id}">${String(b.name).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';')} (${b.wavs} wav${b.patches?', '+b.patches+' patch':''})</option>`).join('');
  const q=new URLSearchParams(location.search).get('open');if(q)$('msg').textContent='job '+q+' — maak er een bank van via + zip'}
 $('zipfile').onchange=async e=>{const fd=new FormData();fd.append('file',e.target.files[0]);
- const u=await (await fetch('/api/uploads',{method:'POST',body:fd})).json();
- const r=await fetch('/api/banks',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({source:{type:'zip',path:u.path}})});
- const j=await r.json();await banks();$('bank').value=j.id;load()};
-function newBank(t){if(t==='zip'){$('zipfile').click();return}
+ e.target.value='';say('uploaden en uitpakken …');
+ try{const u=await jfetch('/api/uploads',{method:'POST',body:fd});
+  const j=await jfetch('/api/banks',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({source:{type:'zip',path:u.path}})});
+  await banks();$('bank').value=j.id;say('');load()}catch(err){say('✗ '+err.message)}};
+async function jfetch(u,o){const r=await fetch(u,o);const t=await r.text();let j={};try{j=t?JSON.parse(t):{}}catch(_){j={detail:t.slice(0,500)}}
+ if(!r.ok)throw Error(j.detail||('HTTP '+r.status));return j}
+async function newBank(t){if(t==='zip'){$('zipfile').click();return}
  const p=$('dirpath').value.trim();if(!p)return say('pad invullen');
- fetch('/api/banks',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({source:{type:'dir',path:p}})}).then(r=>r.json()).then(async j=>{await banks();$('bank').value=j.id;load()})}
+ try{const j=await jfetch('/api/banks',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({source:{type:'dir',path:p}})});await banks();$('bank').value=j.id;say('');load()}catch(err){say('✗ '+err.message)}}
 async function load(){const id=$('bank').value;if(!id)return;
  B=await (await fetch(`/api/banks/${id}/review?cyl=${+$('cyl').value}`)).json();
  R=B.rows;$('cyl').value=B.cyl;

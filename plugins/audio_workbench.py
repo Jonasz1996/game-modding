@@ -6,7 +6,6 @@ import json
 from contextlib import closing
 import re
 import shutil
-import subprocess
 import time
 import uuid
 import zipfile

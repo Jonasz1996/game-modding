@@ -17,14 +17,19 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("MODLAB_DATA", "/data"))
 GAME_REF = os.environ.get("MODLAB_GAME_REF", "")
-TOOL = Path(os.environ.get("MODLAB_TOOL", "/app/tools/fh6synth"))
+# In de container staat de tool in /app/tools/fh6synth; lokaal (zonder Docker) in vendor/fh6synth naast app.py.
+_TOOL_DEFAULT = Path("/app/tools/fh6synth")
+if not _TOOL_DEFAULT.is_dir():
+    _TOOL_DEFAULT = HERE / "vendor" / "fh6synth"
+TOOL = Path(os.environ.get("MODLAB_TOOL", str(_TOOL_DEFAULT)))
 JOBS, UPLOAD = DATA / "jobs", DATA / "uploads"
 for p in (DATA, JOBS, UPLOAD):
     p.mkdir(parents=True, exist_ok=True)
 
-sys.path.insert(0, "/app")
+sys.path.insert(0, str(HERE))
 from plugins import fh6_audio, reshade, audio_workbench  # noqa: E402
 
 SAFE = re.compile(r"[^A-Za-z0-9._-]")
@@ -131,8 +136,17 @@ class Ctx:
             cfg = d / "cfg"
             import shutil as _sh
             _sh.rmtree(cfg, ignore_errors=True); cfg.mkdir(parents=True)
-            with zipfile.ZipFile(argv[0]) as z:
-                z.extractall(cfg)
+            try:
+                with zipfile.ZipFile(argv[0]) as z:
+                    z.extractall(cfg)
+            except (zipfile.BadZipFile, OSError) as e:
+                (d / "log.txt").write_text(f"[modlab] project-zip niet uit te pakken: {e}\n")
+                self.setstatus(jid, "failed", -1)
+                return
+            if not (cfg / "config.json").is_file():
+                (d / "log.txt").write_text("[modlab] project-zip bevat geen config.json in de hoofdmap\n")
+                self.setstatus(jid, "failed", -1)
+                return
             cwd, args = cfg, ["build", "config.json", "--wav-preview"]
             post = getattr(plugin, "post_install", None)
         elif op.get("cwd") == "out":
@@ -233,7 +247,12 @@ def job(jid: str):
 
 @app.get("/api/jobs/{jid}/file")
 def artifact(jid: str, path: str, request: Request):
-    f = C.job_dir(jid) / path
+    d = C.job_dir(jid).resolve()
+    f = (d / path).resolve()
+    try:
+        f.relative_to(d)  # geen '../' buiten de job-map
+    except ValueError:
+        raise HTTPException(400, "pad moet binnen de job blijven")
     if not f.is_file():
         raise HTTPException(404)
     mime = "audio/wav" if f.suffix.lower() == ".wav" else "application/octet-stream"
@@ -279,4 +298,4 @@ for _mod in (fh6_audio, audio_workbench, reshade):
     _mod.register(app, C)
     C.plugins.append(_mod)
 
-app.mount("/", StaticFiles(directory="/app/ui", html=True), name="ui")
+app.mount("/", StaticFiles(directory=str(HERE / "ui"), html=True), name="ui")

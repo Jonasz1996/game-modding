@@ -44,3 +44,9 @@ logs/
 # ModLab-specifiek
 out/
 preview/
+
+# Shader-packs worden lokaal gekloond (zie README), niet meegecommit
+quintfx/
+reshade-shaders/
+sweetfx-shaders/
+prod80-shaders/
