@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 import wave
 from pathlib import Path
@@ -304,7 +305,6 @@ def get_curve(core, rt, path, cyl, engine="petrol", rpm_max=12000, octave="auto"
 
 # ---------------------------------------------------------------- install-hook
 def post_install(cfgdir: Path):
-    import zipfile as zf
     es = cfgdir / "out" / "mediapc" / "Audio" / "EngineSynth"
     lines = []
     if es.is_dir():
@@ -318,6 +318,7 @@ def post_install(cfgdir: Path):
 # ---------------------------------------------------------------- register
 def register(app, C):
     core, an, msadpcm, carindex, zipmanifest, fsmod = _import_tool(C)
+    import ziputil  # staat in C.TOOL
     import rpmtrack as rt  # staat in C.TOOL (sys.path via _import_tool)
     BANKS = C.DATA / "banks"
     BANKS.mkdir(parents=True, exist_ok=True)
@@ -330,6 +331,25 @@ def register(app, C):
             raise HTTPException(404, "bank bestaat niet")
         return d
 
+    def bank_file(bid, sub, name):
+        """Bestand in banks/<id>/<sub>/ zonder dat een naam als '../..' buiten de bank kan wijzen."""
+        safe = Path(str(name or "")).name
+        if not safe or safe in (".", "..") or safe != str(name):
+            raise HTTPException(400, "ongeldige bestandsnaam")
+        return bank_dir(bid) / sub / safe
+
+    def tmp_wav(sub):
+        """Nieuw tijdelijk wav-pad; ruimt in dezelfde map bestanden ouder dan een uur op."""
+        tmp = C.UPLOAD / sub; tmp.mkdir(parents=True, exist_ok=True)
+        cutoff = time.time() - 3600
+        for old in tmp.glob("*.wav"):
+            try:
+                if old.stat().st_mtime < cutoff:
+                    old.unlink()
+            except OSError:
+                pass
+        return tmp / f"{uuid.uuid4().hex[:8]}.wav"
+
     def cyl_from_name(name):
         info = carindex.parse_engine_name(str(name) + "_Exh")
         return LAYOUT_CYL.get((info.get("layout") or "").upper(), 8)
@@ -338,17 +358,30 @@ def register(app, C):
     @app.post("/api/banks")
     def bank_create(body: dict):
         bid = uuid.uuid4().hex[:12]
-        d = BANKS / bid; o = d / "orig"; o.mkdir(parents=True)
+        d = BANKS / bid; o = d / "orig"
+        try:
+            return _bank_fill(bid, d, o, body)
+        except BaseException:
+            shutil.rmtree(d, ignore_errors=True)  # geen halve bank zonder meta.json achterlaten
+            raise
+
+    def _bank_fill(bid, d, o, body):
+        o.mkdir(parents=True)
         meta, srcs = {}, []
         src = body.get("source") or {}
         if src.get("type") == "zip":
-            zp = C.safe_path(src["path"])
-            z = core.read_engine_zip(zp)
+            zp = C.safe_path(src.get("path", ""))
+            try:
+                z = core.read_engine_zip(zp)
+            except ziputil.EncryptedGameZip as e:
+                raise HTTPException(422, str(e))
+            except Exception as e:
+                raise HTTPException(400, f"Geen leesbare EngineSynth-zip ({type(e).__name__}): {e}")
             for n, ls in z["txt"].items():
                 parse_manifest(ls, Path(n).stem, meta)
             for n, b in z["wav"].items():
                 w = msadpcm.parse_wav(b)
-                out = o / n.replace("_ADPCM.wav", ".wav")
+                out = o / Path(n).name.replace("_ADPCM.wav", ".wav")
                 if w["fmt"]["tag"] == 2:
                     write_pcm16(out, msadpcm.decode(b).astype(np.float64) / 32768.0, w["fmt"]["rate"])
                 else:
@@ -413,14 +446,15 @@ def register(app, C):
 
     @app.get("/api/banks/{bid}/audio")
     def bank_audio(bid: str, name: str, request: Request, src: str = "orig"):
-        d = bank_dir(bid)
-        return C.stream(d / ("patch" if src == "patch" else "orig") / name, request, "audio/wav")
+        f = bank_file(bid, "patch" if src == "patch" else "orig", name)
+        if not f.is_file():
+            raise HTTPException(404, "bestand niet gevonden")
+        return C.stream(f, request, "audio/wav")
 
     @app.post("/api/banks/{bid}/fix")
     def bank_fix(bid: str, body: dict):
         d = bank_dir(bid)
-        base = d / ("patch" if body.get("src") == "patch" else "orig")
-        f = base / body.get("name", "")
+        f = bank_file(bid, "patch" if body.get("src") == "patch" else "orig", body.get("name", ""))
         if not f.is_file():
             raise HTTPException(404)
         x, sr = read_pcm16(f)
@@ -448,7 +482,10 @@ def register(app, C):
 
     @app.delete("/api/banks/{bid}/patch")
     def bank_delpatch(bid: str, name: str):
-        (bank_dir(bid) / "patch" / name).unlink()
+        f = bank_file(bid, "patch", name)
+        if not f.is_file():
+            raise HTTPException(404, "geen patch voor dit bestand")
+        f.unlink()
         return {"deleted": name}
 
     # ---------------------------------------------------------- audio info / curve / split
@@ -594,9 +631,10 @@ def register(app, C):
     @app.get("/api/audio/stream")
     def audio_stream(path: str, request: Request, start: float = 0, end: float = 0):
         p = Path(C.safe_path(path))
-        if end > start > 0:
-            tmp = C.UPLOAD / "_trim"; tmp.mkdir(parents=True, exist_ok=True)
-            out = tmp / f"{uuid.uuid4().hex[:8]}.wav"
+        if start < 0 or end < 0:
+            raise HTTPException(400, "start/end mogen niet negatief zijn")
+        if end > start:  # ook een stuk vanaf 0 s knippen (vroeger alleen bij start > 0)
+            out = tmp_wav("_trim")
             r = subprocess.run(["ffmpeg", "-y", "-ss", str(start), "-to", str(end), "-i", p,
                                 "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", str(out)],
                                capture_output=True, text=True)
@@ -605,8 +643,7 @@ def register(app, C):
             return C.stream(out, request, "audio/wav")
         if p.suffix.lower() == ".wav":
             return C.stream(p, request, "audio/wav")
-        tmp = C.UPLOAD / "_conv"; tmp.mkdir(parents=True, exist_ok=True)
-        out = tmp / f"{uuid.uuid4().hex[:8]}.wav"
+        out = tmp_wav("_conv")
         r = subprocess.run(["ffmpeg", "-y", "-i", p, "-ac", "1", "-ar", "48000",
                             "-c:a", "pcm_s16le", str(out)], capture_output=True, text=True)
         if r.returncode:
@@ -795,6 +832,16 @@ def register(app, C):
             raise HTTPException(400, "FREESOUND_API_KEY ontbreekt")
         if not body.get("preview") or not body.get("id"):
             raise HTTPException(400, "preview/id ontbreekt")
+        # id wordt een bestandsnaam en de API-sleutel gaat mee in de request: alleen een getal en een Freesound-url
+        try:
+            body["id"] = int(body["id"])
+        except (TypeError, ValueError):
+            raise HTTPException(400, "ongeldige Freesound-id")
+        from urllib.parse import urlparse
+        u = urlparse(str(body["preview"]))
+        host = (u.hostname or "").lower()
+        if u.scheme != "https" or not (host == "freesound.org" or host.endswith(".freesound.org")):
+            raise HTTPException(400, "preview-link moet een https-link van freesound.org zijn")
         tmp = C.UPLOAD / "freesound_previews"; tmp.mkdir(parents=True, exist_ok=True)
         try:
             mp3 = fsmod.download_preview(

@@ -10,14 +10,23 @@ gebruiken. Deze module leest de directory met zipfile en decomprimeert zelf wat 
 import struct
 import zipfile
 
-METHOD_NAMES = {0: "Stored", 8: "Deflate", 9: "Deflate64", 12: "BZip2", 14: "LZMA", 22: "Forza TransformIT",
+METHOD_NAMES = {0: "Stored", 8: "Deflate", 9: "Deflate64", 12: "BZip2", 14: "LZMA", 22: "Forza-versleuteld",
                 93: "Zstandard", 95: "XZ", 98: "PPMd", 99: "AES-versleuteld"}
-GAME_METHOD = 22  # door de game zelf versleutelde zips (Forza "TransformIT"); sleutels zijn niet publiek
+GAME_METHOD = 22  # door de game zelf versleutelde zips; geen gewone compressie, de inhoud is versleuteld
+
+GAME_ZIP_HELP = (
+    "Dit is een originele game-zip uit 'media': Forza versleutelt die zelf (zip-methode 22, geen gewone "
+    "compressie). ModLab pakt die bewust niet uit. Wat wel werkt: (1) dezelfde motor uit 'mediapc' als daar een "
+    "mod-versie staat (gewone Deflate-zip), (2) een bestaande mod-zip als basis, of (3) starten vanaf alleen de "
+    "XML's van de auto en eigen opnames.")
 
 
 class EncryptedGameZip(NotImplementedError):
-    """De zip is een originele, door de game versleutelde zip (methode 22) en kan niet gelezen worden."""
+    """De zip is een originele, door de game versleutelde zip (methode 22) en wordt niet gelezen."""
+
+
 NATIVE = (0, 8, 12, 14)
+MAX_ENTRY = 512 * 1024 * 1024  # bescherming tegen zip-bommen
 
 
 def method_name(m):
@@ -229,13 +238,12 @@ class Zip:
 
     def read(self, name):
         info = name if isinstance(name, zipfile.ZipInfo) else self._z.getinfo(name)
+        if info.file_size > MAX_ENTRY:
+            raise ValueError(f"{info.filename}: uitgepakt {info.file_size} bytes, te groot voor een motor-zip")
         if info.compress_type in NATIVE:
             return self._z.read(info)
         if info.compress_type == GAME_METHOD:
-            raise EncryptedGameZip(
-                "Dit is een originele game-zip die door Forza zelf versleuteld is (zip-methode 22, 'TransformIT'). "
-                "Die kan niet geopend worden: de sleutels zijn niet beschikbaar. Gebruik een gewone (Deflate) zip, "
-                "bv. een bestaande mod, of start vanaf alleen de XML's van de auto.")
+            raise EncryptedGameZip(GAME_ZIP_HELP)
         if info.flag_bits & 0x1:
             raise NotImplementedError(f"{info.filename}: versleutelde zip-bestanden worden niet ondersteund")
         fp = self._z.fp

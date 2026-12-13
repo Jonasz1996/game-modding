@@ -4,7 +4,6 @@ De FH6 ZipLoader (wevtapi.dll) laadt ALLEEN zips uit mediapc die in dit bestand 
 Per zip: path (kleine letters), priority, dirstart = offset centrale directory,
 dirsize = grootte centrale directory + 22 (EOCD), direntries = aantal bestanden.
 """
-import os
 import re
 import struct
 import sys
