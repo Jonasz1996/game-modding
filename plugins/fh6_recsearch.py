@@ -137,6 +137,8 @@ HP_RX = re.compile(r"(?<![\d.,])(\d{1,2}[.,]\d{3}|\d{3,4})\s*\+?\s*(bhp|whp|hp|p
 HP_UNIT = {"hp": 1.0, "bhp": 1.0, "whp": 1 / 0.85, "ps": 0.98632, "pk": 0.98632, "cv": 0.98632, "ch": 0.98632,
            "kw": 1.34102}
 HP_TOL = 1.10  # tot 10 % boven de fabriekswaarde telt nog als standaard (PS/hp, afronding, latere modeljaren)
+# R6-4: wat een build per onderdeel en rol kreeg (buildlog van fh6synth/ingame): bruikbare cycli en hun bereik
+LOG_USE = re.compile(r"\[(\w+) (Acc|Dec)\] (\d+)/(\d+) granules bruikbaar, bereik (\d+)-(\d+) rpm")
 YT_ID = re.compile(r"(?:[?&]v=|youtu\.be/|shorts/|embed/|live/)([\w-]{11})(?![\w-])")
 
 
@@ -940,6 +942,47 @@ def register(app, C):
             write_prefs_file(p)
         return {"vehicle": code, **car_names(code)}
 
+    def build_info(d, cfg):
+        """R6-4: per 'onderdeel rol' (bv. 'Exh Acc') wat de build kreeg: bruikbare cycli en bereik uit het buildlog,
+        het opgegeven toerental uit de config. Ook voor oude builds (zonder geknipte stukken in raw/index.json)."""
+        out = {}
+        try:
+            log = (d / "log.txt").read_text(errors="replace")
+        except OSError:
+            log = ""
+        for m in LOG_USE.finditer(log):
+            out.setdefault(f"{m.group(1)} {m.group(2)}", {}).update(
+                usable=[int(m.group(3)), int(m.group(4))], usable_rpm=[int(m.group(5)), int(m.group(6))])
+        for part, ch in (cfg.get("channels") or {}).items():
+            for role in ROLES:
+                c = (ch or {}).get(role) if isinstance(ch, dict) else None
+                if not isinstance(c, dict):
+                    continue
+                e = out.setdefault(f"{part} {role}", {})
+                try:
+                    if role == "Idle" and c.get("rpm"):
+                        e.setdefault("rpm", int(float(c["rpm"])))
+                    elif role != "Idle" and c.get("rpm_start") and c.get("rpm_end"):
+                        e.setdefault("rpm_start", int(float(c["rpm_start"])))
+                        e.setdefault("rpm_end", int(float(c["rpm_end"])))
+                except (TypeError, ValueError):
+                    pass
+        return out
+
+    def used_parts(e, binfo):
+        """Per rol van deze ruwe opname ('Exh Acc', 'Exh AccLow' ...) het stuk: tijd en toerental zoals geknipt
+        (nieuwe builds) aangevuld met wat de build kreeg (bruikbare cycli, bereik)."""
+        regs = {str(g.get("role")): g for g in e.get("regions") or [] if isinstance(g, dict)}
+        parts = {}
+        for rr in e.get("roles") or []:
+            rr = str(rr)
+            info = {k: v for k, v in (regs.get(rr) or {}).items() if k != "role" and v is not None}
+            if not rr.endswith("AccLow"):  # het buildlog en de config gaan over het gewone Acc-stuk
+                for k, v in (binfo.get(rr) or {}).items():
+                    info.setdefault(k, v)
+            parts[rr] = info
+        return parts
+
     def used_for(vehicle):
         """Ruwe opnames uit eerdere builds voor deze auto (raw/index.json van audio_workbench-jobs)."""
         v = str(vehicle or "").strip().lower()
@@ -971,6 +1014,7 @@ def register(app, C):
                 items = json.loads((d / "raw" / "index.json").read_text())
             except (OSError, ValueError):
                 continue
+            binfo = build_info(d, cfg)
             for e in items:
                 key = yt_id(e.get("url")) or e.get("url") or e.get("title") or e.get("label")
                 if not key or (key, r["id"]) in seen:
@@ -978,7 +1022,7 @@ def register(app, C):
                 seen.add((key, r["id"]))
                 out.append({"id": yt_id(e.get("url")), "url": e.get("url"), "title": e.get("title") or e.get("label"),
                             "channel": e.get("channel"), "kind": e.get("kind"), "roles": e.get("roles") or [],
-                            "build": r["id"], "build_name": name, "created": r["created"]})
+                            "parts": used_parts(e, binfo), "build": r["id"], "build_name": name, "created": r["created"]})
         return out
 
     @app.get("/api/recsearch/recommended")
@@ -988,18 +1032,38 @@ def register(app, C):
         names = car_names(vehicle)
         used = used_for(vehicle)
         by_id = {v["id"]: v for v in vids}
-        for u in used:  # eerder gebruikt maar niet in de startlijst: erbij als 'gebruikt'
-            if u["id"] and u["id"] not in by_id:
-                roles = {}
-                for rr in u["roles"]:
-                    role = str(rr).split()[-1] if rr else ""
-                    if role in ROLES:
-                        roles[role] = {"verdict": "gebruikt"}
-                    elif role == "AccLow" and "Acc" not in roles:  # extra Acc-stuk voor het lage toerental (R5-9)
-                        roles["Acc"] = {"verdict": "gebruikt", "note": "als extra stuk voor laag toerental",
-                                        "note_en": "as an extra piece for low rpm"}
+        known_ids = set(by_id)
+        for u in used:  # eerder gebruikt maar niet in de startlijst: erbij als 'gebruikt' (nieuwste build eerst)
+            if not u["id"]:
+                continue
+            if u["id"] not in by_id:
                 by_id[u["id"]] = {"id": u["id"], "title": u["title"], "channel": u["channel"], "dur": None,
-                                  "roles": roles, "from_build": True}
+                                  "roles": {}, "from_build": True}
+            v = by_id[u["id"]]
+            roles = v["roles"]
+            for rr in u["roles"]:
+                part, _, role = str(rr or "").rpartition(" ")
+                info = (u.get("parts") or {}).get(rr) or {}
+                if u["id"] in known_ids:
+                    # R6-4: startlijst-video zonder stuk voor deze rol: tijd/toerental uit de build aanvullen
+                    kr = roles.get(role)
+                    if isinstance(kr, dict) and kr.get("start") is None and info.get("start") is not None:
+                        for k, val in info.items():
+                            kr.setdefault(k, val)
+                    continue
+                if role in ROLES:
+                    cur = roles.get(role)
+                    # per rol de nieuwste build; een gewoon stuk gaat voor een extra stuk, Exh voor Eng/Int
+                    if cur is None or cur.get("low") or (part == "Exh" and cur.get("part") != "Exh" and cur.get("build") == u["build"]):
+                        roles[role] = {"verdict": "gebruikt", **info, "part": part, "build": u["build"]}
+                elif role == "AccLow" and "Acc" not in roles:  # extra Acc-stuk voor het lage toerental (R5-9)
+                    roles["Acc"] = {"verdict": "gebruikt", **info, "part": part, "build": u["build"], "low": True,
+                                    "note": "als extra stuk voor laag toerental", "note_en": "as an extra piece for low rpm"}
+        for v in by_id.values():
+            for x in (v.get("roles") or {}).values():
+                if isinstance(x, dict):
+                    for k in ("part", "build", "low"):
+                        x.pop(k, None)
         for v in by_id.values():
             v["used_in"] = sorted({u["build_name"] for u in used if u["id"] == v["id"]})
         order = {"goed": 0, "gebruikt": 1, "kandidaat": 2, "matig": 3, "onbruikbaar": 4}

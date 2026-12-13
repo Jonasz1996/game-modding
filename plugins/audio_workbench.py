@@ -22,6 +22,30 @@ SCRIPT = "fh6synth.py"
 SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
+
+def clean_regions(regions):
+    """R6-4: het geknipte stuk per rol van een ruwe opname (tijd in de opname, toerental zoals de build het kreeg),
+    bewaard in raw/index.json zodat 'Aanbevolen' in Opname zoeken het later toont. Alleen bekende velden, binnen
+    redelijke grenzen; een stuk zonder geldige tijd houdt alleen het toerental."""
+    out = []
+    for g in (regions or [])[:12] if isinstance(regions, list) else []:
+        if not isinstance(g, dict) or not str(g.get("role") or "").strip():
+            continue
+        reg = {"role": str(g["role"]).strip()[:40]}
+        for k, lo, hi in (("start", 0, 36000), ("end", 0, 36000), ("rpm_start", 100, 20000), ("rpm_end", 100, 20000),
+                          ("rpm", 100, 20000)):
+            try:
+                v = float(g.get(k))
+            except (TypeError, ValueError):
+                continue
+            if lo <= v <= hi:
+                reg[k] = round(v, 2) if k in ("start", "end") else int(round(v))
+        if not ("start" in reg and "end" in reg and reg["end"] > reg["start"]):
+            reg.pop("start", None)
+            reg.pop("end", None)
+        out.append(reg)
+    return out
+
 def register(app, C):
     from plugins import fh6_audio as audio
     core, an, msadpcm, carindex, zipmanifest, _ = audio._import_tool(C)
@@ -1204,6 +1228,9 @@ def register(app, C):
                     ent[k_] = v_.strip()[:300]
             if isinstance(r_.get("roles"), list):
                 ent["roles"] = [str(x)[:40] for x in r_["roles"][:12]]
+            regs = clean_regions(r_.get("regions"))  # R6-4: geknipte stukken per rol
+            if regs:
+                ent["regions"] = regs
             items.append(ent)
         if items:
             (C.JOBS / jid / "raw" / "index.json").write_text(json.dumps(items, ensure_ascii=False))

@@ -25,6 +25,8 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   autocode; de game-database is versleuteld en wordt niet gelezen). Tuning kost punten in de voor-score: stage 1-3,
   remap, E85 en een vermogen in de titel boven de fabriekswaarde −20, een andere uitlaat (ook een kanaal van een
   uitlaatmerk als Armytrix of Akrapovic) −30; het vinkje "ook aftermarket" haalt die strafpunten weg.
+  Een build bewaart per ruwe opname het geknipte stuk per rol (tijd en toerental); "Aanbevolen" toont dat later samen
+  met de bruikbare cycli uit het buildlog (bij oudere builds alleen toerental en bruikbare cycli).
   Test: `python tests/test_fh6_recsearch.py` en `python tests/test_ui_recsearch.py`.
 - **FH6 Handling** (`plugins/fh6_handling.py`): live telemetrie via de officiële Data Out (UDP) met
   tuning-advies, editor voor grip/stuurgevoel per ondergrond (`NatalSurfaceTypes.xml`) en force feedback per
