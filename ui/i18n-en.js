@@ -1101,5 +1101,17 @@ I18N.phrases({
 "te kort": "too short",
 "langste # s, nodig # s": "longest # s, needed # s",
 "RPM-schaal onzeker": "RPM scale uncertain",
-"sweep verlengd met de extra": "sweep extended with the extra"
+"sweep verlengd met de extra": "sweep extended with the extra",
+"vorige auto": "previous car",
+"gebruikt": "used",
+"(gekozen)": "(chosen)",
+"(nieuwste)": "(newest)",
+"geen knipsel": "no clip",
+"horen bij een andere auto": "belong to another car",
+"Als ongebruikt markeren, zodat ze niet in de build van": "Mark as unused so they do not end up in the build of",
+"terechtkomen?": "?",
+"Annuleren = laten staan (ze blijven gemarkeerd als vorige auto)": "Cancel = keep them (they stay marked as previous car)",
+"als ongebruikt gemarkeerd": "marked as unused",
+"knipsel(s)": "clip(s)",
+"opname(s) van": "recording(s) of"
 });

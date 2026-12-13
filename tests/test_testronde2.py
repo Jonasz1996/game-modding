@@ -198,5 +198,16 @@ m = _re.search(r"\[Exh Dec\].*sweep \d+ granules (\d+)->(\d+) rpm", r.stdout)
 check("K6: build met extra Dec-stuk", r.returncode == 0 and "Dec-sweep verlengd" in r.stdout, (r.stdout + r.stderr)[-300:])
 check("K6: Dec-sweep loopt tot ~7000 rpm (hoofdstuk alleen tot ~4500)", bool(m) and int(m.group(2)) > 6800, m and m.group(0))
 
+# ---------------------------------------------------------------- R4-7/V5: Acc begint niet onder het stationair
+import rpmtrack  # noqa: E402
+tt = np.arange(0, 12, 0.02)
+rr = np.full_like(tt, 650.0)
+m_ = (tt >= 5) & (tt < 5.6); rr[m_] = 470
+m_ = (tt >= 5.6) & (tt < 8.6); rr[m_] = 470 * np.exp((tt[m_] - 5.6) / 3 * np.log(5500 / 470))
+rr[tt >= 8.6] = 5500 * np.exp(-(tt[tt >= 8.6] - 8.6) / 3.4 * np.log(5500 / 700))
+reg = rpmtrack.detect_regions2(tt, rr, idle_hint=651)
+check("V5: idle 650 gevonden", reg["idle"] and abs(reg["idle"]["rpm"] - 650) < 20, str(reg["idle"]))
+check("V5: Acc begint niet onder 0,75 x idle", reg["acc"] and reg["acc"]["rpm_start"] >= 0.75 * 650, str(reg["acc"]))
+
 print("\n" + ("Alles OK" if not fails else f"{len(fails)} FOUT: {fails}"))
 sys.exit(1 if fails else 0)
