@@ -42,7 +42,7 @@ I18N.add({
      en:'ModLab always changes the game through an own copy: the original in media/ stays untouched, the copy in mediapc/ wins. "Back to original" makes the game use the original again (the copy is kept where possible). "Delete copy" restores and throws the copy away. Always with a backup; close the game first.'},
  search:{nl:'zoek op auto of naam',en:'search by car or name'},reload:{nl:'Vernieuwen',en:'Refresh'},
  allKinds:{nl:'alle soorten',en:'all kinds'},
- k_audio:{nl:'Geluid',en:'Audio'},k_texture:{nl:'Textuur',en:'Texture'},k_decal:{nl:'Decals',en:'Decals'},k_wheel:{nl:'Velg',en:'Wheel'},k_preset:{nl:'Instelling',en:'Setting'},
+ k_audio:{nl:'Geluid',en:'Audio'},k_texture:{nl:'Textuur',en:'Texture'},k_decal:{nl:'Decals',en:'Decals'},k_wheel:{nl:'Velg',en:'Wheel'},k_preset:{nl:'Instelling',en:'Setting'},k_mod:{nl:'Community-mod',en:'Community mod'},k_sky:{nl:'Lucht & tijd',en:'Sky & time'},
  hKind:{nl:'Soort',en:'Kind'},hName:{nl:'Naam',en:'Name'},hSize:{nl:'Grootte',en:'Size'},hDate:{nl:'Datum',en:'Date'},hOrigin:{nl:'Herkomst',en:'Origin'},hState:{nl:'Status',en:'Status'},
  general:{nl:'Algemeen (geen auto)',en:'General (no car)'},
  inUse:{nl:'in gebruik',en:'in use'},notUsed:{nl:'niet in gebruik',en:'not in use'},
@@ -74,7 +74,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const t=(k,v)=>I18N.t(k,v);
 // serverteksten: per stuk tussen ': ' vertalen (bv. 'texturen: 2 bestand(en)', 'verwijderd: mediapc/...')
 const tr=s=>{if(s==null||I18N.lang!=='en'||!I18N.tr)return s;const w=I18N.tr(String(s)),p=String(s).split(': ');return p.length>1?p.map(x=>I18N.tr(x)??x).join(': '):(w??s)};
-const KINDS=['audio','texture','decal','wheel','preset'];
+const KINDS=['audio','texture','decal','wheel','preset','mod','sky'];
 async function api(url,body){const o=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
  const r=await fetch(url,o);const j=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(tr(j.detail||r.statusText));return j}
 function size(b){b=+b||0;if(!b)return '';return b>=1e6?(b/1e6).toFixed(1)+' MB':Math.max(1,Math.round(b/1e3))+' KB'}

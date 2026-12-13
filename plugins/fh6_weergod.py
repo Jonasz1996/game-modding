@@ -528,6 +528,8 @@ def register(app, C):
         out["notes"] = notes
         return out
 
+    C.weergod_modzip_state = mod_state   # voor fh6_lucht (TimeOfDay/ hoort ook bij een weer-mod uit een zip)
+
     @app.get("/api/weergod/modzip")
     def modzip_status():
         return {"installed": mod_state()}
@@ -556,6 +558,10 @@ def register(app, C):
         if st and st.get("installed"):
             raise err(409, "Weergod is geïnstalleerd; verwijder Weergod eerst (de mod gebruikt dezelfde bestanden)",
                       "Weergod is installed; uninstall Weergod first (the mod uses the same files)")
+        lucht = getattr(C, "lucht_installed", None)
+        if lucht and any(rel.lower().startswith("mediapc/timeofday/") for rel, _, _ in info["files"]) and lucht():
+            raise err(409, "Lucht & tijd is geïnstalleerd en gebruikt TimeOfDay/; verwijder dat eerst",
+                      "Sky & time is installed and uses TimeOfDay/; uninstall it first")
         g = game()
         refuse_if_running(g)
         rels = [rel for rel, _, _ in info["files"]]
