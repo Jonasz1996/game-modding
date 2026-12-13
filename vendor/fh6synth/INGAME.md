@@ -30,7 +30,11 @@ Verder (alle kanalen):
   meldt de build-log dat een betere opname meer helpt dan EQ;
 - sweep: strikt oplopend, 0,25 % rpm per granule (RST: 85-98 % oplopend, jitter 0,1-0,4 %);
 - loops: zoveel mogelijk verschillende cycli binnen ±2 % (verbreed tot 8 %, en tot 15 % als er anders minder dan
-  4 verschillende zijn: een loop uit 1-3 cycli klinkt statisch), geordend als vloeiende keten;
+  4 verschillende zijn: een loop uit 1-3 cycli klinkt statisch), geordend als vloeiende keten. Zijn er minder
+  verschillende cycli dan de loop lang is, dan een willekeurige wandeling over die keten (elke stap naar een
+  gelijkende buur) in plaats van heen-en-terug, want dat gaf een vast patroon (bij een ruisige test met 4-6 cycli:
+  herhaling 0,6-0,95 -> 0,07-0,37);
+- idle t.o.v. het gemiddelde van de 3 laagste Acc-loops (dezelfde referentie waarmee de RST-waarde gemeten is);
   granules met een andere echte periode (NCC, ±6 %) of zonder gelijkenis met hun buren vallen af
   (RST: herhaling 'extra' 0,005-0,02, pitchfout ~1 cent);
 - niveau per cyclus voor 70 % gladgestreken.

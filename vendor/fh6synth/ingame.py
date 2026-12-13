@@ -282,12 +282,53 @@ def pick_loop_granules(t, rpm, cycles, tol=0.02, seed=0):
         return chain_order(t, best), float(np.mean(t['rpm_s'][best])), tt
     if len(cand) == 1:
         return [int(cand[0])] * cycles, float(t['rpm_s'][cand[0]]), tt
-    # te weinig verschillende cycli: vloeiende keten heen en terug (ping-pong) i.p.v. een vast kort patroon
+    # te weinig verschillende cycli: willekeurige wandeling over de keten i.p.v. heen-en-terug (dat gaf een vast
+    # patroon met periode 2n-2, hoorbaar als een 'wobbel' van een paar Hz)
+    return walk_order(t, cand, cycles, rng), float(np.mean(t['rpm_s'][cand])), tt
+
+
+def _lag_excess(C, seq, maxlag=12):
+    """Zelfde maat als refcompare.cycle_repetition, maar op de vormmatrix: piek-gelijkenis op afstand >= 2 min die
+    van buren (circulair, zoals de loop speelt). Geeft (excess, gelijkenis buren)."""
+    s = np.asarray(seq)
+    lag = [float(np.mean(C[s, np.roll(s, -k)])) for k in range(1, min(maxlag, len(s) - 1) + 1)]
+    return (max(lag[1:]) - lag[0] if len(lag) > 1 else 0.0), lag[0]
+
+
+def walk_order(t, cand, cycles, rng, tries=60, persist=0.7):
+    """Volgorde van `cycles` cycli uit weinig kandidaten zonder vaste periode.
+
+    De kandidaten staan als keten (chain_order: buren lijken op elkaar). Elke stap gaat naar een buur, met kans
+    `persist` in dezelfde richting; aan de uiteinden keert hij om. Bij 3 kandidaten mag elke andere. Van `tries`
+    pogingen wint die met een naad die ook een burenstap is, de kleinste herhaling (zelfde maat als refcompare) en
+    zoveel mogelijk verschillende cycli."""
     ch = chain_order(t, cand)
-    pp = ch + ch[-2:0:-1] if len(ch) > 2 else ch
-    off = int(rng.integers(0, len(pp)))
-    seq = [pp[(off + k) % len(pp)] for k in range(cycles)]
-    return seq, float(np.mean(t['rpm_s'][cand])), tt
+    n = len(ch)
+    if n == 2:
+        return [ch[k % 2] for k in range(cycles)]
+    sh = t['sh'][ch]
+    C = sh @ sh.T
+    best, best_key = None, None
+    for _ in range(tries):
+        pos = int(rng.integers(0, n))
+        d = 1 if rng.random() < 0.5 else -1
+        seq = [pos]
+        for _ in range(cycles - 1):
+            if n == 3:
+                pos = int(rng.choice([i for i in range(3) if i != pos]))
+            else:
+                if rng.random() > persist:
+                    d = -d
+                if not 0 <= pos + d < n:
+                    d = -d
+                pos += d
+            seq.append(pos)
+        seam_ok = seq[-1] != seq[0] and (n == 3 or abs(seq[-1] - seq[0]) == 1)
+        exc, adj = _lag_excess(C, seq)
+        key = (not seam_ok, round(exc, 2), -len(set(seq)), -adj)  # daarna: zoveel mogelijk kandidaten gebruikt
+        if best_key is None or key < best_key:
+            best, best_key = seq, key
+    return [ch[i] for i in best]
 
 
 def build_loop(t, seq, total_len, cycles, xf_ms=4.0):
@@ -529,11 +570,13 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
     if idle_y is not None:
         rel = idle.get('rel_db')
         rel = prof['idle_db'] if rel in (None, '') else float(rel)
-        low = min(l[0] for l in acc)
-        gdb = float(np.clip(t_acc(low) + rel - loud(idle_y), -30, 30))
+        # zelfde referentie als waarmee de RST-waarde gemeten is (refcompare, werkbank): gemiddelde van de 3 laagste
+        # Acc-loops, niet alleen de laagste (scheelt bij een steile helling bijna 1 dB)
+        ref = float(np.mean([t_acc(r) for r in sorted(l[0] for l in acc)[:3]]))
+        gdb = float(np.clip(ref + rel - loud(idle_y), -30, 30))
         idle_y, red = _limit(idle_y * 10 ** (gdb / 20))
         rep['idle_t.o.v._laagste_acc_db'] = rel
-        log(f'  [{ch} Idle] {rel:+.1f} dB t.o.v. de laagste Acc-loop{" (limiter %.1f dB)" % red if red > 0.5 else ""}')
+        log(f'  [{ch} Idle] {rel:+.1f} dB t.o.v. de 3 laagste Acc-loops{" (limiter %.1f dB)" % red if red > 0.5 else ""}')
 
     # --- controle per loop: herhaling en pitch (zelfde maten als refcompare)
     bad = []
