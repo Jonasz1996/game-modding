@@ -127,6 +127,7 @@ details.fold>summary,details#carsBox>summary{cursor:pointer;color:var(--muted);p
 <section class="section" id="build"><h2>06 · Nieuwe audiomod bouwen met FH6Synth CLI</h2><p class="intro">De geselecteerde basisbank levert de RPM-punten en loopcycli. De nieuwe Acc/Dec-opnames worden door de fh6synth CLI omgezet naar nieuwe samples, XML-configuratie en preview-bestanden.</p>
 <div class="grid"><div class="field"><label>Cilinders voor deze build</label><input id="buildCyl" type="number" min="1" max="16" placeholder="zoals stap 02" title="Leeg = het aantal uit stap 02. Pas aan als dat verkeerd gedetecteerd is; je hoeft de bank niet te wijzigen."></div><div class="field"><label>Onderdelen die gebouwd worden</label><select id="buildPart" style="display:none" onchange="partChanged()" title="Welk onderdeel van de auto je bouwt; het voorvoegsel/suffix volgt hieruit"><option value="Exh">Uitlaat (Exh)</option><option value="Eng">Motor (Eng)</option><option value="Int">Inlaat (Int)</option></select><div id="buildParts"><label><input type="checkbox" value="Exh" checked> Uitlaat (Exh)</label> <label><input type="checkbox" value="Eng"> Motor (Eng)</label> <label><input type="checkbox" value="Int"> Inlaat (Int)</label><br><small class="muted">Eng/Int: importeer eerst de Eng/Int-zip + xml van dezelfde auto in stap 02, dan wordt die bank automatisch gebruikt (eigen RPM-punten en xml). Zonder eigen bank gebruikt ModLab die van het hoofdonderdeel; het buildlog meldt dat.</small></div></div><div class="field"><label>Nieuwe motornaam (zonder <span id="partSuffix">_Exh</span>)</label><input id="buildName" placeholder="bv. G_V10NM_AudiR8_Mod_1" autocomplete="off"><div id="partNote" class="warn" style="font-size:12px"></div><div id="nameCheck" class="muted" style="margin-top:4px;font-size:12px"></div><button type="button" id="nameSugBtn" onclick="useSuggestion()" style="margin-top:4px;padding:4px 8px;font-size:12px">Gebruik suggestie</button></div><div class="field"><label>Peak dB</label><input id="peakDb" type="number" value="-3" step=".5"></div><div class="field"><label>Basisbank uit stap 02</label><div id="buildReferenceLabel" class="muted">Wordt automatisch overgenomen uit stap 02.</div></div></div>
 <div class="panel"><b>Bronnen per onderdeel</b> <small class="muted">kies per onderdeel (Exh/Eng/Int) welk knipsel voor Idle, Acc en Dec gebruikt wordt. Elk knipsel komt uit een eigen opname in stap 04; bv. Eng: idle uit video A, Acc/Dec uit video B. Standaard het laatst geknipte.</small><div id="srcMatrix"></div></div>
+<div id="readyCheck" class="panel" style="margin:8px 0"></div>
 <div class="row"><label><input type="checkbox" id="levelStock" checked> Stock</label><label><input type="checkbox" id="levelStreet" checked> Street</label><label><input type="checkbox" id="levelSport" checked> Sport</label><label><input type="checkbox" id="levelRace" checked> Race</label><button onclick="validateBase()">Valideer XML + bank</button><button class="primary" onclick="buildMod()">⚙ Bouw nieuwe mod</button><button onclick="newSession()" title="wist de onthouden opnames, knipsels en velden">Nieuwe sessie</button></div>
 <pre id="validation">Nog niet gevalideerd.</pre><div id="buildState" class="status"></div><div id="buildArtifacts"></div>
 </section>
@@ -604,6 +605,24 @@ async function init(){
  try{await loadBanks()}catch(e){say('baseState',e.message,'bad')}
  loadJobs();srcLoad();loadBackups();
 }
+/* ---------- klaar-om-te-bouwen controle ---------- */
+let readyTimer=null;
+function renderReady(){const el=document.getElementById('readyCheck');if(!el)return;
+ const wanted=[...document.querySelectorAll('#buildParts input:checked')].map(c=>c.value);
+ const cyl=buildCylN();const warns=[];if(!activeId)warns.push('Geen basis gekozen (stap 02).');if(!cyl)warns.push('Cilinderaantal onbekend: vul het in bij "Cilinders voor deze build".');
+ const rows=wanted.map(k=>{const A=pickedCut(k,'Acc'),D=pickedCut(k,'Dec'),I=pickedCut(k,'Idle');
+  const f=(c,id)=>c?+recVal(c,id):null;const a0=f(A,'accRpmStart'),a1=f(A,'accRpmEnd'),d0=f(D,'decRpmStart'),d1=f(D,'decRpmEnd'),ir=f(I,'idleRpm'),ic=f(I,'idleCycles');
+  if(!A||!D)warns.push(k+': ontbreekt een '+(!A&&!D?'Acc- en Dec':!A?'Acc':'Dec')+'-knipsel.');
+  if(I&&a0&&ir&&a0-ir>450)warns.push(k+': grote sprong van idle ('+ir+' rpm) naar de eerste Acc-loop ('+a0+' rpm); laat Acc lager beginnen.');
+  if(a0&&a1&&a1-a0<2000)warns.push(k+': klein Acc-bereik ('+a0+'–'+a1+' rpm); controleer start/eind in stap 04.');
+  if(a1&&d0&&Math.abs(a1-d0)>1500)warns.push(k+': Acc eindigt op '+a1+' rpm maar Dec begint op '+d0+' rpm.');
+  if(!I)warns.push(k+': geen idle gekozen.');
+  const lb=c=>c?esc(c.label)+' <span class="muted">('+(c.dur||'?')+' s)</span>':'<span class="bad">—</span>';
+  return '<tr><td><b>'+k+'</b></td><td>'+lb(I)+(ir?'<br><small class="muted">'+ir+' rpm'+(ic?' · '+ic+' cycli':'')+'</small>':'')+'</td><td>'+lb(A)+(a0?'<br><small class="muted">'+a0+'→'+a1+' rpm</small>':'')+'</td><td>'+lb(D)+(d0?'<br><small class="muted">'+d0+'→'+d1+' rpm</small>':'')+'</td></tr>'}).join('');
+ el.innerHTML='<b>Klaar om te bouwen?</b>'+(wanted.length?'<table style="width:100%;border-collapse:collapse;margin-top:6px"><tr><th align="left">Onderdeel</th><th align="left">Idle</th><th align="left">Acc</th><th align="left">Dec</th></tr>'+rows+'</table>':'<div class="muted">Vink hierboven minstens één onderdeel aan.</div>')+(cyl?'<div class="muted" style="margin-top:4px">'+cyl+' cilinders · piek '+(document.getElementById('peakDb')||{}).value+' dBFS</div>':'')+(warns.length?'<ul style="margin:6px 0 0 18px">'+warns.map(w=>'<li class="warn">'+esc(w)+'</li>').join('')+'</ul>':'<div class="ok" style="margin-top:4px">Geen opmerkingen.</div>')}
+function readySoon(){clearTimeout(readyTimer);readyTimer=setTimeout(()=>{try{renderReady()}catch(_){}},250)}
+['input','change','click'].forEach(t=>document.addEventListener(t,readySoon,true));
+setTimeout(readySoon,900);
 /* ---------- sessie onthouden (browser) ---------- */
 const SESS_KEY='fh6.session.v1',SESS_FIELDS=['buildName','buildCyl','peakDb','levelStock','levelStreet','levelSport','levelRace','ytQuery','query'];
 let sessReady=false,sessTimer=null;
