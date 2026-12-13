@@ -308,6 +308,31 @@ try:
     res = client.post("/api/workbench/build", json=b8)
     check("T8 Dec luider buiten -12..+18 dB = 400 met uitleg", res.status_code == 400 and "Dec" in res.text and "dB" in res.text,
           res.text[:200])
+    # automatische audiomod: spektakellaag in de build, herbouwen met andere idle + spektakel
+    src8["Dec"]["gain_db"] = 6
+    res = client.post("/api/workbench/build", json={**b8, "spectacle": "dec"})
+    j8 = res.json().get("id") if res.status_code == 200 else None
+    c8 = json.loads((JOBS / j8 / "cfg" / "config.json").read_text()) if j8 else {}
+    check("Spektakel bij gas los in de build (alleen hoofdonderdeel)", res.status_code == 200
+          and c8["channels"]["Exh"].get("spectacle", {}).get("pop_density") == 3.5, res.text[:300])
+    res = client.post("/api/workbench/build", json={**b8, "spectacle": "boem"})
+    check("Spektakel: onbekende waarde = 400", res.status_code == 400, res.text[:200])
+    (up / "t9_cold.wav").write_bytes((TMP / "synth" / "idle.wav").read_bytes())
+    res = client.post("/api/workbench/rebuild", json={"job_id": jb, "spectacle": "dec",
+                                                      "idle_source": {"path": str(up / "t9_cold.wav"), "rpm": 850}})
+    n9 = res.json().get("id") if res.status_code == 200 else None
+    c9 = json.loads((JOBS / n9 / "cfg" / "config.json").read_text()) if n9 else {}
+    check("Herbouwen: idle vervangen (alle onderdelen) + spektakel", res.status_code == 200
+          and all(c9["channels"][p]["Idle"]["rpm"] == 850 and (JOBS / n9 / "cfg" / c9["channels"][p]["Idle"]["file"]).read_bytes()
+                  == (up / "t9_cold.wav").read_bytes() for p in ("Exh", "Eng"))
+          and c9["channels"]["Exh"]["spectacle"]["crackle"] == 0.5 and "spectacle" not in c9["channels"]["Eng"], res.text[:300])
+    res = client.post("/api/workbench/rebuild", json={"job_id": n9, "spectacle": "off"}) if n9 else None
+    c10 = json.loads((JOBS / res.json()["id"] / "cfg" / "config.json").read_text()) if res is not None and res.status_code == 200 else {}
+    check("Herbouwen: spektakel weer uit", c10 and "spectacle" not in c10["channels"]["Exh"], getattr(res, "text", "")[:200])
+    res = client.post("/api/workbench/rebuild", json={"job_id": jb, "idle_source": {"path": str(up / "bestaatniet.wav"), "rpm": 850}})
+    check("Herbouwen: ontbrekende idle-opname = 400", res.status_code == 400, res.text[:200])
+    res = client.post("/api/workbench/rebuild", json={"job_id": jb, "idle_source": {"path": str(up / "t9_cold.wav"), "rpm": 90}})
+    check("Herbouwen: idle-toerental buiten 300-3000 = 400", res.status_code == 400, res.text[:200])
 finally:
     modlab.C.run_cli = orig_run_cli
 if nj:

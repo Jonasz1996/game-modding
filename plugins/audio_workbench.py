@@ -23,6 +23,34 @@ SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 
+
+# Spektakellaag (vendor/fh6synth/spectacle.py): 'dec' = alleen plofjes/crackles bij gas los, Acc en idle onveranderd.
+SPECTACLE_DEC = {"drive": 1.0, "low_shelf_db": 0, "pop_density": 3.5, "pop_level_db": -3.0, "crackle": 0.5,
+                 "idle_pops": 0}
+
+
+def spectacle_value(v):
+    """'dec' | 'mild' | 'race' | dict -> waarde voor channel['spectacle']; '', 'off', None, False -> None."""
+    if v in (None, "", False, "off", "uit"):
+        return None
+    if v is True or v == "dec":
+        return dict(SPECTACLE_DEC)
+    if v in ("mild", "race"):
+        return v
+    if isinstance(v, dict):
+        out = {}
+        for k, lo, hi in (("drive", 1.0, 4.0), ("low_shelf_db", 0, 9), ("pop_density", 0, 12), ("pop_level_db", -24, 6),
+                          ("crackle", 0, 1), ("idle_pops", 0, 2)):
+            try:
+                x = float(v.get(k, SPECTACLE_DEC[k]))
+            except (TypeError, ValueError):
+                raise HTTPException(400, f"Ongeldige spektakelwaarde {k}")
+            if not lo <= x <= hi:
+                raise HTTPException(400, f"Spektakel {k} moet tussen {lo} en {hi} liggen")
+            out[k] = x
+        return out
+    raise HTTPException(400, "Spektakel: kies dec, mild, race of uit")
+
 def clean_regions(regions):
     """R6-4: het geknipte stuk per rol van een ruwe opname (tijd in de opname, toerental zoals de build het kreeg),
     bewaard in raw/index.json zodat 'Aanbevolen' in Opname zoeken het later toont. Alleen bekende velden, binnen
@@ -1387,10 +1415,45 @@ def register(app, C):
             for ch in config.get("channels", {}).values():
                 if ch.get("Idle"):
                     ch["Idle"]["gain"] = round(min(8.0, max(0.25, float(ch["Idle"].get("gain", 2.0)) * f_)), 3)
+        chans = config.get("channels", {})
+        if "spectacle" in body:   # spektakellaag (plofjes/crackles bij gas los) op één onderdeel, standaard het hoofdonderdeel
+            sp_part = str(body.get("spectacle_part") or config.get("main_part") or "Exh")
+            if sp_part not in chans:
+                raise HTTPException(400, f"Deze build heeft geen onderdeel {sp_part}")
+            sv = spectacle_value(body.get("spectacle"))
+            if sv is None:
+                chans[sp_part].pop("spectacle", None)
+            else:
+                chans[sp_part]["spectacle"] = sv
+        idle_src = None
+        if body.get("idle_source"):   # andere idle-opname (bv. koude start) voor alle onderdelen of één onderdeel
+            isrc = body["idle_source"] if isinstance(body["idle_source"], dict) else {"path": body["idle_source"]}
+            idle_src = Path(C.safe_path(str(isrc.get("path") or "")))
+            if not idle_src.is_file() or idle_src.suffix.lower() != ".wav":
+                raise HTTPException(400, "Idle-opname niet gevonden (verwacht een .wav uit Knippen)")
+            try:
+                irpm = int(float(isrc.get("rpm") or 0))
+            except (TypeError, ValueError):
+                raise HTTPException(400, "Ongeldig idle-toerental")
+            if not 300 <= irpm <= 3000:
+                raise HTTPException(400, "Idle-toerental moet tussen 300 en 3000 liggen")
+            only_i = str(body.get("idle_part") or "")
+            if only_i and only_i not in chans:
+                raise HTTPException(400, f"Deze build heeft geen onderdeel {only_i}")
+            for pc, ch in chans.items():
+                if only_i and pc != only_i:
+                    continue
+                old_i = ch.get("Idle") or {}
+                ch["Idle"] = {**old_i, "file": f"{pc.lower()}_idle.wav", "rpm": irpm,
+                              "cycles": int(old_i.get("cycles") or 32), "gain": float(old_i.get("gain") or 2.0)}
         new = uuid.uuid4().hex[:12]
         dst = C.JOBS / new / "cfg"
         dst.parent.mkdir(parents=True)
         shutil.copytree(src, dst, ignore=shutil.ignore_patterns("out"))
+        if idle_src is not None:
+            for pc, ch in chans.items():
+                if not body.get("idle_part") or pc == body.get("idle_part"):
+                    shutil.copyfile(idle_src, dst / ch["Idle"]["file"])
         if (C.JOBS / jid / "raw").is_dir():
             shutil.copytree(C.JOBS / jid / "raw", C.JOBS / new / "raw")
         (dst / "config.json").write_text(json.dumps(config, indent=2))
@@ -1586,6 +1649,9 @@ def register(app, C):
         # Behoud MinRPM uit de gekozen EngineSynth XML-template; Idle-RPM is samplemetadata,
         # niet automatisch een reden om de bestaande XML-instelling te overschrijven.
         channel["min_rpm"] = None
+        sv_ = spectacle_value(body.get("spectacle"))
+        if sv_ is not None:
+            channels_cfg[part]["spectacle"] = sv_
         config = {"name": name, "cylinders": cyl, "peak_db": float(body.get("peak_db", -3)),
                   "out": "out", "channels": channels_cfg, "main_part": part}
         if own:

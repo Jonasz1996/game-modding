@@ -12,6 +12,15 @@ Stappen (achtergrondtaak, voortgang via /api/autoaudio/jobs/{id}):
   6. bouwen   — 'Bouw naar eigen kopie' (Exh+Eng+Int, Stock/Street/Sport), zelfde endpoint als de UI.
   7. controle — buildlog: bruikbare granules; proefrun van de installatie (dry_run, schrijft niets).
   8. uitleg   — korte NL/EN-samenvatting (AI of sjabloon).
+Opties (zoals vanavond met de hand bij de Supra en de Porsche):
+  - cold_start  — extra zoekopdracht "<auto> cold start"; het hoge koude stationair wordt de idle (AI kiest het beste
+                  stuk als die bereikbaar is, anders regels). Hoog koud stationair krijgt COLD_IDLE_RPM, zodat de game
+                  het op de oorspronkelijke toonhoogte afspeelt.
+  - idle_gain   — idle-versterking (standaard x4 = +6 dB t.o.v. x2).
+  - dec_boost   — Dec (gas los) +6 dB; spectacle — plofjes/crackles bij gas los op de uitlaat (standaard aan bij
+                  een wens als "rauw"/"spektakel"); AI kiest dan het Dec-stuk met het meeste karakter.
+  - ai_clean    — bestaande AI-bewerking van ModLab (/api/ai/audio/clean: stemmen en ruis eruit via de AI-worker)
+                  op alle knipsels vóór het bouwen; niet bereikbaar -> zonder bewerking verder.
 Installeren doet de gebruiker zelf in FH6 Audio → Installeren (met back-up, game dicht).
 """
 from __future__ import annotations
@@ -34,6 +43,13 @@ MIN_DUR, MAX_DUR = 60, 10 * 60      # langer: de opnamescore heeft dan >1,6 GB R
 MIN_USABLE = 8          # minimaal aantal bruikbare cycli voor een Acc/Dec-stuk
 MAX_EXTRA = 3
 LEVELS = ["Stock", "Street", "Sport"]
+COLD_MIN_DUR = 8        # cold start-video's zijn vaak kort
+COLD_HIGH = 1100        # idle boven dit toerental = hoog koud stationair
+COLD_IDLE_RPM = 850     # ... dat als stationair van ~850 rpm wordt ingesteld (oorspronkelijke toonhoogte in de game)
+DEC_BOOST_DB = 6.0
+IDLE_GAIN = 4.0
+SPECTACLE_WORDS = ("rauw", "raw", "spektakel", "spectacle", "knetter", "plof", "pops", "crackle", "luid", "loud",
+                   "agressief", "aggressive")
 STEPS = ["auto", "zoeken", "ophalen", "knippen", "basis", "bouwen", "controle", "uitleg"]
 STEP_EN = {"auto": "car", "zoeken": "search", "ophalen": "fetch + score", "knippen": "cut", "basis": "base bank",
            "bouwen": "build", "controle": "check", "uitleg": "summary"}
@@ -141,7 +157,8 @@ def pick_segments(scores, cyl):
                 out[role].append({"path": sc["path"], "start": float(cand["start"]), "end": float(cand["end"]),
                                   "rpm_start": cand.get("rpm_start"), "rpm_end": cand.get("rpm_end"),
                                   "rpm": cand.get("rpm"), "score": w * float(cand.get("score") or 0),
-                                  "usable": (cand.get("usable") or {}).get("n"), "alt": k, "title": sc.get("title")})
+                                  "usable": (cand.get("usable") or {}).get("n"), "alt": k, "title": sc.get("title"),
+                                  "talk": cand.get("talk"), "spread": cand.get("spread"), "cold": bool(sc.get("cold"))})
         low = roles.get("AccLow")
         if low and low.get("start") is not None:
             out.setdefault("AccLow", []).append({"path": sc["path"], "start": float(low["start"]),
@@ -164,6 +181,45 @@ def parse_build_log(log):
                                              "lo": int(m.group(5)), "hi": int(m.group(6))}
     odd = re.findall(r"\[(\w+)\] ! (\d+) loop\(s\) nog afwijkend", log or "")
     return {"granules": out, "odd": {p: int(n) for p, n in odd}}
+
+
+def wants_spectacle(wish):
+    w = (wish or "").lower()
+    return any(x in w for x in SPECTACLE_WORDS)
+
+
+def is_cold_title(t):
+    t = (t or "").lower()
+    return any(x in t for x in ("cold start", "cold-start", "coldstart", "koude start", "kaltstart", "start up", "startup"))
+
+
+def rule_pick_idle(cands):
+    """Cold start eerst als die bruikbaar is (score >= 30, weinig praten), anders het beste gewone stationair."""
+    for c in cands:
+        if c.get("cold") and (c.get("score") or 0) >= 30 and (c.get("talk") or 0) < 0.6:
+            return c, "cold start (regels)"
+    normal = [c for c in cands if not c.get("cold")]
+    if normal:
+        return normal[0], "beste stationair (regels)"
+    return (cands[0], "enige kandidaat") if cands else (None, "")
+
+
+def ai_pick(ask, kind, car, cands):
+    """AI kiest uit kandidaten met meetwaarden. kind 'idle': koud stationair met karakter, weinig praten;
+    kind 'dec': gas los met het meeste karakter (plofjes, crackles) maar genoeg bruikbare cycli."""
+    goal = ("the best IDLE loop; prefer a cold start (high, rough cold idle with character), little talking (talk "
+            "near 0), steady rpm (spread small)" if kind == "idle" else
+            "the best DECELERATION (lift-off) piece: most character (overrun pops and crackles), wide rpm range "
+            "and enough usable cycles")
+    sys_ = ("You choose one recording segment for a car engine sound mod. Answer ONLY with JSON: {\"index\": number "
+            "from the list, \"why\": one short sentence}. Goal: " + goal + ".")
+    lst = [{"index": i, **{k: c.get(k) for k in ("title", "score", "rpm", "rpm_start", "rpm_end", "usable", "talk",
+                                                  "spread", "cold") if c.get(k) is not None}} for i, c in enumerate(cands)]
+    j = llm_json(ask, sys_, json.dumps({"car": car, "candidates": lst}, ensure_ascii=False)[:6000])
+    i = int((j or {}).get("index"))
+    if not 0 <= i < len(cands):
+        raise ValueError("index buiten de lijst")
+    return i, str(j.get("why") or "")[:160]
 
 
 def llm_json(ask, system, user):
@@ -299,6 +355,41 @@ def register(app, C):
                      f"AI ({what}) not used: {str(d)[:160]}; rules used")
                 return None
 
+        def clean_files(files):
+            """Bestaande AI-bewerking (stemmen/ruis eruit) op alle knipsels; mislukt -> originele knipsels."""
+            paths = sorted(set(files.values()))
+            step("knippen", f"AI-bewerking: {len(paths)} knipsels (stemmen en ruis eruit)",
+                 f"AI cleaning: {len(paths)} cuts (voices and noise removed)")
+            try:
+                d = fn("/api/ai/audio/clean")({"paths": paths, "wait": True})
+                mp = d.get("map") if d.get("done") else None
+                if not mp:
+                    if not d.get("ok") or not (d.get("job") or {}).get("id"):
+                        raise HTTPException(503, d.get("msg_nl") or "AI niet bereikbaar")
+                    qid, t0 = d["job"]["id"], time.time()
+                    getq = fn("/api/ai/queue/{jid}", "GET")
+                    while True:
+                        if j.get("cancel"):
+                            raise Stop()
+                        q = getq(qid)
+                        if q.get("status") == "done":
+                            mp = (q.get("result") or {}).get("map")
+                            break
+                        if q.get("status") in ("failed", "cancelled", "interrupted"):
+                            raise HTTPException(500, str(q.get("error") or q.get("status")))
+                        if time.time() - t0 > 900:
+                            raise HTTPException(504, "AI-bewerking duurt langer dan 15 min")
+                        time.sleep(3)
+                if not mp:
+                    raise HTTPException(500, "AI-bewerking gaf geen resultaat")
+            except HTTPException as e:
+                step("knippen", f"AI-bewerking niet gebruikt: {str(e.detail)[:160]}; originele knipsels",
+                     f"AI cleaning not used: {str(e.detail)[:160]}; original cuts")
+                return files
+            j["ai_used"].append("opschonen")
+            j["cleaned"] = {"voice": d.get("voice"), "denoise": d.get("denoise"), "files": len(paths)}
+            return {k: mp.get(v, v) for k, v in files.items()}
+
         try:
             from plugins.fh6_cars import MAKES
             code = j["code"]
@@ -419,13 +510,57 @@ def register(app, C):
                                 extras.insert(0, a)
                             break
                 chosen[role] = {"main": main, "extra": extras[:MAX_EXTRA]}   # rustige optrekker (AccLow) eerst
+            if j["opts"]["spectacle"] and len(chosen["Dec"]["extra"]) >= 1:
+                pool = [chosen["Dec"]["main"]] + [e for e in chosen["Dec"]["extra"] if (e.get("usable") or 0) >= MIN_USABLE]
+                pk = try_ai("gas los", ai_pick, "dec", model, pool) if len(pool) > 1 else None
+                if pk and pk[0]:
+                    new_main = pool[pk[0]]
+                    chosen["Dec"]["extra"] = [chosen["Dec"]["main"]] + [e for e in chosen["Dec"]["extra"] if e is not new_main]
+                    chosen["Dec"]["main"] = new_main
+                if pk:
+                    j["choices"]["Dec"] = pk[1]
+
+            # cold start: aparte zoekopdracht, het hoge koude stationair als idle
+            idle_cands = list(cands["Idle"][:4])
+            if j["opts"]["cold_start"]:
+                cold = []
+                cq = f"{model} cold start"
+                try:
+                    res = [r for r in (yt(q=cq, n=10).get("results") or []) if is_cold_title(r.get("title"))
+                           and (not r.get("dur") or COLD_MIN_DUR <= r["dur"] <= MAX_DUR)]
+                except HTTPException as e:
+                    res = []
+                    step("knippen", f"cold start zoeken mislukt: {e.detail}", f"cold start search failed: {e.detail}")
+                for r in res:
+                    r["rule"] = title_score({**r, "dur": None}, mw, j["wish"], year)
+                res = [r for r in sorted(res, key=lambda r: -r["rule"]) if r["rule"] >= 4]
+                for r in res[:2]:
+                    try:
+                        got = fetch({"id": r["id"]})
+                        sc_ = score({"path": got["path"], "cyl": cyl, "engine": engine_type})
+                    except HTTPException:
+                        continue
+                    cold += pick_segments([{"path": got["path"], "res": sc_, "title": got.get("title") or r.get("title"),
+                                            "total": r["rule"], "cold": True}], cyl)["Idle"][:3]
+                    j["cold_videos"].append({"title": got.get("title") or r.get("title"), "channel": got.get("channel"),
+                                             "url": got.get("url")})
+                    if cold:
+                        break
+                step("knippen", f"cold start: {len(cold)} stuk(ken) uit '{cq}'", f"cold start: {len(cold)} piece(s) from '{cq}'")
+                idle_cands = cold + idle_cands
             idle = None
             best_loop = fn("/api/audio/best-idle-loop")
-            for c in cands["Idle"][:3]:
+            pk = try_ai("idle", ai_pick, "idle", model, idle_cands[:6]) if len(idle_cands) > 1 else None
+            first, why = (idle_cands[pk[0]], "AI: " + pk[1]) if pk else rule_pick_idle(idle_cands)
+            order = ([first] if first else []) + [c for c in idle_cands if c is not first]
+            for c in order[:4]:
                 try:
                     b = best_loop({"path": c["path"], "start": c["start"], "end": c["end"], "cyl": cyl, "engine": engine_type})
-                    idle = {"path": c["path"], "start": b["start"], "end": b["end"],
-                            "rpm": int(b.get("rpm_median") or c.get("rpm") or 850), "title": c.get("title")}
+                    rpm = int(b.get("rpm_median") or c.get("rpm") or 850)
+                    idle = {"path": c["path"], "start": b["start"], "end": b["end"], "measured_rpm": rpm,
+                            "rpm": COLD_IDLE_RPM if rpm > COLD_HIGH else rpm, "title": c.get("title"),
+                            "cold": bool(c.get("cold"))}
+                    j["choices"]["Idle"] = why if c is first else "volgende kandidaat (beste loop mislukte)"
                     break
                 except HTTPException:
                     continue
@@ -444,6 +579,9 @@ def register(app, C):
                 for r, k, c in segs:
                     files[(r, k)] = res[f"{r}{'X' + str(k) if k else ''}"]["path"]
 
+            if j["opts"]["ai_clean"] and j["use_ai"]:
+                files = clean_files(files)
+
             def src(role):
                 m = chosen[role]["main"]
                 return {"path": files[(role, 0)], "rpm_start": round(m["rpm_start"]), "rpm_end": round(m["rpm_end"]),
@@ -453,14 +591,16 @@ def register(app, C):
                                   for k, e in enumerate(chosen[role]["extra"])]}
             sources = {"Acc": src("Acc"), "Dec": src("Dec")}
             if idle:
-                sources["Idle"] = {"path": files[("Idle", 0)], "rpm": idle["rpm"], "cycles": 32, "gain": 2.0}
+                sources["Idle"] = {"path": files[("Idle", 0)], "rpm": idle["rpm"], "cycles": 32,
+                                   "gain": j["opts"]["idle_gain"]}
             j["cuts"] = {r: {"title": chosen[r]["main"].get("title"), "start": chosen[r]["main"]["start"],
                              "end": chosen[r]["main"]["end"], "rpm": [round(chosen[r]["main"]["rpm_start"]),
                                                                        round(chosen[r]["main"]["rpm_end"])],
                              "usable": chosen[r]["main"]["usable"], "extra": len(chosen[r]["extra"])}
                          for r in ("Acc", "Dec")}
             if idle:
-                j["cuts"]["Idle"] = {"title": idle["title"], "start": idle["start"], "end": idle["end"], "rpm": idle["rpm"]}
+                j["cuts"]["Idle"] = {"title": idle["title"], "start": idle["start"], "end": idle["end"], "rpm": idle["rpm"],
+                                     "measured_rpm": idle["measured_rpm"], "cold": idle["cold"], "gain": j["opts"]["idle_gain"]}
             step("knippen", "Acc {a[rpm][0]}→{a[rpm][1]} rpm ({a[usable]} cycli) · Dec {d[rpm][0]}→{d[rpm][1]} ({d[usable]})"
                  .format(a=j["cuts"]["Acc"], d=j["cuts"]["Dec"]) + (f" · Idle {idle['rpm']} rpm" if idle else " · geen idle"),
                  "Acc {a[rpm][0]}→{a[rpm][1]} rpm ({a[usable]} cycles) · Dec {d[rpm][0]}→{d[rpm][1]} ({d[usable]})"
@@ -495,11 +635,21 @@ def register(app, C):
             # 6. bouwen -----------------------------------------------------
             raw = [{"path": s["path"], "label": (s["title"] or "")[:60], "kind": "youtube", "url": s["url"],
                     "title": s["title"], "channel": s["channel"], "query": queries[0]} for s in scores]
+            if idle and idle.get("cold"):
+                raw.append({"path": idle["path"], "label": (idle["title"] or "")[:60], "kind": "youtube",
+                            "title": idle["title"], "query": "cold start"})
             body = {"name": code, "part": "Exh", "vehicle": code, "cyl": cyl, "peak_db": -3, "ingame": True,
                     "reference_id": ref_id, "levels": LEVELS, "sources": sources, "own_copy": True,
                     "parts": [{"part": "Eng", "sources": json.loads(json.dumps(sources))},
                               {"part": "Int", "sources": json.loads(json.dumps(sources))}],
                     "raw": raw}
+            if j["opts"]["dec_boost"]:   # bestaand 'Dec luider' per bron (zoals stap 04), op alle onderdelen
+                for s_ in [body["sources"]] + [p_["sources"] for p_ in body["parts"]]:
+                    s_["Dec"]["gain_db"] = DEC_BOOST_DB
+            if j["opts"]["spectacle"]:
+                body["spectacle"] = "dec"
+            if j.get("cleaned"):
+                body["ai_clean"] = j["cleaned"]
             b = run_async(fn("/api/workbench/build")(body))
             bid = b.get("id") or b.get("job_id")
             j["build_job"] = bid
@@ -532,7 +682,8 @@ def register(app, C):
             # 8. uitleg -----------------------------------------------------
             facts = {"car": model, "acc_title": j["cuts"]["Acc"]["title"], "dec_title": j["cuts"]["Dec"]["title"],
                      "idle_title": (j["cuts"].get("Idle") or {}).get("title"), "cuts": j["cuts"],
-                     "granules": pl["granules"], "loops_corrected": pl["odd"], "base": j["base"]}
+                     "granules": pl["granules"], "loops_corrected": pl["odd"], "base": j["base"],
+                     "choices": j["choices"], "options": j["opts"], "ai_clean": j.get("cleaned")}
             j["summary"] = try_ai("uitleg", ai_summary, facts) or template_summary(facts)
             step("uitleg", "klaar: installeren kan in FH6 Audio → Installeren", "done: install in FH6 Audio → Install",
                  done=True)
@@ -553,6 +704,17 @@ def register(app, C):
         if not re.fullmatch(r"[A-Za-z0-9]+_[A-Za-z0-9_]+", code):
             raise HTTPException(400, "kies een auto (autocode)")
         await asyncio.to_thread(fn("/api/cars/{code}", "GET"), code)   # 404 als de auto niet bestaat
+        wish = str(body.get("wish") or "")
+        try:
+            ig = float(body.get("idle_gain") or IDLE_GAIN)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "ongeldige idle-versterking")
+        if not 0.25 <= ig <= 8:
+            raise HTTPException(400, "idle-versterking moet tussen 0,25 en 8 liggen")
+        opts = {"cold_start": bool(body.get("cold_start", True)), "idle_gain": ig,
+                "dec_boost": bool(body.get("dec_boost", True)),
+                "spectacle": bool(body["spectacle"]) if body.get("spectacle") is not None else wants_spectacle(wish),
+                "ai_clean": bool(body.get("ai_clean", True))}
         with lock:
             if any(x.get("state") == "running" for x in jobs.values()):
                 raise HTTPException(409, "er loopt al een automatische audiomod")
@@ -560,6 +722,7 @@ def register(app, C):
             j = {"id": jid, "code": code, "wish": str(body.get("wish") or "")[:200], "state": "running",
                  "use_ai": bool(body.get("use_ai", True)),
                  "max_videos": max(1, min(int(body.get("max_videos") or MAX_VIDEOS), 5)),
+                 "opts": opts, "choices": {}, "cold_videos": [],
                  "created": time.time(), "step": None, "done_steps": [], "log": [], "ai_used": [], "steps": STEPS}
             jobs[jid] = j
         save(j)

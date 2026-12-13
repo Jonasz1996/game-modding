@@ -31,6 +31,11 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
  <div class="row"><label for="wish" data-i18n="wish"></label><input id="wish" style="min-width:320px">
   <label><input type="checkbox" id="useai" checked> <span data-i18n="useai"></span></label>
   <label><span data-i18n="maxv"></span> <select id="maxv"><option>1</option><option>2</option><option selected>3</option></select></label></div>
+ <div class="row"><label><input type="checkbox" id="cold" checked> <span data-i18n="cold"></span></label>
+  <label><input type="checkbox" id="decb" checked> <span data-i18n="decb"></span></label>
+  <label><input type="checkbox" id="spec"> <span data-i18n="spec"></span></label>
+  <label><input type="checkbox" id="aiclean" checked> <span data-i18n="aiclean"></span></label>
+  <label><span data-i18n="igain"></span> <input id="igain" type="number" min="0.25" max="8" step="0.5" value="4" style="width:70px"></label></div>
  <div class="row"><button class="pri" id="go" disabled data-i18n="go"></button><button id="stop" hidden data-i18n="stop"></button><span id="st" class="muted"></span></div>
 </div>
 
@@ -54,7 +59,7 @@ I18N.add({
  tip:{nl:'De lokale AI helpt bij het herkennen van de echte auto en motor, het beoordelen van YouTube-titels (stock of getuned) en de uitleg. Het geluidswerk zelf (score, knippen, bouwen) is de bestaande analyse. Is de AI niet beschikbaar, dan gaat het verder met regels. Er wordt niets in de game geschreven: installeren doe je zelf in FH6 Audio → Installeren (met back-up, game dicht). Duurt 5 tot 15 minuten.',en:'The local AI helps recognise the real car and engine, judge YouTube titles (stock or tuned) and write the summary. The sound work itself (score, cut, build) is the existing analysis. If the AI is unavailable it continues with rules. Nothing is written to the game: you install yourself in FH6 Audio → Install (with backup, game closed). Takes 5 to 15 minutes.'},
  qPh:{nl:'zoek een auto, bv. supra, m3, golf',en:'search a car, e.g. supra, m3, golf'},find:{nl:'Zoeken',en:'Search'},chosen:{nl:'Gekozen:',en:'Chosen:'},
  wish:{nl:'Wens (optioneel)',en:'Wish (optional)'},wishPh:{nl:'bv. origineel, rauw, veel uitlaat',en:'e.g. original, raw, lots of exhaust'},
- useai:{nl:'lokale AI gebruiken',en:'use local AI'},maxv:{nl:'video\'s',en:'videos'},
+ useai:{nl:'lokale AI gebruiken',en:'use local AI'},maxv:{nl:'video\'s',en:'videos'},cold:{nl:'cold start als idle',en:'cold start as idle'},decb:{nl:'gas los +6 dB',en:'lift-off +6 dB'},spec:{nl:'spektakel bij gas los (plofjes)',en:'lift-off spectacle (pops)'},aiclean:{nl:'AI-bewerking (stemmen/ruis eruit)',en:'AI cleaning (voices/noise out)'},igain:{nl:'idle ×',en:'idle ×'},
  go:{nl:'Maak automatisch',en:'Build automatically'},stop:{nl:'Stoppen',en:'Stop'},
  progT:{nl:'Voortgang',en:'Progress'},logT:{nl:'Verslag',en:'Log'},histT:{nl:'Eerdere automatische builds',en:'Earlier automatic builds'},
  none:{nl:'nog geen',en:'none yet'},noCar:{nl:'geen auto gevonden',en:'no car found'},
@@ -90,7 +95,9 @@ function render(j){$('jobBox').hidden=false;const L=I18N.lang==='en';
   if(j.summary)h+=`<p>${esc(L?j.summary.en:j.summary.nl)}</p>`;
   const n=(j.install_plan&&j.install_plan.files||[]).length;h+=`<p>${esc(t('files',{n}))}</p><p><b>${esc(t('inst',{b:j.build_job}))}</b></p>`}
  h+=`<p class="muted">${esc(j.ai_used&&j.ai_used.length?t('ai',{w:j.ai_used.join(', ')}):t('noai'))}${j.car?' · '+esc(j.car.model)+' · '+esc(j.car.cyl)+' cyl':''}</p>`;
- if(j.cuts)h+=`<h3>${esc(t('cuts'))}</h3><table>`+Object.entries(j.cuts).map(([r,c])=>`<tr><td>${esc(r)}</td><td>${esc(c.title||'')}</td><td>${esc((+c.start).toFixed(1))}–${esc((+c.end).toFixed(1))} s</td><td>${Array.isArray(c.rpm)?esc(c.rpm.join('→')):esc(c.rpm)} rpm</td><td>${c.usable!=null?esc(c.usable)+' cyc':''}${c.extra?' +'+esc(c.extra):''}</td></tr>`).join('')+'</table>';
+ if(j.cuts)h+=`<h3>${esc(t('cuts'))}</h3><table>`+Object.entries(j.cuts).map(([r,c])=>`<tr><td>${esc(r)}</td><td>${esc(c.title||'')}</td><td>${esc((+c.start).toFixed(1))}–${esc((+c.end).toFixed(1))} s</td><td>${Array.isArray(c.rpm)?esc(c.rpm.join('→')):esc(c.rpm)} rpm</td><td>${c.usable!=null?esc(c.usable)+' cyc':''}${c.extra?' +'+esc(c.extra):''}${c.cold?' · cold start':''}${c.gain?' · ×'+esc(c.gain):''}</td></tr>`).join('')+'</table>';
+ if(j.choices&&Object.keys(j.choices).length)h+='<p class="muted">'+Object.entries(j.choices).map(([r,w])=>esc(r)+': '+esc(w)).join(' · ')+'</p>';
+ if(j.opts)h+='<p class="muted">'+[j.opts.dec_boost?t('decb'):'',j.opts.spectacle?t('spec'):'',j.cleaned?t('aiclean')+' ('+esc(j.cleaned.files)+')':''].filter(Boolean).join(' · ')+'</p>';
  if(j.quality&&j.quality.granules)h+=`<h3>${esc(t('q'))}</h3><div>`+Object.entries(j.quality.granules).map(([k,g])=>`${esc(k)}: ${g.n}/${g.of} (${g.lo}–${g.hi} rpm)`).join(' · ')+'</div>';
  if(j.videos)h+=`<details><summary>${esc(t('vids'))}</summary><table>`+j.videos.map(v=>`<tr><td><a href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank">${esc(v.title)}</a></td><td>${esc(v.channel||'')}</td><td>${(+v.total).toFixed(1)}</td><td class="muted">${esc(v.why||'')}</td></tr>`).join('')+'</table></details>';
  $('result').innerHTML=h;$('stop').hidden=j.state!=='running';$('go').disabled=j.state==='running'||!CODE;
@@ -100,8 +107,9 @@ async function hist(){try{const l=await api('/api/autoaudio/jobs');$('hist').inn
  document.querySelectorAll('#hist [data-j]').forEach(a=>a.onclick=e=>{e.preventDefault();JOB=a.dataset.j;poll()});
  const run=l.find(x=>x.state==='running');if(run&&!JOB){JOB=run.id;poll()}}catch(e){}}
 $('find').onclick=find;$('q').onkeydown=e=>{if(e.key==='Enter')find()};
-$('go').onclick=async()=>{try{const r=await api('/api/autoaudio/start',{code:CODE,wish:$('wish').value,use_ai:$('useai').checked,max_videos:+$('maxv').value});JOB=r.id;poll()}catch(e){$('st').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('go').onclick=async()=>{try{const r=await api('/api/autoaudio/start',{code:CODE,wish:$('wish').value,use_ai:$('useai').checked,max_videos:+$('maxv').value,cold_start:$('cold').checked,dec_boost:$('decb').checked,spectacle:$('spec').checked,ai_clean:$('aiclean').checked,idle_gain:+$('igain').value||4});JOB=r.id;poll()}catch(e){$('st').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
 $('stop').onclick=()=>JOB&&api('/api/autoaudio/jobs/'+JOB+'/cancel',{}).catch(()=>{});
+$('wish').addEventListener('input',()=>{if(/rauw|raw|spekta|spectac|knetter|plof|pops|crackle|luid|loud|agress/i.test($('wish').value))$('spec').checked=true});
 const ph=()=>{$('q').placeholder=t('qPh');$('wish').placeholder=t('wishPh')};
 $('langsw').innerHTML=I18N.switcher();I18N.apply();ph();I18N.onchange(()=>{ph();if(JOB)poll();hist()});
 const u=new URLSearchParams(location.search).get('code');if(u){CODE=u;$('code').textContent=u;$('go').disabled=false}

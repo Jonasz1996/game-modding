@@ -87,7 +87,7 @@ def main():
 
     @app.post("/api/audio/best-idle-loop")
     def idle(body: dict):
-        return {"start": 2.0, "end": 6.5, "rpm_median": 820}
+        return {"start": 2.0, "end": 6.5, "rpm_median": 1500 if "dddd" in body["path"] else 820}  # dddd = cold start
 
     @app.post("/api/audio/split")
     def split(body: dict):
@@ -115,6 +115,18 @@ def main():
         calls["install"].append(body)
         return {"dry_run": True, "files": [{"rel": "a"}, {"rel": "b"}], "effect": "x"}
 
+    @app.post("/api/ai/audio/clean")
+    def ai_clean(body: dict):
+        calls.setdefault("clean", []).append(body)
+        if Hook.mode == "fail":
+            raise HTTPException(503, "AI-worker niet bereikbaar")
+        calls["clean_paths"] = body["paths"]
+        return {"ok": True, "done": False, "job": {"id": "q1"}, "voice": True, "denoise": 0.5}
+
+    @app.get("/api/ai/queue/{jid}")
+    def queue(jid: str):
+        return {"status": "done", "result": {"map": {p: p.replace(".wav", "_clean.wav") for p in calls["clean_paths"]}}}
+
     class Hook:
         mode = "ok"
 
@@ -125,6 +137,9 @@ def main():
             if "identify real cars" in system:
                 return ('{"model": "Nissan Skyline GT-R R34", "engine": "RB26DETT inline-6 twin-turbo", "cylinders": 6,'
                         '"queries": ["Nissan Skyline GT-R R34 RB26 exhaust", "Sony Xperia review", "Nissan R34 onboard"]}')
+            if "choose one recording segment" in system:
+                calls.setdefault("pick", []).append(system)
+                return '{"index": 0, "why": "koude start met karakter"}'
             if "judge YouTube" in system:
                 return '{"ranked": [{"id": "ddddddddddd", "score": 9, "why": "stock cold start"}, {"id": "aaaaaaaaaaa", "score": 8}]}'
             return '{"nl": "Samenvatting NL.", "en": "Summary EN."}'
@@ -165,22 +180,31 @@ def run_all(cl, app, calls, Hook, region, job):
     check(r.status_code == 200, "gestart")
     j = wait(r.json()["id"])
     check(j["state"] == "done", f"klaar: {j.get('error')}")
-    check(j["ai_used"] == ["auto", "titels", "uitleg"], f"AI gebruikt voor auto, titels, uitleg: {j['ai_used']}")
+    check(j["ai_used"] == ["auto", "titels", "idle", "opschonen", "uitleg"],
+          f"AI gebruikt voor auto, titels, idle-keuze, opschonen, uitleg: {j['ai_used']}")
     check(j["car"]["model"] == "Nissan Skyline GT-R R34" and j["car"]["cyl"] == 6, "AI-model, cilinders uit bank")
     check(all("nissan" in q.lower() for q in j["car"]["queries"]) and len(j["car"]["queries"]) == 2,
           "zoekopdracht over een ander product weggelaten")
-    check(calls["fetch"] == ["aaaaaaaaaaa", "ddddddddddd"], f"regels + AI samen, max 2 video's: {calls['fetch']}")
+    check(calls["fetch"] == ["aaaaaaaaaaa", "ddddddddddd", "ddddddddddd"],
+          f"regels + AI samen, max 2 video's, daarna de cold start-video: {calls['fetch']}")
     check(next(v for v in j["videos"] if v["id"] == "ddddddddddd")["ai"] == 9.0, "AI-oordeel per video bewaard")
     check(j["cuts"]["Acc"]["start"] == 40.0 and j["cuts"]["Acc"]["usable"] == 30,
           "Acc: beste stuk met te weinig bruikbare cycli overgeslagen")
     b = calls["build"][-1]
     acc = b["sources"]["Acc"]
-    check(len(acc["extra"]) == 3 and acc["extra"][0]["path"].endswith("AccX1.wav"), "extra Acc-stukken (AccLow eerst)")
+    check(len(acc["extra"]) == 3 and acc["extra"][0]["path"].endswith("AccX1_clean.wav"), "extra Acc-stukken (AccLow eerst)")
+    check(acc["path"].endswith("_clean.wav") and b["ai_clean"]["files"] == len(set(calls["clean_paths"])),
+          "bestaande AI-bewerking (/api/ai/audio/clean) op alle knipsels")
+    check(b["sources"]["Dec"]["gain_db"] == 6.0 and all(p["sources"]["Dec"]["gain_db"] == 6.0 for p in b["parts"])
+          and "spectacle" not in b, "gas los +6 dB (bestaand 'Dec luider' per bron), geen spektakel bij wens 'origineel'")
+    check(j["cuts"]["Idle"]["cold"] and j["cuts"]["Idle"]["measured_rpm"] == 1500 and b["sources"]["Idle"]["rpm"] == 850
+          and b["sources"]["Idle"]["gain"] == 4.0, "cold start als idle: hoog koud stationair -> 850 rpm, x4")
+    check(j["choices"]["Idle"].startswith("AI:") and j["cold_videos"], "AI koos het idle-stuk, cold start-video bewaard")
     starts = [c["start"] for sp in calls["split"] for c in sp["segments"] if c["name"].startswith("Acc")]
     check(41.0 not in starts and 70.0 in starts, f"overlappend alternatief niet gebruikt, AccLow wel: {starts}")
     check(b["own_copy"] and b["name"] == CAR["code"] and b["levels"] == ["Stock", "Street", "Sport"]
           and [p["part"] for p in b["parts"]] == ["Eng", "Int"] and b["cyl"] == 6, "build: eigen kopie Exh+Eng+Int")
-    check(b["sources"]["Idle"]["rpm"] == 820 and b["sources"]["Acc"]["guide"], "idle uit beste loop, guide mee")
+    check(b["sources"]["Acc"]["guide"], "guide mee")
     check(b["reference_id"] == "ref" + str(len(calls["import"])), "referentiebank = laatste import (Exh)")
     check(calls["import"][0] == {"code": CAR["code"], "engine": "G_I6RST_NIS_RB26_Race_1_Exh", "tree": "mediapc"},
           "basis: niet-versleutelde mediapc-bank verkozen")
@@ -194,13 +218,27 @@ def run_all(cl, app, calls, Hook, region, job):
     calls["fetch"].clear()
     j = wait(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "max_videos": 1}).json()["id"])
     check(j["state"] == "done" and j["ai_used"] == [], "zonder AI: klaar met regels")
-    check(calls["fetch"] == ["aaaaaaaaaaa"], f"regels kiezen de stock-onboardvideo: {calls['fetch']}")
+    check(calls["fetch"] == ["aaaaaaaaaaa", "ddddddddddd"], f"regels kiezen de stock-onboardvideo (+ cold start): {calls['fetch']}")
+    check(j["choices"]["Idle"] == "cold start (regels)" and any("AI-bewerking niet gebruikt" in x["nl"] for x in j["log"])
+          and not calls["build"][-1]["sources"]["Acc"]["path"].endswith("_clean.wav"),
+          "zonder AI: cold start via regels, knipsels onbewerkt")
     check("Gebouwd voor" in j["summary"]["nl"] and "Built for" in j["summary"]["en"], "sjabloon-samenvatting NL/EN")
     check(any("AI (auto) niet gebruikt" in x["nl"] for x in j["log"]), "verslag meldt terugval")
     # use_ai uit
     Hook.mode = "ok"
     j = wait(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "use_ai": False, "max_videos": 1}).json()["id"])
     check(j["ai_used"] == [], "AI uitgevinkt: niet gebruikt")
+    # opties: geen cold start, spektakel via wens, idle-versterking, geen dec-boost
+    n_clean = len(calls.get("clean", []))
+    j = wait(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "max_videos": 1, "wish": "rauw", "cold_start": False,
+                                                   "idle_gain": 3, "dec_boost": False, "ai_clean": False}).json()["id"])
+    b = calls["build"][-1]
+    check(j["state"] == "done" and b["spectacle"] == "dec" and "gain_db" not in b["sources"]["Dec"], "wens 'rauw': spektakel bij gas los aan")
+    check(b["sources"]["Idle"]["rpm"] == 820 and b["sources"]["Idle"]["gain"] == 3.0 and not j["cuts"]["Idle"]["cold"],
+          "zonder cold start: gewoon stationair, eigen idle-versterking")
+    check(len(calls.get("clean", [])) == n_clean, "AI-bewerking uitgevinkt: niet aangeroepen")
+    check(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "idle_gain": 20}).status_code == 400, "idle-versterking begrensd")
+    check(A.wants_spectacle("lekker RAUW") and not A.wants_spectacle("origineel"), "spektakel-wens herkend")
 
     # --- geen bruikbaar Dec -> nette fout
     orig = score_res.__code__
@@ -224,11 +262,26 @@ def run_all(cl, app, calls, Hook, region, job):
     j = wait(jid)
     check(j["state"] == "cancelled", "gestopt")
     lst = cl.get("/api/autoaudio/jobs").json()
-    check(len(lst) == 5 and lst[0]["id"] == jid, "lijst eerdere taken")
+    check(len(lst) == 6 and lst[0]["id"] == jid, "lijst eerdere taken")
     html = (ROOT / "ui/fh6-autoaudio.html").read_text()
     check("/api/autoaudio/start" in html and "I18N.add" in html, "pagina NL/EN")
     check("fh6-autoaudio.html" in (ROOT / "ui/fh6.html").read_text()
           and "fh6-autoaudio.html" in (ROOT / "ui/fh6-audio.html").read_text(), "links op FH6 en FH6 Audio")
+    check("cold_start" in html and "spectacle" in html and "ai_clean" in html, "pagina: nieuwe opties")
+    au = (ROOT / "ui/fh6-audio.html").read_text()
+    check("rbSpectacle" in au and "idle_source" in au, "Herbouwen: spektakel en idle vervangen in de UI")
+    try:
+        from plugins import audio_workbench as W
+    except ImportError as e:
+        print("(audio_workbench niet importeerbaar hier:", e, ")")
+    else:
+        check(W.spectacle_value("dec")["pop_density"] == 3.5 and W.spectacle_value("off") is None
+              and W.spectacle_value("race") == "race", "spektakelwaarden")
+        try:
+            W.spectacle_value({"pop_density": 99})
+            check(False, "spektakel buiten bereik geweigerd")
+        except HTTPException:
+            check(True, "spektakel buiten bereik geweigerd")
     print("ALLES OK")
     del orig
 
