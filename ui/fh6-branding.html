@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · FH6 Logo's &amp; laadschermen</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1400px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}h3{font-size:15px;margin:0 0 6px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:7px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}button:disabled{opacity:.5;cursor:default}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.tabs button.on{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tile{background:#0d0b12;border:1px solid var(--line);border-radius:8px;padding:6px;cursor:pointer;position:relative}
+.tile:hover,.tile.sel{border-color:var(--ac)}.tile img{width:100%;aspect-ratio:1;object-fit:contain;display:block}
+.tile .n{font-size:11px;word-break:break-all;line-height:1.3;margin-top:4px}.tile .m{font-size:11px;color:var(--muted)}
+.tile.staged{border-color:var(--warn)}.tile.installed{border-color:var(--ok)}
+.chk{background-image:linear-gradient(45deg,#2a2735 25%,transparent 25%,transparent 75%,#2a2735 75%),linear-gradient(45deg,#2a2735 25%,transparent 25%,transparent 75%,#2a2735 75%);background-size:16px 16px;background-position:0 0,8px 8px}
+.cmp{display:flex;gap:14px;flex-wrap:wrap}.cmp figure{margin:0}.cmp img{max-width:420px;max-height:300px;border:1px solid var(--line);border-radius:8px;display:block}
+.cmp figcaption{font-size:12px;color:var(--muted);margin-top:4px}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
+.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
+.active{position:sticky;top:0;z-index:5;background:#1b1924ee;backdrop-filter:blur(4px)}
+.active img{height:64px;border-radius:6px;border:1px solid var(--line)}
+label.inl{display:flex;gap:6px;align-items:center}
+details summary{cursor:pointer}
+.lic{font-size:11px;color:var(--muted);line-height:1.3;word-break:break-word}
+</style></head><body><main>
+<div class="top"><div><h1>🏷️ <span data-i18n="title"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
+<div class="row"><a href="/fh6.html" data-i18n="backHub"></a><a href="/fh6-textures.html">🖼️ Textures</a><a href="/fh6-backup.html">💾 Back-up</a><span id="langsw"></span></div></div>
+<div id="srcinfo" class="muted"></div>
+
+<details class="section"><summary><b data-i18n="howTitle"></b></summary><div data-i18n-html="howBody" style="margin-top:8px"></div></details>
+
+<div class="section active" id="activebar">
+ <div class="row">
+  <b data-i18n="activeImg"></b><span id="activeimg" class="muted"></span>
+  <span style="flex:1"></span>
+  <label class="inl"><span data-i18n="fitMode"></span><select id="fmode"><option value="cover" data-i18n="fCover"></option><option value="contain" data-i18n="fContain"></option><option value="stretch" data-i18n="fStretch"></option></select></label>
+  <label class="inl" data-i18n-title="posTip">↔<input type="range" id="fpx" min="0" max="1" step="0.05" value="0.5" style="width:90px"></label>
+  <label class="inl" data-i18n-title="posTip">↕<input type="range" id="fpy" min="0" max="1" step="0.05" value="0.5" style="width:90px"></label>
+  <label class="inl"><span data-i18n="bg"></span><input type="color" id="fbg" value="#000000" style="padding:0;width:38px;height:30px"><input type="checkbox" id="fbgt" checked><span data-i18n="transparent"></span></label>
+ </div>
+</div>
+
+<div class="tabs" id="tabs">
+ <button data-tab="images" class="on" data-i18n="tImages"></button>
+ <button data-tab="splash" data-i18n="tSplash"></button>
+ <button data-tab="ui" data-i18n="tUi"></button>
+ <button data-tab="videos" data-i18n="tVideos"></button>
+ <button data-tab="overview" data-i18n="tOverview"></button>
+</div>
+
+<!-- ============ afbeeldingen ============ -->
+<div id="tab-images">
+ <div class="section">
+  <h2 data-i18n="addTitle"></h2>
+  <div class="row"><input type="file" id="upfile" accept="image/*" multiple><button id="bup" data-i18n="upload"></button></div>
+  <div class="row" style="margin-top:8px"><input id="url" style="flex:1;min-width:260px" data-i18n-ph="urlPh"><button id="burl" data-i18n="fetch"></button></div>
+  <div id="addmsg"></div>
+ </div>
+ <div class="section">
+  <h2 data-i18n="searchTitle"></h2>
+  <div class="row"><select id="prov"><option value="openverse">Openverse</option><option value="commons">Wikimedia Commons</option><option value="google">Google</option><option value="brave">Brave Search</option></select>
+   <input id="sq" style="flex:1;min-width:220px" data-i18n-ph="searchPh"><button id="bsearch" class="pri" data-i18n="search"></button>
+   <button id="bmore" data-i18n="more" disabled></button></div>
+  <small data-i18n="searchHelp"></small>
+  <div id="smsg"></div>
+  <div class="grid" id="sres" style="margin-top:8px"></div>
+  <details style="margin-top:12px"><summary data-i18n="keysTitle"></summary>
+   <div style="margin-top:8px"><small data-i18n-html="keysHelp"></small>
+    <div class="row" style="margin-top:6px"><input id="gkey" type="password" autocomplete="off" style="width:280px" data-i18n-ph="gkeyPh"><input id="gcx" type="password" autocomplete="off" style="width:200px" data-i18n-ph="gcxPh"></div>
+    <div class="row" style="margin-top:6px"><input id="bkey" type="password" autocomplete="off" style="width:280px" data-i18n-ph="bkeyPh"></div>
+    <div class="row" style="margin-top:6px"><button id="bkeys" data-i18n="save"></button><button id="bkeysclr" data-i18n="clearKeys"></button><span id="keystate" class="muted"></span></div>
+   </div></details>
+ </div>
+ <div class="section">
+  <h2 data-i18n="libTitle"></h2>
+  <small data-i18n="libHelp"></small>
+  <div class="grid" id="lib" style="margin-top:8px"></div>
+ </div>
+</div>
+
+<!-- ============ splash ============ -->
+<div id="tab-splash" style="display:none">
+ <div class="section"><h2 data-i18n="splashTitle"></h2><small data-i18n="splashHelp"></small><div id="splash" style="margin-top:8px"></div>
+  <div class="row" style="margin-top:10px"><button id="bsinst" class="pri" data-i18n="install"></button><button id="bsuninst" data-i18n="restore"></button></div>
+  <pre id="slog" style="display:none"></pre></div>
+</div>
+
+<!-- ============ UI-texturen ============ -->
+<div id="tab-ui" style="display:none">
+ <div class="section">
+  <h2 data-i18n="uiTitle"></h2><small data-i18n="uiHelp"></small>
+  <div class="row" style="margin-top:8px"><select id="zip" style="max-width:520px"></select><input id="tfilter" data-i18n-ph="filterPh" style="width:220px"><select id="tfolder"></select><span id="zinfo" class="muted"></span></div>
+  <div class="grid" id="tgrid" style="margin-top:8px"></div>
+  <div class="row" id="tpager" style="margin-top:6px"></div>
+ </div>
+ <div class="section" id="tdetail" style="display:none">
+  <h3 id="tname"></h3><div id="tmeta" class="muted"></div>
+  <div class="cmp" style="margin-top:8px">
+   <figure><img id="torig" class="chk"><figcaption data-i18n="original"></figcaption></figure>
+   <figure><img id="tprev" class="chk"><figcaption data-i18n="previewCap"></figcaption></figure>
+  </div>
+  <div class="row" style="margin-top:8px"><button id="btprev" data-i18n="preview"></button><button id="btstage" class="pri" data-i18n="stage"></button><button id="btunstage" data-i18n="unstage"></button><label class="inl"><input type="checkbox" id="tpair" checked><span data-i18n="pairHires"></span></label></div>
+  <div id="tmsg"></div>
+ </div>
+ <div class="section">
+  <h3 data-i18n="installTitle"></h3><small data-i18n-html="installHelpUi"></small>
+  <div class="row" style="margin-top:6px"><button id="btplan" data-i18n="showPlan"></button><button id="btinst" class="pri" data-i18n="install" disabled></button><button id="btuninst" data-i18n="removeGame"></button></div>
+  <div id="tplan"></div><pre id="tlog" style="display:none"></pre>
+ </div>
+</div>
+
+<!-- ============ video's ============ -->
+<div id="tab-videos" style="display:none">
+ <div class="section">
+  <h2 data-i18n="vidTitle"></h2><div data-i18n-html="vidHelp" class="muted"></div>
+  <label class="inl" style="margin:6px 0"><input type="checkbox" id="vall"><span data-i18n="vAll"></span></label>
+  <div style="max-height:420px;overflow:auto"><table id="vtab"></table></div>
+  <div class="row" style="margin-top:10px"><b data-i18n="vReplaceWith"></b>
+   <input type="file" id="vfile" accept=".bk2"><span class="muted" data-i18n="or"></span><select id="vgame"></select>
+   <button id="bvstage" class="pri" data-i18n="stage"></button><button id="bvunstage" data-i18n="unstage"></button></div>
+  <div class="row" style="margin-top:10px"><button id="bvplan" data-i18n="showPlan"></button><button id="bvinst" class="pri" data-i18n="install" disabled></button><button id="bvuninst" data-i18n="removeGame"></button></div>
+  <div id="vmsg"></div><pre id="vlog" style="display:none"></pre>
+ </div>
+</div>
+
+<!-- ============ overzicht ============ -->
+<div id="tab-overview" style="display:none">
+ <div class="section"><h2 data-i18n="ovTitle"></h2><div id="ov"></div></div>
+</div>
+</main>
+<script>
+I18N.add({
+ title:{nl:'FH6 Logo\'s & laadschermen',en:'FH6 Logos & loading screens'},
+ subtitle:{nl:'Splash, logo\'s, UI-afbeeldingen en laadvideo\'s vervangen door eigen afbeeldingen, met back-up',en:'Replace splash, logos, UI images and loading videos with your own images, with backup'},
+ backHub:{nl:'← Forza Horizon 6',en:'← Forza Horizon 6'},
+ howTitle:{nl:'Hoe werkt dit?',en:'How does this work?'},
+ howBody:{nl:`<ol><li><b>Afbeeldingen</b>: upload eigen afbeeldingen, plak een link of zoek er een (Openverse en Wikimedia Commons gratis met licentie-info; Google of Brave met je eigen sleutel). Alles komt in je bibliotheek op de server, alleen voor privégebruik. Klik een afbeelding om hem <b>actief</b> te maken.</li>
+<li>Kies wat je vervangt: <b>Splash</b> (opstartscherm), <b>UI-afbeeldingen</b> (logo's, laadscherm-art, pauzemenu, iconen) of <b>Video's</b> (laadschermen). ModLab maakt de actieve afbeelding passend op de originele grootte (vullen, passend met randen of uitrekken) en zet hem klaar.</li>
+<li><b>Installeren</b> schrijft naar de game-pc, altijd na een back-up. Een bestand dat er al stond (bv. van een Vortex-mod) wordt bewaard en bij terugzetten teruggeschreven. Sluit de game eerst af.</li></ol>
+<div class="tip">UI-afbeeldingen gaan als losse bestanden in <code>mediapc/UI/Textures/…</code> (zo werken community-mods ook). De HiRes-versie (2x) wordt meteen mee vervangen. Laadschermen zijn Bink 2-video's (.bk2): die kan ModLab niet zelf maken.</div>`,
+ en:`<ol><li><b>Images</b>: upload your own images, paste a link or search for one (Openverse and Wikimedia Commons free with licence info; Google or Brave with your own key). Everything goes into your library on the server, for private use only. Click an image to make it <b>active</b>.</li>
+<li>Choose what to replace: <b>Splash</b> (start-up screen), <b>UI images</b> (logos, loading-screen art, pause menu, icons) or <b>Videos</b> (loading screens). ModLab fits the active image to the original size (fill, fit with borders or stretch) and stages it.</li>
+<li><b>Install</b> writes to the game PC, always after a backup. A file that was already there (e.g. from a Vortex mod) is kept and written back when you restore. Close the game first.</li></ol>
+<div class="tip">UI images go as loose files into <code>mediapc/UI/Textures/…</code> (community mods work the same way). The HiRes version (2x) is replaced along with it. Loading screens are Bink 2 videos (.bk2): ModLab cannot make those itself.</div>`},
+ activeImg:{nl:'Actieve afbeelding:',en:'Active image:'},noActive:{nl:'geen: klik een afbeelding in je bibliotheek',en:'none: click an image in your library'},
+ fitMode:{nl:'Passen',en:'Fit'},fCover:{nl:'vullen (bijsnijden)',en:'fill (crop)'},fContain:{nl:'passend (randen)',en:'fit (borders)'},fStretch:{nl:'uitrekken',en:'stretch'},
+ posTip:{nl:'Welk deel zichtbaar blijft bij bijsnijden, of waar de afbeelding komt bij randen',en:'Which part stays visible when cropping, or where the image goes with borders'},
+ bg:{nl:'rand',en:'border'},transparent:{nl:'transparant',en:'transparent'},
+ tImages:{nl:'🖼️ Afbeeldingen',en:'🖼️ Images'},tSplash:{nl:'🚀 Splash',en:'🚀 Splash'},tUi:{nl:'🏷️ Logo\'s & UI',en:'🏷️ Logos & UI'},tVideos:{nl:'🎬 Laadvideo\'s',en:'🎬 Loading videos'},tOverview:{nl:'📋 In de game',en:'📋 In game'},
+ addTitle:{nl:'Toevoegen',en:'Add'},upload:{nl:'Uploaden',en:'Upload'},urlPh:{nl:'of plak een link naar een afbeelding (https://…)',en:'or paste a link to an image (https://…)'},fetch:{nl:'Downloaden',en:'Download'},
+ searchTitle:{nl:'Zoeken',en:'Search'},searchPh:{nl:'zoek bv. "neon logo", "mountain road sunset"',en:'search e.g. "neon logo", "mountain road sunset"'},search:{nl:'Zoeken',en:'Search'},more:{nl:'Meer',en:'More'},
+ searchHelp:{nl:'Openverse en Wikimedia Commons: gratis, met licentie en maker. Google en Brave: eigen API-sleutel nodig, licentie onbekend. Alles alleen voor privégebruik.',en:'Openverse and Wikimedia Commons: free, with licence and author. Google and Brave: own API key needed, licence unknown. Everything for private use only.'},
+ keysTitle:{nl:'🔑 API-sleutels (Google / Brave)',en:'🔑 API keys (Google / Brave)'},
+ keysHelp:{nl:'Sleutels worden versleuteld op de server bewaard en nooit teruggestuurd of gelogd. Leeg laten = niet wijzigen. <b>Google Programmable Search</b> neemt geen nieuwe klanten meer aan en stopt op 1-1-2027: alleen zinvol als je al een sleutel hebt (sleutel + zoekmachine-ID "cx", met beeldzoeken aan). <b>Brave Search API</b>: sleutel via api-dashboard.search.brave.com.',en:'Keys are stored encrypted on the server and never sent back or logged. Leave empty = no change. <b>Google Programmable Search</b> no longer takes new customers and stops on 1 Jan 2027: only useful if you already have a key (key + search engine ID "cx", with image search on). <b>Brave Search API</b>: key via api-dashboard.search.brave.com.'},
+ gkeyPh:{nl:'Google API-sleutel',en:'Google API key'},gcxPh:{nl:'zoekmachine-ID (cx)',en:'search engine ID (cx)'},bkeyPh:{nl:'Brave Search API-sleutel',en:'Brave Search API key'},
+ save:{nl:'Opslaan',en:'Save'},clearKeys:{nl:'Sleutels wissen',en:'Clear keys'},
+ keysState:{nl:'Google: {g} · Brave: {b}',en:'Google: {g} · Brave: {b}'},set:{nl:'ingesteld',en:'set'},notSet:{nl:'niet ingesteld',en:'not set'},
+ libTitle:{nl:'Bibliotheek',en:'Library'},libHelp:{nl:'Klik om actief te maken. Staat alleen op de ModLab-server, niet in de repo.',en:'Click to make active. Stored only on the ModLab server, not in the repo.'},
+ libEmpty:{nl:'Nog leeg: upload of zoek een afbeelding.',en:'Still empty: upload or search for an image.'},
+ del:{nl:'wissen',en:'delete'},use:{nl:'Naar bibliotheek',en:'To library'},openPage:{nl:'bron',en:'source'},
+ splashTitle:{nl:'Splash bij het opstarten',en:'Splash at start-up'},
+ splashHelp:{nl:'Twee bestanden in de game-map. Klik "Actieve afbeelding gebruiken" en daarna Installeren.',en:'Two files in the game folder. Click "Use active image" and then Install.'},
+ current:{nl:'nu in de game',en:'now in game'},staged:{nl:'klaargezet',en:'staged'},installed:{nl:'in de game',en:'in game'},
+ useActive:{nl:'Actieve afbeelding gebruiken',en:'Use active image'},
+ install:{nl:'Installeren',en:'Install'},restore:{nl:'Origineel terugzetten',en:'Restore original'},removeGame:{nl:'Uit de game halen',en:'Remove from game'},
+ uiTitle:{nl:'Logo\'s en UI-afbeeldingen',en:'Logos and UI images'},
+ uiHelp:{nl:'Kies een zip (de uitgelichte staan bovenaan). ModLab leest alleen de inhoudsopgave en de voorbeelden die je ziet, rustig na elkaar.',en:'Pick a zip (featured ones on top). ModLab only reads the table of contents and the previews you see, one after another.'},
+ filterPh:{nl:'filter op naam',en:'filter by name'},allFolders:{nl:'alle mappen',en:'all folders'},
+ original:{nl:'origineel',en:'original'},previewCap:{nl:'met jouw afbeelding',en:'with your image'},preview:{nl:'Voorbeeld',en:'Preview'},
+ stage:{nl:'Klaarzetten',en:'Stage'},unstage:{nl:'Klaarzetten ongedaan',en:'Unstage'},pairHires:{nl:'HiRes-versie mee vervangen',en:'Replace HiRes version too'},
+ installTitle:{nl:'In de game zetten',en:'Put into the game'},
+ installHelpUi:{nl:'Schrijft alle klaargezette afbeeldingen van deze zip (en de HiRes-versie) naar <code>mediapc/UI/Textures/…</code>, na een back-up.',en:'Writes all staged images of this zip (and the HiRes version) to <code>mediapc/UI/Textures/…</code>, after a backup.'},
+ showPlan:{nl:'Plan tonen',en:'Show plan'},
+ vidTitle:{nl:'Laadschermen en andere video\'s',en:'Loading screens and other videos'},
+ vidHelp:{nl:'De laadschermen zijn Bink 2-video\'s (<code>.bk2</code>) in <code>media/UI/Videos</code>. ModLab kan geen Bink 2 maken: maak je video (bv. een stilstaand beeld van een paar seconden) als .bk2 met <b>RAD Video Tools</b> op Windows en upload hem hier, of kies een andere video uit de game. Installeren zet hem in <code>mediapc/UI/Videos</code> en <code>…/hires</code> (zo werkt ook de Loading_Spinner-mod).',en:'Loading screens are Bink 2 videos (<code>.bk2</code>) in <code>media/UI/Videos</code>. ModLab cannot make Bink 2: make your video (e.g. a still image for a few seconds) as .bk2 with <b>RAD Video Tools</b> on Windows and upload it here, or pick another video from the game. Install puts it into <code>mediapc/UI/Videos</code> and <code>…/hires</code> (the Loading_Spinner mod works the same way).'},
+ vAll:{nl:'alle video\'s tonen (ook gebarentaal en tussenfilmpjes)',en:'show all videos (incl. sign language and cutscenes)'},
+ vReplaceWith:{nl:'Vervangen door:',en:'Replace with:'},or:{nl:'of',en:'or'},pickGame:{nl:'— video uit de game —',en:'— video from the game —'},
+ vName:{nl:'video',en:'video'},vSize:{nl:'grootte (hires)',en:'size (hires)'},vState:{nl:'status',en:'status'},
+ pickVideos:{nl:'vink eerst één of meer video\'s aan',en:'tick one or more videos first'},
+ ovTitle:{nl:'Wat ModLab nu in de game heeft gezet',en:'What ModLab has put into the game'},nothing:{nl:'Niets.',en:'Nothing.'},
+ running:{nl:'De game draait: sluit hem eerst af.',en:'The game is running: close it first.'},
+ working:{nl:'bezig…',en:'working…'},done:{nl:'klaar',en:'done'},
+ needActive:{nl:'maak eerst een afbeelding actief (tab Afbeeldingen)',en:'make an image active first (Images tab)'},
+ confirmInstall:{nl:'{n} bestand(en) in de game zetten? Er komt eerst een back-up.',en:'Put {n} file(s) into the game? A backup is made first.'},
+ confirmRemove:{nl:'Terugzetten/verwijderen? Er komt eerst een back-up.',en:'Restore/remove? A backup is made first.'},
+ confirmDel:{nl:'Deze afbeelding uit de bibliotheek wissen?',en:'Delete this image from the library?'},
+ page:{nl:'pagina {p} van {n}',en:'page {p} of {n}'},prev:{nl:'← vorige',en:'← previous'},next:{nl:'volgende →',en:'next →'},
+ tcount:{nl:'{n} afbeeldingen',en:'{n} images'},
+ actRestore:{nl:'terugzetten',en:'restore'},actRemove:{nl:'verwijderen',en:'remove'},actNone:{nl:'staat er niet meer',en:'no longer there'},
+ exists:{nl:'bestaat al: wordt bewaard',en:'already exists: kept'},
+});
+const $=i=>document.getElementById(i), t=(k,v)=>I18N.t(k,v), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const q=encodeURIComponent, mb=b=>b==null?'–':(b/1e6).toFixed(2)+' MB';
+async function api(u,o){const r=await fetch(u,o);let j=null;try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(I18N.err((j&&j.detail)||String(r.status)));return j}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+function note(el,txt,cls){$(el).innerHTML=txt?`<div class="${cls||'muted'}" style="margin-top:6px">${esc(txt)}</div>`:''}
+function showLog(el,lines){$(el).style.display='';$(el).textContent=Array.isArray(lines)?lines.join('\n'):String(lines)}
+async function uploadFile(f){const fd=new FormData();fd.append('file',f);return api('/api/uploads',{method:'POST',body:fd})}
+
+let ACTIVE=localStorage.getItem('modlab-branding-active')||'', LIB=[], STATUS=null;
+function fitOpts(){return{mode:$('fmode').value,px:+$('fpx').value,py:+$('fpy').value,bg:$('fbgt').checked?'':$('fbg').value}}
+function fitQuery(){const o=fitOpts();return `mode=${o.mode}&px=${o.px}&py=${o.py}&bg=${q(o.bg)}`}
+function needActive(){if(!ACTIVE||!LIB.find(x=>x.id===ACTIVE))throw new Error(t('needActive'));return ACTIVE}
+
+// ------------------------------------------------ tabs
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+function showTab(name){document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===name));
+ ['images','splash','ui','videos','overview'].forEach(n=>$('tab-'+n).style.display=n===name?'':'none');
+ if(name==='splash')loadSplash();if(name==='ui'&&!ZIPS)loadZips();if(name==='videos'&&!VIDS)loadVideos();if(name==='overview')loadOverview()}
+
+// ------------------------------------------------ status, bibliotheek
+async function loadStatus(){try{STATUS=await api('/api/branding/status');
+ $('srcinfo').innerHTML=esc(STATUS.source)+(STATUS.game_running?` · <span class="bad">${esc(t('running'))}</span>`:'');renderKeys(STATUS.keys)}catch(e){$('srcinfo').innerHTML=`<span class="bad">${esc(e.message)}</span>`;try{const k=await api('/api/branding/keys');STATUS={keys:k};renderKeys(k)}catch(e2){}}}
+function renderKeys(k){$('keystate').textContent=t('keysState',{g:k.google?t('set'):t('notSet'),b:k.brave?t('set'):t('notSet')})}
+async function loadLib(){LIB=await api('/api/branding/library');renderLib();renderActive()}
+function renderLib(){$('lib').innerHTML=LIB.length?LIB.map(x=>`<div class="tile${x.id===ACTIVE?' sel':''}" data-id="${x.id}"><img class="chk" loading="lazy" src="/api/branding/library/img?id=${x.id}&max=256">
+ <div class="n">${esc(x.title||x.id)}</div><div class="m">${x.width}x${x.height}</div><div class="lic">${esc(x.license||'')}${x.creator?' · '+esc(x.creator):''}${x.page?` · <a href="${esc(x.page)}" target="_blank" rel="noopener noreferrer">${esc(t('openPage'))}</a>`:''}</div>
+ <button data-del="${x.id}" style="margin-top:4px;padding:2px 8px;font-size:12px">${esc(t('del'))}</button></div>`).join(''):`<div class="muted" style="grid-column:1/-1">${esc(t('libEmpty'))}</div>`;
+ $('lib').querySelectorAll('.tile').forEach(el=>el.onclick=e=>{if(e.target.dataset.del||e.target.tagName==='A')return;ACTIVE=el.dataset.id;localStorage.setItem('modlab-branding-active',ACTIVE);renderLib();renderActive()});
+ $('lib').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(!confirm(t('confirmDel')))return;await post('/api/branding/library/delete',{id:b.dataset.del});if(ACTIVE===b.dataset.del)ACTIVE='';loadLib()})}
+function renderActive(){const x=LIB.find(x=>x.id===ACTIVE);$('activeimg').innerHTML=x?`<img src="/api/branding/library/img?id=${x.id}&max=200" class="chk" style="vertical-align:middle"> ${esc(x.title||'')} <small>${x.width}x${x.height}</small>`:esc(t('noActive'))}
+$('bup').onclick=async()=>{const fs=[...$('upfile').files];if(!fs.length)return;note('addmsg',t('working'));
+ try{for(const f of fs){const u=await uploadFile(f);const m=await post('/api/branding/library/upload',{upload:u.path,title:f.name});ACTIVE=m.id}localStorage.setItem('modlab-branding-active',ACTIVE);note('addmsg',t('done'),'ok');$('upfile').value='';loadLib()}catch(e){note('addmsg',e.message,'bad')}};
+$('burl').onclick=async()=>{const u=$('url').value.trim();if(!u)return;note('addmsg',t('working'));
+ try{const m=await post('/api/branding/library/fetch',{url:u,title:u.split('/').pop().slice(0,80)});ACTIVE=m.id;localStorage.setItem('modlab-branding-active',ACTIVE);note('addmsg',t('done'),'ok');$('url').value='';loadLib()}catch(e){note('addmsg',e.message,'bad')}};
+
+// ------------------------------------------------ zoeken
+let SRES=[],SPAGE=1;
+async function doSearch(more){const s=$('sq').value.trim();if(!s)return;SPAGE=more?SPAGE+1:1;if(!more)SRES=[];note('smsg',t('working'));$('bmore').disabled=true;
+ try{const r=await api(`/api/branding/search?provider=${$('prov').value}&q=${q(s)}&page=${SPAGE}`);SRES=SRES.concat(r.results);note('smsg','');renderSearch();$('bmore').disabled=!r.results.length}catch(e){note('smsg',e.message,'bad')}}
+function renderSearch(){$('sres').innerHTML=SRES.map((x,i)=>`<div class="tile"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(x.thumb||'')}">
+ <div class="n">${esc((x.title||'').slice(0,80))}</div><div class="m">${x.width&&x.height?x.width+'x'+x.height:''}</div>
+ <div class="lic">${esc(x.license||'')}${x.creator?' · '+esc(x.creator.slice(0,60)):''}${x.page?` · <a href="${esc(x.page)}" target="_blank" rel="noopener noreferrer">${esc(t('openPage'))}</a>`:''}</div>
+ <button data-i="${i}" style="margin-top:4px;padding:2px 8px;font-size:12px">${esc(t('use'))}</button></div>`).join('');
+ $('sres').querySelectorAll('button[data-i]').forEach(b=>b.onclick=async()=>{const x=SRES[+b.dataset.i];b.disabled=true;b.textContent=t('working');
+  try{const m=await post('/api/branding/library/fetch',{url:x.url,title:x.title,provider:$('prov').value,license:x.license,license_url:x.license_url,creator:x.creator,page:x.page});
+   ACTIVE=m.id;localStorage.setItem('modlab-branding-active',ACTIVE);b.textContent='✓';loadLib()}catch(e){b.textContent=e.message;b.disabled=false}})}
+$('bsearch').onclick=()=>doSearch(false);$('bmore').onclick=()=>doSearch(true);$('sq').onkeydown=e=>{if(e.key==='Enter')doSearch(false)};
+$('bkeys').onclick=async()=>{try{const k=await post('/api/branding/keys',{google_key:$('gkey').value,google_cx:$('gcx').value,brave_key:$('bkey').value});['gkey','gcx','bkey'].forEach(i=>$(i).value='');renderKeys(k)}catch(e){$('keystate').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('bkeysclr').onclick=async()=>{const k=await post('/api/branding/keys',{clear:['google_key','google_cx','brave_key']});renderKeys(k)};
+
+// ------------------------------------------------ splash
+let SPL=null;
+async function loadSplash(){try{SPL=await api('/api/branding/splash');const ts=Date.now();
+ $('splash').innerHTML=(SPL.game_running?`<div class="bad">${esc(t('running'))}</div>`:'')+SPL.items.map(s=>`<div class="section" style="background:#15131c"><h3>${esc(I18N.pick(s.nl,s.en))} <small>${s.width}x${s.height}</small> ${s.installed?`<span class="ok">● ${esc(t('installed'))}</span>`:''}</h3>
+  <div class="cmp"><figure><img class="chk" src="/api/branding/splash/current.png?key=${s.key}&max=420&ts=${ts}"><figcaption>${esc(t('current'))}</figcaption></figure>
+  ${s.staged?`<figure><img class="chk" src="/api/branding/splash/staged.png?key=${s.key}&max=420&ts=${ts}"><figcaption>${esc(t('staged'))}</figcaption></figure>`:''}</div>
+  <div class="row" style="margin-top:6px"><button data-use="${s.key}">${esc(t('useActive'))}</button>${s.staged?`<button data-un="${s.key}">${esc(t('unstage'))}</button>`:''}</div></div>`).join('');
+ $('splash').querySelectorAll('[data-use]').forEach(b=>b.onclick=async()=>{try{await post('/api/branding/splash/stage',{key:b.dataset.use,image:needActive(),...fitOpts()});loadSplash()}catch(e){alert(e.message)}});
+ $('splash').querySelectorAll('[data-un]').forEach(b=>b.onclick=async()=>{await post('/api/branding/splash/unstage',{key:b.dataset.un});loadSplash()})}catch(e){$('splash').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+$('bsinst').onclick=async()=>{try{const p=await post('/api/branding/splash/install',{dry_run:true});if(p.game_running)throw new Error(t('running'));if(!confirm(t('confirmInstall',{n:p.files.length})))return;
+ const r=await post('/api/branding/splash/install',{dry_run:false});showLog('slog',r.log);loadSplash()}catch(e){showLog('slog',e.message)}};
+$('bsuninst').onclick=async()=>{try{const p=await post('/api/branding/splash/uninstall',{dry_run:true});if(!p.files.length){showLog('slog',t('nothing'));return}if(!confirm(t('confirmRemove')))return;
+ const r=await post('/api/branding/splash/uninstall',{dry_run:false});showLog('slog',r.log);loadSplash()}catch(e){showLog('slog',e.message)}};
+
+// ------------------------------------------------ UI-texturen
+let ZIPS=null,ZIP=null,TEX=[],TSEL=null,TPAGE=0;const PER=48;
+async function loadZips(){try{ZIPS=await api('/api/branding/zips');
+ $('zip').innerHTML=ZIPS.map(z=>`<option value="${esc(z.src)}">${z.featured?'★ ':''}${esc(z.name)}${z.featured?' — '+esc(I18N.pick(z.nl,z.en)):''} (${mb(z.size)})</option>`).join('');openZip($('zip').value)}catch(e){$('zinfo').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+async function openZip(src){ZIP=null;TSEL=null;TPAGE=0;$('tdetail').style.display='none';$('tgrid').innerHTML='';$('zinfo').textContent=t('working');$('tplan').innerHTML='';$('btinst').disabled=true;
+ try{ZIP=await api('/api/branding/zip?src='+q(src));TEX=ZIP.textures;
+  const folders=[...new Set(TEX.map(x=>x.path.includes('/')?x.path.slice(0,x.path.lastIndexOf('/')):''))].sort();
+  $('tfolder').innerHTML=`<option value="*">${esc(t('allFolders'))}</option>`+folders.map(f=>`<option value="${esc(f)}">${esc(f||'/')}</option>`).join('');
+  $('tfolder').style.display=folders.length>1?'':'none';renderGrid()}catch(e){$('zinfo').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+function filtered(){const f=$('tfilter').value.trim().toLowerCase(),d=$('tfolder').value;
+ return TEX.filter(x=>(!f||x.path.toLowerCase().includes(f))&&(d==='*'||!d&&!x.path.includes('/')||d&&x.path.startsWith(d+'/')&&!x.path.slice(d.length+1).includes('/')))}
+function renderGrid(){if(!ZIP)return;const L=filtered(),n=Math.max(1,Math.ceil(L.length/PER));TPAGE=Math.min(TPAGE,n-1);
+ $('zinfo').textContent=t('tcount',{n:L.length})+(ZIP.hires?' · HiRes ✓':'');
+ $('tgrid').innerHTML=L.slice(TPAGE*PER,(TPAGE+1)*PER).map(x=>`<div class="tile${x.installed?' installed':x.staged?' staged':''}${TSEL===x.path?' sel':''}" data-p="${esc(x.path)}">
+  <img class="chk" loading="lazy" src="/api/textures/tex.png?src=${q(ZIP.src)}&path=${q(x.path)}&max=160"><div class="n">${esc(x.path.split('/').pop().replace(/\.swatchbin$/i,''))}</div>
+  <div class="m">${x.installed?'● '+esc(t('installed')):x.staged?'● '+esc(t('staged')):''}</div></div>`).join('');
+ $('tgrid').querySelectorAll('.tile').forEach(el=>el.onclick=()=>selectTex(el.dataset.p));
+ $('tpager').innerHTML=n>1?`<button id="pp" ${TPAGE?'':'disabled'}>${esc(t('prev'))}</button><span class="muted">${esc(t('page',{p:TPAGE+1,n}))}</span><button id="pn" ${TPAGE<n-1?'':'disabled'}>${esc(t('next'))}</button>`:'';
+ if(n>1){$('pp').onclick=()=>{TPAGE--;renderGrid()};$('pn').onclick=()=>{TPAGE++;renderGrid()}}}
+let TINFO=null;
+async function selectTex(p){TSEL=p;renderGrid();$('tdetail').style.display='';$('tname').textContent=p;$('tmeta').textContent=t('working');$('tprev').removeAttribute('src');note('tmsg','');
+ $('torig').src=`/api/textures/tex.png?src=${q(ZIP.src)}&path=${q(p)}&max=640`;
+ try{TINFO=await api(`/api/branding/texinfo?src=${q(ZIP.src)}&path=${q(p)}`);$('tmeta').textContent=`${TINFO.width}x${TINFO.height} · ${TINFO.format}`+(TINFO.editable?'':' · ✗ '+TINFO.reason);$('btstage').disabled=!TINFO.editable;
+  const x=TEX.find(x=>x.path===p);if(x&&x.staged)$('tprev').src=`/api/textures/staged.png?src=${q(ZIP.src)}&path=${q(p)}&max=640&ts=${Date.now()}`}catch(e){$('tmeta').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+$('btprev').onclick=()=>{try{const id=needActive();if(!TINFO)return;$('tprev').src=`/api/branding/preview.png?image=${id}&w=${TINFO.width}&h=${TINFO.height}&${fitQuery()}&max=640`}catch(e){note('tmsg',e.message,'bad')}};
+$('btstage').onclick=async()=>{try{note('tmsg',t('working'));const r=await post('/api/branding/texture/stage',{src:ZIP.src,path:TSEL,image:needActive(),pair:$('tpair').checked,...fitOpts()});
+ note('tmsg',r.staged.map(s=>`${s.src.split('/').slice(-2).join('/')}: ${s.width}x${s.height} ${s.format}`).join(' · '),'ok');const x=TEX.find(x=>x.path===TSEL);if(x)x.staged=true;renderGrid();
+ $('tprev').src=`/api/textures/staged.png?src=${q(ZIP.src)}&path=${q(TSEL)}&max=640&ts=${Date.now()}`}catch(e){note('tmsg',e.message,'bad')}};
+$('btunstage').onclick=async()=>{try{await post('/api/branding/texture/unstage',{src:ZIP.src,path:TSEL,pair:$('tpair').checked});const x=TEX.find(x=>x.path===TSEL);if(x)x.staged=false;renderGrid();$('tprev').removeAttribute('src')}catch(e){note('tmsg',e.message,'bad')}};
+function planHtml(r){const rows=r.results.flatMap(x=>(x.files||[]).map(f=>`<tr><td>${esc(f.target)}</td><td>${f.size!=null?mb(f.size):''}</td><td>${f.action?esc(t(f.action==='restore'?'actRestore':f.action==='remove'?'actRemove':'actNone')):f.foreign?esc(t('exists')):''}</td></tr>`));
+ return rows.length?`<table>${rows.join('')}</table>`:`<div class="muted">${esc(t('nothing'))}</div>`}
+let TPLAN=null;
+$('btplan').onclick=async()=>{try{TPLAN=await post('/api/branding/texture/install',{src:ZIP.src,pair:$('tpair').checked,dry_run:true});$('tplan').innerHTML=planHtml(TPLAN);$('btinst').disabled=!TPLAN.results.some(x=>x.files.length)}catch(e){$('tplan').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('btinst').onclick=async()=>{const n=TPLAN.results.reduce((a,x)=>a+x.files.length,0);if(!confirm(t('confirmInstall',{n})))return;$('btinst').disabled=true;
+ try{const r=await post('/api/branding/texture/install',{src:ZIP.src,pair:$('tpair').checked,dry_run:false});showLog('tlog',r.results.flatMap(x=>x.log||[]));openZip(ZIP.src)}catch(e){showLog('tlog',e.message)}};
+$('btuninst').onclick=async()=>{try{const p=await post('/api/branding/texture/uninstall',{src:ZIP.src,pair:$('tpair').checked,dry_run:true});$('tplan').innerHTML=planHtml(p);
+ if(!p.results.some(x=>x.files.length)||!confirm(t('confirmRemove')))return;const r=await post('/api/branding/texture/uninstall',{src:ZIP.src,pair:$('tpair').checked,dry_run:false});showLog('tlog',r.results.flatMap(x=>x.log||[]));openZip(ZIP.src)}catch(e){showLog('tlog',e.message)}};
+$('zip').onchange=()=>openZip($('zip').value);$('tfilter').oninput=()=>{TPAGE=0;renderGrid()};$('tfolder').onchange=()=>{TPAGE=0;renderGrid()};
+
+// ------------------------------------------------ video's
+let VIDS=null;
+async function loadVideos(){try{VIDS=await api('/api/branding/videos');renderVideos()}catch(e){note('vmsg',e.message,'bad')}}
+function renderVideos(){const all=$('vall').checked,L=VIDS.filter(v=>all||v.featured);
+ $('vtab').innerHTML=`<tr><th></th><th>${esc(t('vName'))}</th><th>${esc(t('vSize'))}</th><th>${esc(t('vState'))}</th></tr>`+L.map(v=>`<tr><td><input type="checkbox" class="vchk" value="${esc(v.name)}"></td>
+  <td><b>${esc(v.nl?I18N.pick(v.nl,v.en):v.name)}</b>${v.nl?` <small>${esc(v.name)}</small>`:''}</td><td>${mb(v.size)} (${mb(v.hires_size)})</td>
+  <td>${v.installed?`<span class="ok">● ${esc(t('installed'))}</span> `:''}${v.staged?`<span class="warn">● ${esc(t('staged'))}: ${esc(v.staged.type==='game'?v.staged.from:v.staged.title)}</span>`:''}</td></tr>`).join('');
+ $('vgame').innerHTML=`<option value="">${esc(t('pickGame'))}</option>`+VIDS.filter(v=>v.featured||all).map(v=>`<option value="${esc(v.name)}">${esc(v.nl?I18N.pick(v.nl,v.en)+' ('+v.name+')':v.name)}</option>`).join('')}
+const picked=()=>[...document.querySelectorAll('.vchk:checked')].map(c=>c.value);
+$('vall').onchange=renderVideos;
+$('bvstage').onclick=async()=>{const names=picked();if(!names.length){note('vmsg',t('pickVideos'),'bad');return}note('vmsg',t('working'));
+ try{const f=$('vfile').files[0];let body={names};if(f){const u=await uploadFile(f);body.upload=u.path;body.title=f.name}else if($('vgame').value){body.from_game=$('vgame').value}else throw new Error(I18N.pick('kies een .bk2 of een video uit de game','pick a .bk2 or a video from the game'));
+  await post('/api/branding/video/stage',body);note('vmsg',t('done'),'ok');$('vfile').value='';loadVideos()}catch(e){note('vmsg',e.message,'bad')}};
+$('bvunstage').onclick=async()=>{const names=picked();if(!names.length){note('vmsg',t('pickVideos'),'bad');return}await post('/api/branding/video/unstage',{names});loadVideos()};
+let VPLAN=null;
+$('bvplan').onclick=async()=>{try{VPLAN=await post('/api/branding/video/install',{dry_run:true});$('vmsg').innerHTML=planHtml({results:[VPLAN]});$('bvinst').disabled=!VPLAN.files.length}catch(e){note('vmsg',e.message,'bad')}};
+$('bvinst').onclick=async()=>{if(!confirm(t('confirmInstall',{n:VPLAN.files.length})))return;$('bvinst').disabled=true;note('vmsg',t('working'));
+ try{const r=await post('/api/branding/video/install',{dry_run:false});note('vmsg','');showLog('vlog',r.log);loadVideos()}catch(e){showLog('vlog',e.message)}};
+$('bvuninst').onclick=async()=>{try{const names=picked();const p=await post('/api/branding/video/uninstall',{names,dry_run:true});$('vmsg').innerHTML=planHtml({results:[p]});
+ if(!p.files.length||!confirm(t('confirmRemove')))return;const r=await post('/api/branding/video/uninstall',{names,dry_run:false});showLog('vlog',r.log);loadVideos()}catch(e){showLog('vlog',e.message)}};
+
+// ------------------------------------------------ overzicht
+async function loadOverview(){try{const s=await api('/api/branding/status');STATUS=s;
+ const rows=s.loose.map(x=>`<tr><td>${esc(x.kind)}</td><td>${esc(x.target)}</td><td>${mb(x.size)}</td><td>${esc(I18N.date?I18N.date(x.installed):'')}</td></tr>`)
+  .concat(s.ui_textures.map(x=>`<tr><td>UI</td><td>${esc(x.src)}: ${x.count}×</td><td></td><td></td></tr>`));
+ $('ov').innerHTML=rows.length?`<table>${rows.join('')}</table>`:`<div class="muted">${esc(t('nothing'))}</div>`}catch(e){$('ov').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+
+$('langsw').innerHTML=I18N.switcher();
+I18N.onchange(()=>{renderLib();renderActive();if(STATUS)renderKeys(STATUS.keys);if(SRES.length)renderSearch();if(ZIPS)loadZips();if(VIDS)renderVideos();if(SPL)loadSplash()});
+I18N.add({nothing:{nl:'Niets.',en:'Nothing.'}});
+loadStatus();loadLib();
+</script></body></html>

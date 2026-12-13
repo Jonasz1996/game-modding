@@ -158,34 +158,77 @@ def export(planner, orig_size, alpha):
     a255 = int(round(alpha * 255))
     bg = [int(round(x)) for x in planner.bg]
     geo = [{"type": 0, "data": [0, 0, ow, oh], "color": bg + [255], "score": 0}]
-    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {ow} {oh}">',
-           f'<rect width="{ow}" height="{oh}" fill="{_hex(bg)}"/>']
-    steps = [{"nr": 0, "vorm": "vierkant (achtergrond)", "x_pct": 50.0, "y_pct": 50.0, "breedte_pct": 100.0,
-              "hoogte_pct": 100.0, "rotatie_graden": 0.0, "kleur": _hex(bg), "dekking_pct": 100}]
-    op = f' fill-opacity="{alpha:.3f}"' if alpha < 1 else ""
-    for i, e in enumerate(planner.shapes, 1):
+    for e in planner.shapes:
         k, cx, cy, rx, ry, ang = e["shape"]
         X, Y = cx * sx, cy * sy
         RX, RY = rx * sx, ry * sy
         deg = math.degrees(ang)
         col = e["color"]
         if k == ELLIPSE:
-            geo.append({"type": GEO_TYPE[ELLIPSE], "data": [round(X, 2), round(Y, 2), round(RX, 2), round(RY, 2),
-                                                            round(deg, 2)], "color": col + [a255], "score": e["gain"]})
-            svg.append(f'<ellipse cx="{X:.2f}" cy="{Y:.2f}" rx="{RX:.2f}" ry="{RY:.2f}" '
+            data = [round(X, 2), round(Y, 2), round(RX, 2), round(RY, 2), round(deg, 2)]
+        else:
+            data = [round(X - RX, 2), round(Y - RY, 2), round(X + RX, 2), round(Y + RY, 2), round(deg, 2)]
+        geo.append({"type": GEO_TYPE[k], "data": data, "color": col + [a255], "score": e["gain"]})
+    g = {"shapes": geo}
+    return {"svg": geo_svg(g, ow, oh), "geometrize": g, "steps": geo_steps(g, ow, oh)}
+
+
+def _shape_box(sh):
+    """-> (soort, cx, cy, rx, ry, graden) uit een geometrize-vorm."""
+    d = sh["data"]
+    if sh["type"] == GEO_TYPE[ELLIPSE]:
+        return ELLIPSE, d[0], d[1], d[2], d[3], d[4]
+    if sh["type"] == GEO_TYPE[RECT]:
+        return RECT, (d[0] + d[2]) / 2, (d[1] + d[3]) / 2, abs(d[2] - d[0]) / 2, abs(d[3] - d[1]) / 2, d[4]
+    return "bg", d[2] / 2, d[3] / 2, d[2] / 2, d[3] / 2, 0.0
+
+
+def geo_mirror(geo, w):
+    """Spiegel horizontaal (voor de andere kant van de auto): x -> w - x, rotatie -> -rotatie."""
+    out = []
+    for sh in geo["shapes"]:
+        d = list(sh["data"])
+        if sh["type"] == GEO_TYPE[ELLIPSE]:
+            d = [round(w - d[0], 2), d[1], d[2], d[3], round((-d[4]) % 180, 2)]
+        elif sh["type"] == GEO_TYPE[RECT]:
+            d = [round(w - d[2], 2), d[1], round(w - d[0], 2), d[3], round((-d[4]) % 180, 2)]
+        out.append({**sh, "data": d})
+    return {"shapes": out}
+
+
+def geo_svg(geo, w, h, upto=None):
+    """SVG van de vormen; upto = alleen stap 0..upto (checklistmodus)."""
+    shapes = geo["shapes"] if upto is None else geo["shapes"][: max(0, int(upto)) + 1]
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">']
+    for sh in shapes:
+        k, X, Y, RX, RY, deg = _shape_box(sh)
+        col = sh["color"]
+        a = (col[3] if len(col) > 3 else 255) / 255
+        op = f' fill-opacity="{a:.3f}"' if a < 1 else ""
+        if k == "bg":
+            out.append(f'<rect width="{w}" height="{h}" fill="{_hex(col)}"/>')
+        elif k == ELLIPSE:
+            out.append(f'<ellipse cx="{X:.2f}" cy="{Y:.2f}" rx="{RX:.2f}" ry="{RY:.2f}" '
                        f'transform="rotate({deg:.2f} {X:.2f} {Y:.2f})" fill="{_hex(col)}"{op}/>')
         else:
-            geo.append({"type": GEO_TYPE[RECT], "data": [round(X - RX, 2), round(Y - RY, 2), round(X + RX, 2),
-                                                         round(Y + RY, 2), round(deg, 2)],
-                        "color": col + [a255], "score": e["gain"]})
-            svg.append(f'<rect x="{X - RX:.2f}" y="{Y - RY:.2f}" width="{2 * RX:.2f}" height="{2 * RY:.2f}" '
+            out.append(f'<rect x="{X - RX:.2f}" y="{Y - RY:.2f}" width="{2 * RX:.2f}" height="{2 * RY:.2f}" '
                        f'transform="rotate({deg:.2f} {X:.2f} {Y:.2f})" fill="{_hex(col)}"{op}/>')
-        steps.append({"nr": i, "vorm": "cirkel (A_02), uitgerekt" if k == ELLIPSE else "vierkant (A_01), uitgerekt",
-                      "x_pct": round(100 * X / ow, 2), "y_pct": round(100 * Y / oh, 2),
-                      "breedte_pct": round(200 * RX / ow, 2), "hoogte_pct": round(200 * RY / oh, 2),
-                      "rotatie_graden": round(deg, 1), "kleur": _hex(col), "dekking_pct": round(alpha * 100)})
-    svg.append("</svg>")
-    return {"svg": "\n".join(svg), "geometrize": {"shapes": geo}, "steps": steps}
+    out.append("</svg>")
+    return "\n".join(out)
+
+
+def geo_steps(geo, w, h):
+    steps = []
+    for i, sh in enumerate(geo["shapes"]):
+        k, X, Y, RX, RY, deg = _shape_box(sh)
+        col = sh["color"]
+        a = col[3] if len(col) > 3 else 255
+        vorm = {"bg": "vierkant (achtergrond)", ELLIPSE: "cirkel (A_02), uitgerekt",
+                RECT: "vierkant (A_01), uitgerekt"}[k]
+        steps.append({"nr": i, "vorm": vorm, "x_pct": round(100 * X / w, 2), "y_pct": round(100 * Y / h, 2),
+                      "breedte_pct": round(200 * RX / w, 2), "hoogte_pct": round(200 * RY / h, 2),
+                      "rotatie_graden": round(float(deg), 1), "kleur": _hex(col), "dekking_pct": round(a / 2.55)})
+    return steps
 
 
 COLS = ["nr", "vorm", "x_pct", "y_pct", "breedte_pct", "hoogte_pct", "rotatie_graden", "kleur", "dekking_pct"]

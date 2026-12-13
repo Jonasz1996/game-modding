@@ -29,6 +29,7 @@ label.inl{display:flex;gap:6px;align-items:center}
 <div class="top"><div><h1>🖌️ FH6 Paint jobs</h1><div class="muted">Vinyl- en decal-bibliotheek van de game, afbeelding naar vinyl-vormen, eigen decals</div></div>
 <div class="row"><a href="/fh6-backup.html">💾 Back-up</a><a href="/fh6.html">← Forza Horizon 6</a><span id="langsw"></span></div></div>
 <div id="src" class="muted"></div>
+<div class="tip" data-en="&lt;details open&gt;&lt;summary&gt;&lt;b&gt;What is and isn&#x27;t possible?&lt;/b&gt;&lt;/summary&gt;&lt;ul style=&quot;margin:6px 0 0 18px&quot;&gt;&lt;li&gt;&lt;b&gt;Making or loading your own livery is not possible.&lt;/b&gt; A livery (paint, vinyls and decals on a car) lives in your savegame, which the game encrypts. ModLab does not decrypt it: that can damage your save or lead to a ban. ModLab also never writes into the game&#x27;s memory.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Vinyl planner&lt;/b&gt; = a recipe: which shapes, colours and positions. You rebuild it yourself in the game&#x27;s livery editor.&lt;/li&gt;&lt;li&gt;&lt;b&gt;Own decals&lt;/b&gt;: the game&#x27;s decal images are &lt;b&gt;256 × 256 px&lt;/b&gt;. Your image is scaled to that size, so small text and fine detail are lost; use simple logos with large areas. This replaces an existing decal (only visible to you) and has not been tested in-game yet.&lt;/li&gt;&lt;/ul&gt;&lt;/details&gt;"><details open><summary><b>Wat kan wel en wat niet?</b></summary><ul style="margin:6px 0 0 18px"><li><b>Een eigen livery maken of inladen kan niet.</b> Een livery (lak, vinyls en decals op een auto) staat in je savegame, en die is door de game versleuteld. ModLab ontsleutelt die niet: dat kan je save beschadigen of tot een ban leiden. ModLab schrijft ook niets in het geheugen van de game.</li><li><b>Vinyl-planner</b> = een recept: welke vormen, kleuren en posities. Die bouw je zelf na in de livery-editor van de game.</li><li><b>Eigen decals</b>: de decal-afbeeldingen van de game zijn <b>256 × 256 px</b>. Jouw afbeelding wordt naar dat formaat geschaald, dus kleine tekst en fijne details gaan verloren; gebruik eenvoudige logo's met grote vlakken. Dit vervangt een bestaande decal (alleen bij jou zichtbaar) en is nog niet in-game getest.</li></ul></details></div>
 <div class="tabs"><button data-t="lib" class="on">Bibliotheek</button><button data-t="plan">Vinyl-planner</button><button data-t="decal">Eigen decals</button></div>
 
 <!-- ======================================================= bibliotheek -->
@@ -38,6 +39,11 @@ label.inl{display:flex;gap:6px;align-items:center}
    <select id="set"></select><input id="q" placeholder="zoek op naam" style="width:160px">
    <label class="inl"><input type="checkbox" id="bgchk" checked> ruitjes-achtergrond</label>
    <span id="count" class="muted"></span></div>
+  <div class="tip" id="libinfo" data-en="<b>Why 256 px, and why no custom livery?</b> Decals in the game are square textures of <b>256×256 pixels</b> (a few 200×200), BC7 without mip levels. Your own image is scaled to that size, so fine details and small text are lost. Your own <b>vinyl groups and liveries</b> live in the encrypted save game and online at Forza, not as a file. ModLab does not decrypt the save (risk of a broken save or a ban) and does not write into the game&#39;s memory. What does work: replacing decals (visible only locally) or using the vinyl planner to make a recipe you rebuild by hand in the editor."><b>Waarom 256 px en waarom geen eigen livery?</b> Decals in de game zijn vierkante texturen van <b>256×256 pixels</b>
+   (enkele 200×200), BC7 zonder mip-levels. Een eigen afbeelding wordt naar die maat geschaald, dus fijne details en kleine tekst gaan
+   verloren. Je eigen <b>vinyl groups en liveries</b> staan in de versleutelde savegame en online bij Forza, niet als bestand. ModLab
+   ontsleutelt de save niet (risico op een kapotte save of een ban) en zet niets in het geheugen van de game. Wat wel kan: decals
+   vervangen (alleen lokaal zichtbaar) of met de vinyl-planner een recept maken dat je met de hand in de editor nabouwt.</div>
  </div>
  <div class="section big" id="detail" style="display:none">
   <img id="dimg" class="chk" alt="">
@@ -62,6 +68,11 @@ label.inl{display:flex;gap:6px;align-items:center}
    <label class="inl">dekking <select id="pa"><option value="1">100%</option><option value="0.75">75%</option><option value="0.5">50%</option></select></label>
    <label class="inl"><input type="checkbox" id="pell" checked> ellipsen</label><label class="inl"><input type="checkbox" id="prect" checked> rechthoeken</label>
    <button class="pri" id="pgo">Start</button></div>
+  <div class="row" style="margin-top:8px">
+   <label class="inl">zijde <select id="pside"><option value="">(geen)</option></select></label>
+   <label class="inl">laaglimiet <input type="number" id="plim" value="3000" min="10" max="10000" style="width:90px"></label>
+   <label class="inl"><input type="checkbox" id="pmir"> ook gespiegeld voor de andere kant</label>
+   <small id="plimnote">3000 lagen per zijde is een aanname (FH5), niet officieel voor FH6</small></div>
   <div class="tip">Meer vormen = meer detail maar ook meer lagen in de editor. Na de achtergrond is elke vorm één laag:
    cirkel (A_02) of vierkant (A_01), uitgerekt en gedraaid volgens de lijst.</div>
  </div>
@@ -71,14 +82,34 @@ label.inl{display:flex;gap:6px;align-items:center}
   <div class="row" id="pdl" style="margin-top:10px"></div>
   <div id="psteps"></div>
  </div>
+ <div class="section" id="pcheck" style="display:none">
+  <div class="row" style="justify-content:space-between"><h2 id="pctitle">Checklist</h2>
+   <div class="row"><label class="inl"><input type="checkbox" id="pcmir"> gespiegeld</label><button id="pcclose">Sluiten</button></div></div>
+  <div class="big"><img id="pcprev" alt=""><div style="flex:1;min-width:280px">
+   <div id="pccur" style="font-size:16px"></div>
+   <div class="row" style="margin:10px 0"><button id="pcprevb">◀</button><button class="pri" id="pcdone">Klaar, volgende</button><button id="pcnext">▶</button>
+    <label class="inl">ga naar <input type="number" id="pcgo" min="0" style="width:80px"></label></div>
+   <div class="bar"><i id="pcbar"></i></div><div id="pcprog" class="muted"></div>
+   <small>Voortgang wordt in deze browser onthouden. Voorbeeld links = alle lagen tot en met de huidige stap.</small></div></div>
+  <div id="pclist" style="max-height:340px;overflow:auto;margin-top:10px"></div>
+ </div>
+ <div class="section"><div class="row" style="justify-content:space-between"><h2>Per zijde</h2>
+   <div class="row"><button id="psreload">Ververs</button><a id="psexport" href="/api/livery/sides/export.zip">Export per zijde (zip)</a></div></div>
+  <table><thead><tr><th>zijde</th><th>plannen</th><th>lagen</th><th>limiet</th></tr></thead><tbody id="pslist"></tbody></table>
+ </div>
  <div class="section"><div class="row" style="justify-content:space-between"><h2>Eerdere plannen</h2><button id="preload">Ververs</button></div>
-  <table><thead><tr><th>naam</th><th>vormen</th><th>afwijking</th><th>status</th><th>gemaakt</th><th></th></tr></thead><tbody id="plist"></tbody></table></div>
+  <table><thead><tr><th>naam</th><th>zijde</th><th>vormen</th><th>afwijking</th><th>status</th><th>gemaakt</th><th></th></tr></thead><tbody id="plist"></tbody></table></div>
 </div>
 
 <!-- ======================================================= eigen decals -->
 <div id="t-decal" style="display:none">
  <div class="section">
   <h2>Eigen afbeelding in plaats van een decal</h2>
+  <div class="tip" id="decinfo" data-en="<b>Why 256 px, and why no custom livery?</b> Decals in the game are square textures of <b>256×256 pixels</b> (a few 200×200), BC7 without mip levels. Your own image is scaled to that size, so fine details and small text are lost. Your own <b>vinyl groups and liveries</b> live in the encrypted save game and online at Forza, not as a file. ModLab does not decrypt the save (risk of a broken save or a ban) and does not write into the game&#39;s memory. What does work: replacing decals (visible only locally) or using the vinyl planner to make a recipe you rebuild by hand in the editor."><b>Waarom 256 px en waarom geen eigen livery?</b> Decals in de game zijn vierkante texturen van <b>256×256 pixels</b>
+   (enkele 200×200), BC7 zonder mip-levels. Een eigen afbeelding wordt naar die maat geschaald, dus fijne details en kleine tekst gaan
+   verloren. Je eigen <b>vinyl groups en liveries</b> staan in de versleutelde savegame en online bij Forza, niet als bestand. ModLab
+   ontsleutelt de save niet (risico op een kapotte save of een ban) en zet niets in het geheugen van de game. Wat wel kan: decals
+   vervangen (alleen lokaal zichtbaar) of met de vinyl-planner een recept maken dat je met de hand in de editor nabouwt.</div>
   <div class="tip warn" data-en="<b>Experimental, not tested in-game.</b> ModLab makes a copy of <code>Decals.zip</code> with your textures (BC3, same size) and puts it in <code>mediapc/Livery/Decals.zip</code>, plus a line in <code>zipmanifest.user.xml</code>. Whether the game loads this override is not certain. Only you see it, not online. A backup is made on the gaming PC first."><b>Experimenteel, niet in-game getest.</b> ModLab maakt een kopie van <code>Decals.zip</code> met jouw texturen
    (BC3, zelfde grootte) en zet die in <code>mediapc/Livery/Decals.zip</code>, plus een regel in <code>zipmanifest.user.xml</code>.
    Of de game deze override laadt is niet zeker. Alleen jij ziet het, niet online. Eerst komt er een back-up op de game-pc.</div>
@@ -88,6 +119,15 @@ label.inl{display:flex;gap:6px;align-items:center}
    <button id="dprev">Voorbeeld</button><button class="pri" id="dstage" disabled>Klaarzetten</button></div>
   <div class="big" style="margin-top:10px"><div><small>origineel</small><br><img id="dorig" class="chk" alt=""></div><div><small>nieuw (na compressie)</small><br><img id="dnew" class="chk" alt=""></div></div>
   <div id="dmsg" class="muted"></div>
+ </div>
+ <div class="section">
+  <h2>Decal-test</h2>
+  <div data-en="First check whether the game loads replaced decals at all. ModLab puts an eye-catching test image (yellow with a magenta/green border, &quot;MODLAB TEST&quot; and the decal name) on the chosen decal. Then: 1) Install in game below, 2) start FH6, 3) in Designs &amp; Paints go to Apply Vinyls &amp; Decals, find this decal and put it on a car, 4) do you see the test image? Report the result; if it works, the wrap-from-tiles feature comes next. Remove it afterwards with the button below.">Kijk eerst of de game vervangen decals überhaupt laadt. ModLab zet een opvallend testbeeld (geel met een
+   magenta/groene rand, "MODLAB TEST" en de decalnaam) op de gekozen decal. Daarna: 1) hieronder <i>In de game zetten</i>,
+   2) FH6 starten, 3) bij Designs &amp; Paints naar Apply Vinyls &amp; Decals, deze decal opzoeken en op een auto zetten,
+   4) zie je het testbeeld? Meld het resultaat; als het werkt komt "wrap uit tegels" als volgende stap. Haal het daarna weg met de knop onderaan.</div>
+  <div class="row" style="margin-top:8px"><label class="inl">decal <select id="tdecal"></select></label><button class="pri" id="tgo">Testbeeld klaarzetten</button>
+   <img id="timg" class="chk" alt="" style="width:96px;height:96px;display:none;border-radius:6px"><span id="tmsg" class="muted"></span></div>
  </div>
  <div class="section">
   <h2>Klaargezet</h2><div class="grid" id="dstaged" style="max-height:none"></div>
@@ -139,7 +179,15 @@ const EN={
 'er staat geen eigen Decals.zip in de game':'there is no custom Decals.zip in the game','Verwijderen':'Remove','en de regel in zipmanifest.user.xml':'and the line in zipmanifest.user.xml',
 'Eerst een back-up.':'Backup first.','(geen zip)':'(no zip)',
 'nr':'no','vorm':'shape','x_pct':'x_pct','y_pct':'y_pct','breedte_pct':'width_pct','hoogte_pct':'height_pct','rotatie_graden':'rotation_deg','kleur':'colour','dekking_pct':'opacity_pct',
-'vierkant (achtergrond)':'square (background)','cirkel (A_02), uitgerekt':'circle (A_02), stretched','vierkant (A_01), uitgerekt':'square (A_01), stretched'};
+'vierkant (achtergrond)':'square (background)','zijde ':'side ','laaglimiet ':'layer limit ',' ook gespiegeld voor de andere kant':' also mirrored for the other side',
+'3000 lagen per zijde is een aanname (FH5), niet officieel voor FH6':'3000 layers per side is an assumption (FH5), not official for FH6','(geen)':'(none)',
+'links':'left','rechts':'right','motorkap':'hood','dak':'roof','achterkant':'rear','voorkant':'front','overig':'other',
+'Checklist':'Checklist',' gespiegeld':' mirrored','Sluiten':'Close','Klaar, volgende':'Done, next','ga naar ':'go to ',
+'Voortgang wordt in deze browser onthouden. Voorbeeld links = alle lagen tot en met de huidige stap.':'Progress is remembered in this browser. Preview on the left = all layers up to and including the current step.',
+'Per zijde':'Per side','Export per zijde (zip)':'Export per side (zip)','zijde':'side','plannen':'plans','lagen':'layers','limiet':'limit',
+'Decal-test':'Decal test','Testbeeld klaarzetten':'Stage test image','Checklistmodus':'Checklist mode','stap':'step','afgevinkt':'checked',
+'te veel lagen':'too many layers','testbeeld klaargezet op':'test image staged on','nu hieronder: Plan bekijken en In de game zetten':'now below: Show plan and Install in game',
+'gespiegeld':'mirrored','positie':'position','rotatie':'rotation','dekking':'opacity','breedte':'width','hoogte':'height','cirkel (A_02), uitgerekt':'circle (A_02), stretched','vierkant (A_01), uitgerekt':'square (A_01), stretched'};
 const QL=new URLSearchParams(location.search).get('lang');if(QL==='nl'||QL==='en')I18N.set(QL);
 let LANG=I18N.lang;
 const t=s=>LANG==='en'&&EN[s]!==undefined?EN[s]:s;
@@ -147,17 +195,18 @@ const ORIG=new WeakMap();
 function applyLang(){document.documentElement.lang=LANG;
  document.querySelectorAll('[data-en]').forEach(e=>{if(e.dataset.nl===undefined)e.dataset.nl=e.innerHTML;e.innerHTML=LANG==='en'?e.dataset.en:e.dataset.nl});
  const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
- while((n=w.nextNode())){if(n.parentElement.closest('[data-en],script,#grid,#dstaged,#plist,#psteps,#dout,#src,#count,#dinfo,#dname,#ptext,#ptitle,#dmsg,#pdl'))continue;
+ while((n=w.nextNode())){if(n.parentElement.closest('[data-en],script,#pclist,#pccur,#pslist,#tmsg,#pctitle,#grid,#dstaged,#plist,#psteps,#dout,#src,#count,#dinfo,#dname,#ptext,#ptitle,#dmsg,#pdl'))continue;
   if(!ORIG.has(n))ORIG.set(n,n.nodeValue);const o=ORIG.get(n),k=o.trim();if(k&&EN[o]!==undefined)n.nodeValue=t(o);else if(k&&EN[k]!==undefined)n.nodeValue=o.replace(k,t(k))}
  document.querySelectorAll('[placeholder]').forEach(e=>{if(!e.dataset.ph)e.dataset.ph=e.placeholder;e.placeholder=t(e.dataset.ph)});
  document.querySelectorAll('option').forEach(e=>{if(!e.dataset.tx)e.dataset.tx=e.textContent;if(EN[e.dataset.tx]!==undefined)e.textContent=t(e.dataset.tx)})}
 $('langsw').innerHTML=I18N.switcher();I18N.apply();
-I18N.onchange(l=>{LANG=l;applyLang();renderSrc();render();plans();staged();if(CURPLAN)showPlan(CURPLAN)});
+I18N.onchange(l=>{LANG=l;applyLang();fillSides();if(CK)ckShow();renderSrc();render();plans();staged();if(CURPLAN)showPlan(CURPLAN)});
 let LIB=null;
 async function loadLib(){$('grid').innerHTML=`<span class="muted">${t('bibliotheek laden (eerste keer leest ModLab ±15 MB van de game-pc)…')}</span>`;
  try{LIB=await api('/api/livery/library')}catch(e){$('grid').innerHTML=`<span class="bad">${esc(e.message)}</span>`;return}
  renderSrc();
- $('ddecal').innerHTML=LIB.decals.map(d=>`<option>${esc(d)}</option>`).join('');showOrig();render();staged()}
+ $('ddecal').innerHTML=LIB.decals.map(d=>`<option>${esc(d)}</option>`).join('');
+ $('tdecal').innerHTML=LIB.decals.map(d=>`<option ${d==='decal094'?'selected':''}>${esc(d)}</option>`).join('');showOrig();render();staged()}
 function renderSrc(){if(!LIB)return;$('src').innerHTML=`${t('bron')}: ${esc(LIB.source)} · ${LIB.vinyls.length} ${t('vormen')} · ${LIB.decals.length} decals · ${LIB.hires} hi-res meshes`+
   (LIB.installed?` · <span class="ok">${t('eigen Decals.zip staat in mediapc')}</span>`:'')+(LIB.errors.length?` · <span class="bad">${esc(LIB.errors.join('; '))}</span>`:'');
  const v=$('set').value;$('set').innerHTML=`<option value="">${t('alle sets')}</option>`+LIB.sets.map(s=>`<option value="${esc(s.set)}">${esc(s.set)} (${s.count})</option>`).join('');$('set').value=v}
@@ -182,7 +231,7 @@ let PT=null;
 $('pgo').onclick=async()=>{const f=$('pfile').files[0];if(!f)return alertBox(t('kies eerst een afbeelding'));
  const kinds=[];if($('pell').checked)kinds.push('ellipse');if($('prect').checked)kinds.push('rect');
  $('pgo').disabled=true;try{const path=await upload(f);
-  const j=await api('/api/livery/plan',{path,name:$('pname').value||f.name,shapes:+$('pn').value,size:+$('psize').value,quality:$('pq').value,alpha:+$('pa').value,kinds});
+  const j=await api('/api/livery/plan',{path,name:$('pname').value||f.name,shapes:+$('pn').value,size:+$('psize').value,quality:$('pq').value,alpha:+$('pa').value,kinds,side:$('pside').value||null,layer_limit:+$('plim').value,mirror_copy:$('pmir').checked});
   showPlan(j.id)}catch(e){alertBox(e.message)}finally{$('pgo').disabled=false}};
 function alertBox(m){$('pjob').style.display='';$('ptitle').textContent=t('Fout');$('ptext').innerHTML=`<span class="bad">${esc(m)}</span>`}
 let CURPLAN=null;
@@ -193,15 +242,50 @@ async function showPlan(id){CURPLAN=id;clearTimeout(PT);let j;try{j=await api('/
   j.state==='done'?`<span class="ok">${t('klaar')}</span>: ${j.result_shapes??j.done} ${t('vormen')} · ${t('afwijking')} ${((j.rmse||0)*100).toFixed(1)}%`:`<span class="bad">${t('mislukt')}: ${esc(j.error||t('onbekend'))}</span>`;
  if(j.state==='running'){$('pprev').removeAttribute('src');$('pdl').innerHTML='';$('psteps').innerHTML='';PT=setTimeout(()=>showPlan(id),1200);return}
  if(j.state==='done'){$('pprev').src=`/api/livery/plans/${id}/preview.svg?t=${Date.now()}`;
-  $('pdl').innerHTML=['preview.svg','steps.csv','geometrize.json'].map(f=>`<a href="/api/livery/plans/${id}/${f}?download=true&lang=${LANG}">${f}</a>`).join(' · ');
+  $('pdl').innerHTML=['preview.svg','steps.csv','geometrize.json'].map(f=>`<a href="/api/livery/plans/${id}/${f}?download=true&lang=${LANG}">${f}</a>`).join(' · ')+
+   ` · ${t('gespiegeld')}: `+['steps.csv','geometrize.json'].map(f=>`<a href="/api/livery/plans/${id}/${f}?download=true&mirror=true&lang=${LANG}">${f}</a>`).join(' · ')+
+   ` <button onclick="openCheck('${id}')">${t('Checklistmodus')}</button>`;
   const s=j.steps_head||[];if(s.length){$('psteps').innerHTML=`<h2 style="margin-top:12px">${t('Eerste stappen')}</h2><table><thead><tr>${s[0].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>`+
    s.slice(1).map(r=>`<tr>${r.map((c,i)=>`<td>${i===7?`<span class="sw" style="background:${esc(c)}"></span> `:''}${esc(i===1?t(c):LANG==='en'&&i>1&&i<7?c.replace(',','.'):c)}</td>`).join('')}</tr>`).join('')+'</tbody></table><small>'+t('volledige lijst in steps.csv (x/y/breedte/hoogte in % van de afbeelding)')+'</small>'}}
  plans()}
 async function plans(){let l=[];try{l=await api('/api/livery/plans')}catch(e){}
- $('plist').innerHTML=l.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.result_shapes??p.shapes}</td><td>${p.rmse!=null?(p.rmse*100).toFixed(1)+'%':''}</td><td>${esc(t({running:'bezig',done:'klaar',failed:'mislukt'}[p.state]||p.state))}</td><td>${I18N.date(p.created)}</td>
-  <td><button onclick="showPlan('${p.id}')">${t('Open')}</button> <button onclick="delPlan('${p.id}')">${t('Weg')}</button></td></tr>`).join('')||`<tr><td colspan="6" class="muted">${t('nog geen plannen')}</td></tr>`}
+ $('plist').innerHTML=l.map(p=>`<tr><td>${esc(p.name)}</td><td><select onchange="setSide('${p.id}',this.value)">${sideOpts(p.side)}</select>${p.mirror_copy?' <small>+'+t('gespiegeld')+'</small>':''}</td><td>${p.result_shapes??p.shapes}</td><td>${p.rmse!=null?(p.rmse*100).toFixed(1)+'%':''}</td><td>${esc(t({running:'bezig',done:'klaar',failed:'mislukt'}[p.state]||p.state))}</td><td>${I18N.date(p.created)}</td>
+  <td><button onclick="showPlan('${p.id}')">${t('Open')}</button> <button onclick="delPlan('${p.id}')">${t('Weg')}</button></td></tr>`).join('')||`<tr><td colspan="7" class="muted">${t('nog geen plannen')}</td></tr>`;sides()}
 async function delPlan(id){try{await api('/api/livery/plans/'+id,undefined,'DELETE');plans()}catch(e){alertBox(e.message)}}
 $('preload').onclick=plans;
+const SIDES=['links','rechts','motorkap','dak','achterkant','voorkant','overig'];
+function sideOpts(v){return `<option value="">${t('(geen)')}</option>`+SIDES.map(x=>`<option value="${x}" ${x===v?'selected':''}>${t(x)}</option>`).join('')}
+function fillSides(){const v=$('pside').value;$('pside').innerHTML=sideOpts(v)}
+async function setSide(id,v){try{await api('/api/livery/plans/'+id,{side:v||null});plans()}catch(e){alertBox(e.message)}}
+async function sides(){let o;try{o=await api('/api/livery/sides')}catch(e){return}
+ $('psexport').href='/api/livery/sides/export.zip?lang='+LANG;
+ $('pslist').innerHTML=o.sides.filter(x=>x.plans.length).map(x=>`<tr><td>${esc(t(x.side))}</td><td>${x.plans.map(p=>esc(p.name)+(p.mirror?' ('+t('gespiegeld')+')':'')).join(', ')}</td>
+  <td class="${x.over?'bad':''}">${x.layers}${x.over?' · '+t('te veel lagen'):''}</td><td>${x.limit}</td></tr>`).join('')||`<tr><td colspan="4" class="muted">${t('(geen)')}</td></tr>`}
+// ---------------------------------------------------------------- checklistmodus
+let CK=null;
+function ckKey(){return `livery-check-${CK.id}${CK.mirror?'-m':''}`}
+async function openCheck(id){const mirror=$('pcmir').checked;let j;try{j=await api(`/api/livery/plans/${id}/steps?mirror=${mirror}`)}catch(e){return alertBox(e.message)}
+ CK={id,mirror,steps:j.steps,done:new Set(JSON.parse(localStorage.getItem(`livery-check-${id}${mirror?'-m':''}`)||'[]')),cur:0};
+ CK.cur=Math.min(CK.steps.length-1,[...Array(CK.steps.length).keys()].find(i=>!CK.done.has(i))??0);
+ $('pcheck').style.display='';$('pctitle').textContent=t('Checklist')+' · '+($('ptitle').textContent||id);$('pcgo').max=CK.steps.length-1;
+ $('pclist').innerHTML='<table>'+CK.steps.map((s,i)=>`<tr id="ck${i}" onclick="ckGo(${i})" style="cursor:pointer"><td><input type="checkbox" ${CK.done.has(i)?'checked':''} onclick="event.stopPropagation();ckToggle(${i},this.checked)"></td><td>${i}</td><td>${esc(t(s.vorm))}</td><td><span class="sw" style="background:${s.kleur}"></span> ${s.kleur}</td><td>x ${s.x_pct} · y ${s.y_pct}</td><td>${s.breedte_pct}×${s.hoogte_pct}</td><td>${s.rotatie_graden}°</td></tr>`).join('')+'</table>';
+ ckShow();$('pcheck').scrollIntoView({behavior:'smooth'})}
+function ckSave(){localStorage.setItem(ckKey(),JSON.stringify([...CK.done]))}
+function ckToggle(i,on){on?CK.done.add(i):CK.done.delete(i);ckSave();ckShow()}
+function ckGo(i){CK.cur=Math.max(0,Math.min(CK.steps.length-1,i));ckShow()}
+function ckShow(){const s=CK.steps[CK.cur],n=CK.steps.length;
+ $('pcprev').src=`/api/livery/plans/${CK.id}/preview.svg?upto=${CK.cur}&mirror=${CK.mirror}`;
+ $('pccur').innerHTML=`<b>${t('stap')} ${CK.cur} / ${n-1}</b> ${CK.done.has(CK.cur)?'<span class="ok">✓</span>':''}<br>${esc(t(s.vorm))}<br>
+  ${t('positie')}: x ${s.x_pct}% · y ${s.y_pct}%<br>${t('breedte')} ${s.breedte_pct}% · ${t('hoogte')} ${s.hoogte_pct}%<br>${t('rotatie')} ${s.rotatie_graden}°<br>
+  ${t('kleur')} <span class="sw" style="background:${s.kleur}"></span> <code>${s.kleur}</code> · ${t('dekking')} ${s.dekking_pct}%`;
+ $('pcbar').style.width=(100*CK.done.size/n)+'%';$('pcprog').textContent=`${CK.done.size} / ${n} ${t('afgevinkt')}`;
+ document.querySelectorAll('#pclist tr').forEach(r=>r.style.background='');const row=$('ck'+CK.cur);if(row){row.style.background='#2a2335';row.scrollIntoView({block:'nearest'})}
+ document.querySelectorAll('#pclist input').forEach((c,i)=>c.checked=CK.done.has(i))}
+$('pcprevb').onclick=()=>ckGo(CK.cur-1);$('pcnext').onclick=()=>ckGo(CK.cur+1);
+$('pcdone').onclick=()=>{CK.done.add(CK.cur);ckSave();ckGo(CK.cur+1)};
+$('pcgo').onchange=()=>ckGo(+$('pcgo').value);$('pcclose').onclick=()=>{$('pcheck').style.display='none';CK=null};
+$('pcmir').onchange=()=>{if(CK)openCheck(CK.id)};
+$('psreload').onclick=sides;
 
 // ---------------------------------------------------------------- eigen decals
 let DPATH=null;
@@ -212,6 +296,9 @@ $('dprev').onclick=async()=>{const f=$('dfile').files[0];if(!f)return $('dmsg').
  try{if(!DPATH)DPATH=await upload(f);const j=await api('/api/livery/decal/preview',dbody());$('dnew').src=j.png;
   $('dmsg').textContent=`${j.decal}: ${j.width}×${j.height}, ${j.from} → ${j.to}`;$('dstage').disabled=false}catch(e){$('dmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
 $('dstage').onclick=async()=>{try{const j=await api('/api/livery/decal/stage',dbody());LIB.custom=j.custom;$('dmsg').innerHTML=`<span class="ok">${esc(j.staged)} ${t('klaargezet')}</span> ${t('(nog niet in de game)')}`;staged();render()}catch(e){$('dmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('tgo').onclick=async()=>{try{const j=await api('/api/livery/decal/testpattern',{decal:$('tdecal').value});LIB.custom=j.custom;
+ $('timg').src=j.png;$('timg').style.display='';$('tmsg').innerHTML=`<span class="ok">${t('testbeeld klaargezet op')} ${esc(j.staged)}</span>, ${t('nu hieronder: Plan bekijken en In de game zetten')}`;staged();render()}
+ catch(e){$('tmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
 function staged(){const c=LIB?LIB.custom:[];$('dinst').disabled=true;
  $('dstaged').innerHTML=c.map(n=>`<div class="tile custom"><img class="chk" src="/api/livery/decal/${encodeURIComponent(n)}.png?custom=true&t=${Date.now()}" alt=""><span>${esc(n)}</span><br><button onclick="unstage('${esc(n)}')">${t('weg')}</button></div>`).join('')||`<span class="muted">${t('nog niets klaargezet')}</span>`}
 async function unstage(n){const j=await api('/api/livery/decal/unstage',{decal:n});LIB.custom=j.custom;staged();render()}
@@ -226,5 +313,5 @@ $('dun').onclick=async()=>{try{const p=await api('/api/livery/decal/uninstall',{
  if(!p.target&&!p.in_manifest){$('dout').innerHTML=`<span class="muted">${t('er staat geen eigen Decals.zip in de game')}</span>`;return}
  if(!confirm(`${t('Verwijderen')}: ${p.target||t('(geen zip)')}${p.in_manifest?' '+t('en de regel in zipmanifest.user.xml'):''}? ${t('Eerst een back-up.')}`))return;
  const j=await api('/api/livery/decal/uninstall',{dry_run:false});$('dout').innerHTML=`<pre>${esc(j.log.join('\n'))}</pre>`;loadLib()}catch(e){$('dout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
-applyLang();loadLib();
+applyLang();fillSides();loadLib();
 </script></body></html>

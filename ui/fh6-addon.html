@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ModLab · FH6 Addon</title>
-<script src="/i18n.js"></script>
+<script src="/i18n.js" data-phrases></script>
 <style>
 :root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
@@ -132,7 +132,7 @@ I18N.add({
 });
 const T=(k,v)=>I18N.t(k,v);const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error((j&&j.detail)||t||r.status);return j}
+async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error(I18N.err((j&&j.detail)||t||String(r.status)));return j}
 const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
 let CFG=null,META=null,ST=null;
 $('langsw').innerHTML=I18N.switcher();
@@ -141,7 +141,7 @@ function aname(a){return a.startsWith('page:')?T('a_page',{p:a.slice(5)}):a.star
 function iconSel(v,cls){return `<select class="${cls}">${META.icons.map(i=>`<option value="${i}"${i===v?' selected':''}>${esc(T('i_'+i))}</option>`).join('')}</select>`}
 function renderStatus(){
  const s=ST;if(!s){return}
- if(s.error){$('stat').innerHTML=`<span class="bad">${esc(s.error)}</span>`;return}
+ if(s.error){$('stat').innerHTML=`<span class="bad">${esc(I18N.err(s.error))}</span>`;return}
  const run=s.game_running===true?`<span class="bad">${T('running')}</span>`:s.game_running===false?`<span class="ok">${T('notRunning')}</span>`:`<span class="warn">${T('runUnknown')}</span>`;
  const d=s.detect||{};
  const files=Object.entries(s.files||{}).map(([f,x])=>`<div><code>${esc(x.path)}</code> ${x.exists?`<small>${x.size} B${x.is_installed?' · addon':x.is_basis?' · basis':''}</small>`:`<span class="bad">${T('missing')}</span>`}</div>`).join('');
@@ -219,5 +219,7 @@ $('mzCheck').onclick=async()=>{try{const r=await api('/api/addon/modzip/inspect'
 $('mzInstall').onclick=async()=>{try{msg('…');const r=await api('/api/addon/modzip/install',{method:'POST',body:mzForm()});msg(T('mzDone',{b:r.backup}),'ok');await refresh()}catch(e){msg(e.message,'bad')}};
 $('mzRemove').onclick=async()=>{if(!MZ||!confirm(T('mzConfirm',{n:MZ.name})))return;try{const r=await post('/api/addon/modzip/uninstall');msg(T('mzGone',{n:r.name}),'ok');await refresh()}catch(e){msg(e.message,'bad')}};
 I18N.onchange(()=>{document.title='ModLab · '+T('title');renderStatus();if(CFG){readForm();render()}loadBackups()});
-(async()=>{const c=await api('/api/addon/config');META=c;CFG=c.config;I18N.apply();render();refresh()})();
+(async()=>{const c=await api('/api/addon/config?lang='+I18N.lang);META=c;CFG=c.config;I18N.apply();render();refresh()})();
+// nog niets bewaard: bij een taalwissel de standaardindeling in die taal tonen (in-game teksten)
+I18N.onchange(async()=>{if(META&&!META.saved){try{const c=await api('/api/addon/config?lang='+I18N.lang);if(!c.saved){META=c;CFG=c.config;render()}}catch(_){}}});
 </script></body></html>
