@@ -533,6 +533,64 @@ def register(app, C):
         except Exception as e:
             raise HTTPException(400, f"audio-analyse mislukt ({type(e).__name__}): {e}")
 
+    @app.post("/api/audio/best-idle-loop")
+    def best_idle_loop(body: dict):
+        """Zoek in een (lange) idle-opname het stuk met het meest constante toerental waarvan begin en eind
+        het best op elkaar aansluiten, zodat de loop zonder hoorbare naad herhaalt."""
+        try:
+            path = C.safe_path(body.get("path", ""))
+            start = float(body.get("start") or 0.0)
+            end = body.get("end")
+            end = float(end) if end not in (None, "") else None
+            length = max(1.0, min(float(body.get("length") or 3.0), 10.0))
+            cyl = int(body.get("cyl", 8))
+            if not 1 <= cyl <= 16:
+                raise ValueError("cilinders moet tussen 1 en 16 liggen")
+            engine = body.get("engine") or "petrol"
+            if engine not in rt.ENGINE_TYPES:
+                raise ValueError("motortype moet petrol, diesel of highrev zijn")
+            c = get_curve(core, rt, path, cyl, engine, max(2000, min(int(body.get("rpm_max") or 12000), 16000)),
+                          body.get("octave") or "auto")
+            b = end if end is not None else c["dur"]
+            if b - start < length + 0.5:
+                length = max(1.0, b - start - 0.2)
+            if b - start < 1.0:
+                raise ValueError("de zoekrange is te kort; kies in Idle een langer stuk (liefst 5 sec of meer)")
+            x = core.load_audio(path, start, b)
+            ct, cr = np.asarray(c["times"], float), np.asarray(c["rpms"], float)
+            n, e = int(length * SR), int(0.3 * SR)
+            win = np.hanning(e)
+
+            def spec(seg):
+                m = np.abs(np.fft.rfft(seg[:e] * win)) + 1e-9
+                edges = np.unique(np.geomspace(4, len(m) - 1, 40).astype(int))
+                return np.array([20 * np.log10(np.mean(m[i:j + 1])) for i, j in zip(edges[:-1], edges[1:])])
+            best = None
+            t = 0.0
+            while t + length <= (b - start) + 1e-6:
+                seg = x[int(t * SR): int(t * SR) + n]
+                if len(seg) < n:
+                    break
+                a_, b_ = start + t, start + t + length
+                mm = (ct >= a_) & (ct <= b_)
+                if mm.sum() >= 5:
+                    lo_, hi_ = np.percentile(cr[mm], [10, 90])
+                    med = float(np.median(cr[mm]))
+                    spread = float((hi_ - lo_) / max(med, 1.0))
+                    seam = float(np.mean(np.abs(spec(seg) - spec(seg[-e:]))))
+                    score = spread * 20 + seam / 3.0
+                    if best is None or score < best[0]:
+                        best = (score, a_, b_, med, spread, seam)
+                t += 0.25
+            if best is None:
+                raise ValueError("geen bruikbaar stuk gevonden; controleer cilinders en RPM-schaal")
+            return {"start": round(best[1], 2), "end": round(best[2], 2), "rpm_median": round(best[3]),
+                    "rpm_spread": round(best[4], 3), "seam_db": round(best[5], 1), "length": round(length, 2)}
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(400, f"beste loop zoeken mislukt ({type(e).__name__}): {e}")
+
     @app.get("/api/audio/stream")
     def audio_stream(path: str, request: Request, start: float = 0, end: float = 0):
         p = Path(C.safe_path(path))
@@ -657,6 +715,12 @@ def register(app, C):
         """Download de audio van één video en zet hem om naar mono 48 kHz WAV (zoals Freesound-previews)."""
         ydl_mod = _yt()
         vid = str(body.get("id") or "")
+        if body.get("url"):
+            m = re.match(r"^https?://(?:www\.|m\.|music\.)?(?:youtube\.com/(?:watch\?(?:[^#]*&)?v=|shorts/|embed/|live/)|youtu\.be/)([\w-]{11})(?![\w-])",
+                         str(body["url"]).strip())
+            if not m:
+                raise HTTPException(400, "Dit is geen geldige YouTube-link (watch, shorts, youtu.be).")
+            vid = m.group(1)
         if not re.fullmatch(r"[\w-]{11}", vid):
             raise HTTPException(400, "Ongeldige video-id.")
         max_min = 30
