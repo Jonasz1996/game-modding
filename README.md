@@ -15,6 +15,27 @@ ModLab bundelt Jonas' modding-tools achter één webpagina:
   tuning-advies, editor voor grip/stuurgevoel per ondergrond (`NatalSurfaceTypes.xml`) en force feedback per
   stuur, en "Inpakken en installeren" van een automap naar `mediapc/Cars` (zoals FTS Zipper). Versleutelde
   game-bestanden (o.a. `gamedbRC.slt`) worden bewust niet ontsleuteld. Test: `python tests/test_fh6_handling.py`.
+  Schrijven naar de game maakt eerst een back-up op de game-pc (zelfde map en manifest als "Back-up alles"), toont
+  vooraf een diff t.o.v. wat de game nu gebruikt en weigert als `forzahorizon6.exe` draait. Tab **Per auto**
+  (`plugins/fh6_handling_overview.py`): welke auto's een eigen car-zip of motor-xml in `mediapc` hebben, plus de
+  globale overrides. Tab **Tuning-blad** (`plugins/fh6_tuning.py`): per auto advieswaarden voor het tuningmenu van de
+  game uit de telemetrie (banden, uitlijning, ARB, veren, demping, aero, remmen, diff, eindoverbrenging), met reden,
+  eigen waarden en export als CSV/JSON/afdrukbare pagina; raakt geen game-bestanden. De echte rij-eigenschappen per
+  auto staan in de versleutelde `gamedbRC.slt` en zijn dus niet als bestand te bewerken.
+  Test: `python tests/test_fh6_handling_game.py`.
+- **FH6 Geluid per auto** (`plugins/fh6_sounds.py`, `ui/fh6-sounds.html`): tabel van alle auto's met hun huidige
+  Engine/Exhaust/Intake (per level), Backfire, TurboBOV, GearCrack en Limiter uit de ModularCar-xml. "Uniek toewijzen"
+  geeft elke auto een eigen combinatie binnen hetzelfde motortype (afgeleid uit de naam, bv. `G_V8TTM_…` → V8), met
+  vaste seed zodat het herhaalbaar is; per auto met de hand aan te passen (wordt dan "vast"). Pool = namen uit alle
+  auto-xml's (game, `data/uploads`, `data/cars`) die echt als EngineSynth in de game staan. Toepassen schrijft alleen
+  gewijzigde xml's naar `mediapc/Audio/ModularCars`, met back-up op de server (terug te zetten via de lijst) en een
+  `.bak` naast het bestand; alleen attribuutwaarden veranderen (provenance-comments blijven). CSV export/import om na
+  een game-update opnieuw toe te passen. Test: `python tests/test_fh6_sounds.py`.
+- **FH6 Back-up alles** (`plugins/fh6_backup.py`, `ui/fh6-backup.html`): volledige kopie van
+  `mediapc/Audio/EngineSynth`, `mediapc/Audio/ModularCars` en `zipmanifest.user.xml` (optioneel ook de car-zips in
+  `media/Cars`, ±17 GB) met sha256-manifest, standaard op de game-pc zelf in `<ouder van de game-map>/ModLab-backups/<stempel>/`.
+  Herstel maakt eerst automatisch een back-up van de huidige staat en zet alleen gewijzigde bestanden terug.
+  Weigert als `forzahorizon6.exe` in gebruik is (SMB). Test: `python tests/test_fh6_backup.py`.
 - **ReShade** (`plugins/reshade.py`): preset-builder met INI-editor en bestandsbeheer.
 - **Audio-bibliotheek**: originele en gemodde bestanden naast elkaar bewaren en vergelijken.
 
@@ -43,6 +64,11 @@ Gewone zip-methodes (Stored, Deflate, Deflate64, BZip2, LZMA, Zstandard) worden 
 │   ├── audio_workbench.py  # stap-voor-stap werkbank (importeren, bouwen, vergelijken)
 │   ├── fh6_cars.py         # game-koppeling (SMB/lokaal), autolijst, installeren met back-up
 │   ├── fh6_handling.py     # telemetrie + tuning-advies, ondergrond/FFB-editor, auto inpakken
+│   ├── fh6_sounds.py       # geluid per auto: overzicht, uniek toewijzen, toepassen met back-up, csv
+│   ├── fh6_backup.py       # back-up alles van de audio-mappen (op de game-pc) + herstel
+│   ├── fh6_gamefiles.py    # gedeeld: streamend kopiëren met sha256, vrije ruimte, 'draait de game?'
+│   ├── fh6_handling_overview.py  # per auto: eigen car-zips/motor-xml's in mediapc (alleen lezen)
+│   ├── fh6_tuning.py       # tuning-blad per auto uit de telemetrie (geen game-bestanden)
 │   └── reshade.py
 ├── ui/                 # statische frontend (fh6-audio.html is de hoofdpagina voor audio)
 ├── vendor/fh6synth/    # CLI-tool, in de container gekopieerd naar /app/tools/fh6synth

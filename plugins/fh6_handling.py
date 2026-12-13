@@ -8,11 +8,14 @@ Twee delen:
      media/Physics/NatalSurfaceTypes.xml        grip, off-road gedrag en stuurgevoel per ondergrond
      media/ControllerFFB.ini                     standaard force feedback
      media/wheeltunablesettingspc.zip            force feedback per stuurmodel
-   en zet het resultaat in mediapc/ (wint van media/), met back-up op de server. Versleutelde bestanden
+   en zet het resultaat in mediapc/ (wint van media/), met eerst een back-up op de game-pc (fh6_backup:
+   ModLab-backups/<stempel>/ met sha256-manifest; zonder die plugin op de server). Schrijven wordt geweigerd als
+   forzahorizon6.exe draait. Versleutelde bestanden
    (gamedbRC.slt, PhysicsSettings.ini, Suspension/*.xml, ...) worden bewust niet ontsleuteld.
 """
 from __future__ import annotations
 
+import difflib
 import io
 import json
 import math
@@ -29,6 +32,8 @@ import xml.etree.ElementTree as ET
 
 from fastapi import HTTPException
 from fastapi.responses import Response
+
+from plugins import fh6_gamefiles as gf
 
 ID = "fh6_handling"
 NAME = "FH6 Handling"
@@ -786,20 +791,34 @@ def register(app, C):
         if kind == "surfaces":
             _, raw, _, _ = surface_state()
             new, changes = apply_surface_edits(_decode(raw), body.get("edits") or {})
-            return f, [{"target": SURFACE_DST, "data": _encode(new, raw), "changes": changes}]
+            return f, [{"target": SURFACE_DST, "data": _encode(new, raw), "changes": changes, "base": raw}]
         if kind == "ffb":
             prof, raw, _, _ = ffb_read(f, str(body.get("profile") or ""))
             new, changes = apply_ini_edits(_decode(raw), body.get("edits") or {})
-            return f, [{"target": prof["target"], "data": _encode(new, raw), "changes": changes}]
+            return f, [{"target": prof["target"], "data": _encode(new, raw), "changes": changes, "base": raw}]
         raise HTTPException(400, "kind moet 'surfaces' of 'ffb' zijn")
 
     def view(files):
         return [{"target": x["target"], "size": len(x["data"]), "changes": x["changes"]} for x in files]
 
+    def diff_of(f, x):
+        """Tekst-diff tussen wat de game nu gebruikt (mediapc-versie, anders het origineel) en het nieuwe bestand."""
+        _, cur = read_rel(f, x["target"])
+        old = _decode(cur if cur is not None else x["base"])
+        new = _decode(x["data"])
+        name = x["target"].rsplit("/", 1)[-1]
+        return "".join(difflib.unified_diff(old.replace("\r\n", "\n").splitlines(True),
+                                            new.replace("\r\n", "\n").splitlines(True),
+                                            fromfile=f"{name} (nu in de game)", tofile=f"{name} (nieuw)", n=1))
+
     @app.post("/api/handling/preview")
     def preview(body: dict):
         f, files = build(body)
-        return {"source": f.desc, "files": view(files)}
+        out = view(files)
+        for v, x in zip(out, files):
+            v["exists"] = bool(f.find(x["target"]))
+            v["diff"] = diff_of(f, x)
+        return {"source": f.desc, "files": out, "game_running": gf.game_running(f)}
 
     @app.post("/api/handling/download")
     def download(body: dict):
@@ -871,6 +890,33 @@ def register(app, C):
         save()
         return man
 
+    def safe_write(f, writes, removes, label):
+        """Zoals backup_and_write, maar de back-up gaat naar de game-pc (zelfde map, manifest en herstel als
+        'Back-up alles') als die plugin geladen is. Anders: server-back-up zoals voorheen."""
+        if not getattr(C, "backup_to_game", None):
+            man = backup_and_write(f, writes, removes, label)
+            return {**man, "where": "server"}
+        for rel in [w[0] for w in writes] + list(removes):
+            if not ALLOWED_TARGET.fullmatch(rel):
+                raise HTTPException(400, f"schrijven naar {rel} is niet toegestaan")
+        man = C.backup_to_game([w[0] for w in writes] + list(removes), label)
+        try:
+            for rel, data in writes:
+                real = f.find(rel)
+                target = real or (f.find(rel.rsplit("/", 1)[0]) or rel.rsplit("/", 1)[0]) + "/" + rel.rsplit("/", 1)[1]
+                f.write_bytes(target, data)
+                if f.size(target) != len(data):
+                    raise HTTPException(502, f"controle mislukt: {target} heeft na het schrijven een andere grootte")
+            for rel in removes:
+                real = f.find(rel)
+                if real:
+                    f.remove(real)
+        except HTTPException as e:
+            raise HTTPException(e.status_code, f"{e.detail} (terugzetten: back-up {man['id']})")
+        except Exception as e:
+            raise HTTPException(502, f"schrijven mislukt: {type(e).__name__}: {e} (terugzetten: back-up {man['id']})")
+        return {**man, "where": "game-pc"}
+
     @app.post("/api/handling/install")
     def install(body: dict):
         """Schrijf naar mediapc/ in de game-map. dry_run (standaard true) toont alleen wat er zou gebeuren."""
@@ -882,9 +928,10 @@ def register(app, C):
             return {"dry_run": True, "source": f.desc, "files": plan}
         if not any(x["changes"] for x in files):
             raise HTTPException(400, "geen wijzigingen ten opzichte van het origineel")
-        man = backup_and_write(f, [(x["target"], x["data"]) for x in files], [],
-                               f"{body.get('kind')}: " + ", ".join(x["target"] for x in files))
-        return {"dry_run": False, "backup": man["id"], "source": f.desc, "files": plan}
+        gf.refuse_if_running(f)
+        man = safe_write(f, [(x["target"], x["data"]) for x in files], [],
+                         f"handling {body.get('kind')}: " + ", ".join(x["target"] for x in files))
+        return {"dry_run": False, "backup": man["id"], "where": man["where"], "source": f.desc, "files": plan}
 
     @app.post("/api/handling/remove")
     def remove(body: dict):
@@ -905,8 +952,9 @@ def register(app, C):
             raise HTTPException(400, "kind moet 'surfaces' of 'ffb' zijn")
         if not f.find(target):
             return {"removed": False, "note": "er staat geen eigen versie in mediapc"}
-        man = backup_and_write(f, [], [target], f"verwijderd: {target}")
-        return {"removed": True, "backup": man["id"], "target": target}
+        gf.refuse_if_running(f)
+        man = safe_write(f, [], [target], f"handling verwijderd: {target}")
+        return {"removed": True, "backup": man["id"], "where": man["where"], "target": target}
 
     def read_backup(bid):
         if not re.fullmatch(r"\d{8}_\d{6}(_\d+)?", bid or ""):
@@ -927,10 +975,27 @@ def register(app, C):
                             "restored": bool(j.get("restored")), "error": j.get("error")})
             except (OSError, ValueError, KeyError):
                 continue
-        return out
+        for x in out:
+            x["where"] = "server"
+        if getattr(C, "list_game_backups", None):
+            try:
+                for b in C.list_game_backups()["items"]:
+                    if str(b.get("label", "")).startswith(("handling", "automatisch vóór herstel")) and b.get("kind") == "partial":
+                        out.append({"id": b["id"], "label": b.get("label"), "created": b.get("created"),
+                                    "overwritten": b.get("files", 0), "added": b.get("absent", 0),
+                                    "restored": bool(b.get("restores")), "error": None, "where": "game-pc"})
+            except HTTPException:
+                pass
+        return sorted(out, key=lambda x: x["id"], reverse=True)
 
     @app.post("/api/handling/restore")
     def restore(body: dict):
+        if body.get("where") == "game-pc":
+            if not getattr(C, "restore_game_backup", None):
+                raise HTTPException(503, "back-up-plugin niet geladen")
+            r = C.restore_game_backup(str(body.get("id") or ""))
+            return {"restored": True, "actions": [f"{r['written']} bestand(en) teruggezet, {r['removed']} verwijderd",
+                                                   f"staat van daarvoor: back-up {r['auto_backup']}"]}
         bdir, man = read_backup(str(body.get("id") or ""))
         f = fs()
         done = []
@@ -1077,6 +1142,9 @@ def register(app, C):
         log.append(f"{len(p['files']) - len(skipped)} bestanden ingepakt, {len(data) / 1e6:.1f} MB")
         if skipped:
             log.append("overgeslagen (in gebruik of onleesbaar): " + ", ".join(skipped[:20]))
+        if p["exists"] and getattr(C, "backup_to_game", None):
+            man = C.backup_to_game([g.find(p["target"])], f"handling auto inpakken: {p['target']}")
+            log.append(f"back-up op de game-pc: {man['id']}")
         try:
             if p["exists"]:
                 g.rename(g.find(p["target"]), p["bak"])

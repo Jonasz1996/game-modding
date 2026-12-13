@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · FH6 Geluid per auto</title>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1700px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 6px}h3{font-size:14px;margin:12px 0 6px;color:var(--ac)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:7px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}button:disabled{opacity:.5;cursor:default}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.chk{display:inline-flex;gap:5px;align-items:center}
+.tbl{overflow:auto}table{border-collapse:collapse;width:100%;font-size:12px}th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
+th{color:var(--muted);font-weight:600;position:sticky;top:0;background:var(--panel)}tbody tr{cursor:pointer}tbody tr:hover{background:#221f2c}tbody tr.sel{background:#2b2236}
+td.chg{color:var(--ac);font-weight:700}td.chg small{display:block;font-weight:400;color:var(--muted);text-decoration:line-through}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:8px 14px}.grid label{display:block;font-size:12px;color:var(--muted)}.grid select{width:100%}
+select.chg{border-color:var(--ac)}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre;max-height:360px;overflow:auto;font-size:12px}
+pre .a{color:var(--ok)}pre .d{color:var(--bad)}pre .h{color:var(--muted)}
+.status{min-height:20px;margin:8px 0}.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
+.pill{font-size:12px;border:1px solid var(--line);border-radius:20px;padding:3px 9px;color:var(--muted);background:var(--panel2)}
+</style></head><body><main>
+<div class="top"><div><h1>🔊 FH6 Geluid per auto</h1><div class="muted">Welk motorgeluid elke auto gebruikt, en elke auto een eigen combinatie geven</div></div>
+<div class="row"><a href="/fh6-backup.html">💾 Back-up alles</a><a href="/fh6-audio.html">🎵 FH6 Audio</a><a href="/">← ModLab</a></div></div>
+
+<div class="section">
+ <div id="info" class="muted">laden…</div>
+ <div class="tip">De lijst komt uit <a href="/fh6-audio.html">FH6 Audio → Scan autolijst</a>. Na een game-update: opnieuw scannen,
+  dan je toewijzing via <b>CSV importeren</b> en opnieuw toepassen. Tip: maak vóór het toepassen een <a href="/fh6-backup.html">volledige back-up</a>.</div>
+</div>
+
+<div class="section">
+ <h2>Uniek toewijzen</h2>
+ <p class="muted">Geeft elke auto een combinatie van Engine/Exhaust/Intake die geen andere auto heeft, met geluiden van <b>hetzelfde motortype</b>
+  (V8 krijgt V8-geluid, enz.). Met dezelfde seed krijg je altijd dezelfde uitkomst. Auto's die je met de hand aanpast worden <b>vast</b> en blijven staan.</p>
+ <div class="row">
+  <label class="chk">seed <input id="seed" type="number" value="1" style="width:90px"></label>
+  <span class="muted">levels:</span>
+  <label class="chk"><input type="checkbox" class="lv" value="Stock" checked>Stock</label>
+  <label class="chk"><input type="checkbox" class="lv" value="Street">Street</label>
+  <label class="chk"><input type="checkbox" class="lv" value="Sport">Sport</label>
+  <label class="chk"><input type="checkbox" class="lv" value="Race" checked>Race</label>
+  <select id="onlyType"><option value="">alle motortypes</option></select>
+  <button class="pri" onclick="assign()">Uniek toewijzen</button>
+  <button onclick="resetAll()">Toewijzing wissen</button>
+ </div>
+ <div class="row" style="margin-top:6px"><label class="chk"><input type="checkbox" id="allSynth" onchange="setAllSynth()">ook EngineSynth-geluiden uit de game die nog door geen enkele auto gebruikt worden</label></div>
+ <div id="assignOut" class="status"></div>
+</div>
+
+<div class="section">
+ <div class="row" style="justify-content:space-between"><h2>Auto's</h2>
+  <div class="row"><input id="q" placeholder="zoek code of geluid" oninput="page=1;render()">
+   <select id="fType" onchange="page=1;render()"><option value="">alle types</option></select>
+   <label class="chk"><input type="checkbox" id="fChg" onchange="page=1;render()">alleen gewijzigd</label>
+   <span id="pager"></span></div></div>
+ <div class="tbl"><table><thead><tr><th>auto</th><th>type</th>
+  <th>Engine Stock</th><th>Engine Race</th><th>Exhaust Stock</th><th>Exhaust Race</th><th>Intake Stock</th><th>Intake Race</th>
+  <th>Backfire</th><th>TurboBOV</th><th>GearCrack</th><th>Limiter</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+ <small>Oranje = anders dan nu in de game (doorgestreept = huidige waarde). Klik een auto om hem aan te passen.</small>
+</div>
+
+<div class="section" id="edit" style="display:none"></div>
+
+<div class="section">
+ <h2>Preview en toepassen</h2>
+ <p class="muted">Alleen auto-xml's met een wijziging worden geschreven, naar <code>mediapc/Audio/ModularCars</code>. Eerst gaat het huidige bestand
+  naar een back-up op de server, en naast het bestand komt een <code>.bak</code> (alleen als die er nog niet is: dat blijft het origineel).
+  Opmaak en provenance-comments blijven staan; alleen de waarden veranderen.</p>
+ <div class="tip warn">Let op: <code>mediapc/Audio/ModularCars</code> wordt beheerd door Vortex. Als Vortex opnieuw 'deployt', kan het deze
+  bestanden terugzetten of melden dat ze extern gewijzigd zijn. Pas dan gewoon opnieuw toe (of importeer eerst de CSV).</div>
+ <div class="row"><button onclick="preview()">Preview (eerste 20)</button><button class="pri" onclick="applyAll()">Toepassen…</button></div>
+ <div id="applyOut" class="status"></div>
+ <div id="diffs"></div>
+</div>
+
+<div class="section">
+ <h2>CSV export / import</h2>
+ <p class="muted">Bewaar je toewijzing als CSV (puntkomma's, opent in Excel). Na een game-update importeer je hem opnieuw; namen die niet meer in de game
+  bestaan worden overgeslagen en gemeld.</p>
+ <div class="row"><a href="/api/sounds/export"><button>CSV downloaden</button></a>
+  <input type="file" id="csvFile" accept=".csv,text/csv"><button onclick="importCsv()">CSV importeren</button></div>
+ <div id="csvOut" class="status"></div>
+</div>
+
+<div class="section">
+ <div class="row" style="justify-content:space-between"><h2>Back-ups van toepassen</h2><button onclick="backups()">Ververs</button></div>
+ <table><thead><tr><th>id</th><th>omschrijving</th><th>overschreven</th><th>nieuw</th><th>status</th><th></th></tr></thead><tbody id="bak"></tbody></table>
+ <small>Terugzetten zet de xml's van vóór dat moment terug en verwijdert bestanden die toen nieuw waren (ook de .bak).</small>
+</div>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CH=['Engine','Exhaust','Intake'],LV=['Stock','Street','Sport','Race'],PROPS=['Backfire','TurboBOV','GearCrack','Limiter'];
+const COLS=['Engine_Stock','Engine_Race','Exhaust_Stock','Exhaust_Race','Intake_Stock','Intake_Race',...PROPS];
+let S=null,page=1,cur=null;const PER=50;
+async function api(url,body){const r=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const j=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(j.detail||r.statusText);return j}
+const msg=(id,t,cls='muted')=>{$(id).className='status '+cls;$(id).innerHTML=t};
+async function load(){
+ try{S=await api('/api/sounds/state')}catch(e){$('info').innerHTML=`<span class="bad">${esc(e.message)}</span>`;$('rows').innerHTML='';return}
+ const types=Object.entries(S.types).map(([t,n])=>`<span class="pill">${esc(t)}: ${n}</span>`).join(' ');
+ $('info').innerHTML=`<b>${S.cars.length} auto's</b> · ${S.changed_cars} met een wijziging t.o.v. de game · bron ${esc(S.source||'')} · gescand ${S.scanned?new Date(S.scanned*1000).toLocaleString():'?'} · ${S.extra_xmls} extra xml's uit uploads/cars<div class="row" style="margin-top:6px">${types}</div>`;
+ $('seed').value=S.seed;document.querySelectorAll('.lv').forEach(x=>x.checked=S.levels.includes(x.value));$('allSynth').checked=S.all_synth;
+ for(const sel of [$('onlyType'),$('fType')]){const v=sel.value;sel.length=1;Object.keys(S.types).forEach(t=>sel.add(new Option(t,t)));sel.value=v}
+ render();if(cur)edit(cur)}
+function filtered(){
+ const q=$('q').value.trim().toLowerCase(),ft=$('fType').value,fc=$('fChg').checked;
+ return S.cars.filter(c=>(!ft||(c.type||'onbekend')===ft)&&(!fc||c.changed.length)&&(!q||(c.code+' '+Object.values(c.target).join(' ')).toLowerCase().includes(q)))}
+function cell(c,k){const t=c.target[k]||'',n=c.current[k]||'';
+ return c.changed.includes(k)?`<td class="chg" title="nu: ${esc(n)}">${esc(t)}<small>${esc(n)}</small></td>`:`<td>${esc(t)}</td>`}
+function render(){
+ if(!S)return;const list=filtered(),pages=Math.max(1,Math.ceil(list.length/PER));page=Math.min(page,pages);
+ $('pager').innerHTML=`<button onclick="page=Math.max(1,page-1);render()">‹</button> ${page}/${pages} (${list.length}) <button onclick="page=Math.min(${pages},page+1);render()">›</button>`;
+ $('rows').innerHTML=list.slice((page-1)*PER,page*PER).map(c=>`<tr onclick="edit('${c.code}')" class="${c.code===cur?'sel':''}"><td><b>${esc(c.code)}</b>${c.source==='media'?' <small>(media)</small>':''}</td><td>${esc(c.type||'?')}</td>${COLS.map(k=>cell(c,k)).join('')}<td>${c.locked?'🔒':''}</td></tr>`).join('')||'<tr><td colspan="13" class="muted">geen auto\'s</td></tr>'}
+function opts(c,k){
+ const ch=k.split('_')[0],pool=((S.pools[c.type]||{})[PROPS.includes(k)?k:ch])||[];const t=c.target[k]||'',n=c.current[k]||'';
+ const vals=[...new Set([n,t,...pool].filter(Boolean))];
+ return vals.map(v=>`<option value="${esc(v)}" ${v===t?'selected':''}>${esc(v)}${v===n?' (nu)':''}</option>`).join('')}
+function edit(code){
+ cur=code;const c=S.cars.find(x=>x.code===code);if(!c)return;render();
+ const sel=k=>`<label>${k.replace('_',' ')}<select class="${c.changed.includes(k)?'chg':''}" onchange="setVal('${c.code}','${k}',this.value)">${opts(c,k)}</select></label>`;
+ $('edit').style.display='block';
+ $('edit').innerHTML=`<div class="row" style="justify-content:space-between"><h2>${esc(c.code)} <small>${esc(c.type||'onbekend type')} · xml uit ${esc(c.source||'?')}</small></h2>
+  <div class="row"><label class="chk"><input type="checkbox" ${c.locked?'checked':''} onchange="lockCar('${c.code}',this.checked)">vast (niet wijzigen bij 'Uniek toewijzen')</label>
+  <button onclick="resetCar('${c.code}')">Terug naar huidige game-waarden</button><button onclick="preview(['${c.code}'])">Preview diff</button><button onclick="$('edit').style.display='none';cur=null;render()">Sluiten</button></div></div>
+  ${CH.map(ch=>`<h3>${ch}</h3><div class="grid">${LV.map(lv=>sel(ch+'_'+lv)).join('')}</div>`).join('')}
+  <h3>Overig</h3><div class="grid">${PROPS.map(sel).join('')}</div>
+  <small>De lijst toont geluiden van hetzelfde motortype die in de game bestaan; "(nu)" is wat er nu in de game staat.</small>`}
+async function setVal(code,slot,value){
+ try{const r=await api('/api/sounds/set',{code,slot,value});const c=S.cars.find(x=>x.code===code);Object.assign(c,{target:r.target,changed:r.changed,locked:r.locked});
+  S.changed_cars=S.cars.filter(x=>x.changed.length).length;render();edit(code)}catch(e){alert(e.message)}}
+async function lockCar(code,locked){try{await api('/api/sounds/lock',{code,locked});S.cars.find(x=>x.code===code).locked=locked;render()}catch(e){alert(e.message)}}
+async function resetCar(code){try{await api('/api/sounds/reset',{codes:[code]});await load()}catch(e){alert(e.message)}}
+async function resetAll(){if(!confirm('De hele toewijzing wissen (ook vaste auto\'s)? De game zelf verandert niet.'))return;
+ try{await api('/api/sounds/reset',{all:true});msg('assignOut','toewijzing gewist');await load()}catch(e){msg('assignOut',esc(e.message),'bad')}}
+async function setAllSynth(){try{await api('/api/sounds/settings',{all_synth:$('allSynth').checked});await load()}catch(e){alert(e.message)}}
+async function assign(){
+ const levels=[...document.querySelectorAll('.lv:checked')].map(x=>x.value);if(!levels.length){msg('assignOut','kies minstens één level','bad');return}
+ msg('assignOut','bezig…');
+ try{const r=await api('/api/sounds/assign',{seed:+$('seed').value||1,levels,types:$('onlyType').value?[$('onlyType').value]:[]});
+  let t=`<span class="ok">${r.assigned} auto's toegewezen</span> (seed ${r.seed}, ${r.levels.join('+')}).`;
+  if(r.not_unique.length)t+=` <span class="warn">${r.not_unique.length} auto's konden geen eigen combinatie krijgen (te weinig geluiden voor dat type): ${esc(r.not_unique.slice(0,10).join(', '))}${r.not_unique.length>10?'…':''}</span>`;
+  if(r.skipped.length)t+=` <span class="muted">${r.skipped.length} zonder herkend motortype overgeslagen.</span>`;
+  msg('assignOut',t);await load()}catch(e){msg('assignOut',esc(e.message),'bad')}}
+function colorDiff(d){return d.replace(/\r/g,'').split('\n').map(l=>`<span class="${l.startsWith('+++')||l.startsWith('---')||l.startsWith('@@')?'h':l.startsWith('+')?'a':l.startsWith('-')?'d':''}">${esc(l)}</span>`).join('\n')}
+async function preview(codes){
+ msg('applyOut','xml\'s lezen…');$('diffs').innerHTML='';
+ try{const r=await api('/api/sounds/preview',codes?{codes}:{limit:20});
+  msg('applyOut',`${r.total} auto's met een wijziging, ${r.shown} getoond.`+(r.game_running?' <span class="bad">De game draait.</span>':''));
+  $('diffs').innerHTML=r.items.map(i=>`<h3>${esc(i.code)} <small>${esc(i.source)} → ${esc(i.target)}${i.target_exists?'':' (nieuw in mediapc)'}</small></h3><pre>${colorDiff(i.diff)}</pre>`).join('');
+  if(codes)$('diffs').scrollIntoView({behavior:'smooth'})}catch(e){msg('applyOut',esc(e.message),'bad')}}
+async function applyAll(){
+ try{const d=await api('/api/sounds/apply',{dry_run:true});
+  if(!d.cars){msg('applyOut','niets te doen: de game komt al overeen met de toewijzing');return}
+  if(d.game_running){msg('applyOut','Forza Horizon 6 draait: sluit de game eerst af.','bad');return}
+  if(!confirm(`${d.cars} auto-xml's (${d.slots} waarden) schrijven naar ${d.source}?${d.game_running==null?'\n\nLet op: niet te zien of de game draait — sluit hem eerst af.':''}\n\nEerst wordt elk bestand op de server bewaard (terug te zetten hieronder).`))return;
+  msg('applyOut','schrijven…');const r=await api('/api/sounds/apply',{dry_run:false});
+  msg('applyOut',`<span class="ok">${r.written} xml's geschreven</span>${r.unchanged?`, ${r.unchanged} waren al gelijk`:''}. Back-up: ${esc(r.backup)}.`);await load();backups()}
+ catch(e){msg('applyOut',esc(e.message),'bad');backups()}}
+async function importCsv(){
+ const f=$('csvFile').files[0];if(!f){msg('csvOut','kies eerst een csv-bestand','bad');return}
+ try{const r=await api('/api/sounds/import',{csv:await f.text()});
+  let t=`<span class="ok">${r.imported} auto's ingelezen</span> (als vast).`;
+  if(r.unknown_cars_total)t+=` <span class="warn">${r.unknown_cars_total} onbekende auto's: ${esc(r.unknown_cars.slice(0,10).join(', '))}</span>`;
+  if(r.rejected_total)t+=` <span class="warn">${r.rejected_total} waarden niet in de game gevonden en overgeslagen: ${esc(r.rejected.slice(0,8).join(', '))}</span>`;
+  msg('csvOut',t);await load()}catch(e){msg('csvOut',esc(e.message),'bad')}}
+async function backups(){
+ try{const l=await api('/api/sounds/backups');
+  $('bak').innerHTML=l.map(b=>`<tr><td>${esc(b.id)}</td><td>${esc(b.label)}</td><td>${b.written}</td><td>${b.added}</td>
+   <td>${b.error?`<span class="bad">${esc(b.error)}</span>`:b.restored?'<span class="muted">teruggezet</span>':'<span class="ok">ok</span>'}</td>
+   <td><button onclick="restoreBak('${b.id}')">Terugzetten</button></td></tr>`).join('')||'<tr><td colspan="6" class="muted">nog niets toegepast</td></tr>'}
+ catch(e){$('bak').innerHTML=`<tr><td colspan="6" class="bad">${esc(e.message)}</td></tr>`}}
+async function restoreBak(id){
+ if(!confirm(`De auto-xml's van back-up ${id} terugzetten in de game?`))return;
+ try{const r=await api('/api/game/restore',{id});await rescan(`Teruggezet: ${r.actions.length} acties.`);backups()}catch(e){alert(e.message)}}
+async function rescan(prefix){
+ // na terugzetten klopt de autolijst niet meer: opnieuw scannen zodat 'nu' weer de game-stand is
+ msg('applyOut',esc(prefix)+' Autolijst opnieuw scannen…');
+ try{await api('/api/cars/scan',{});let s;do{await new Promise(r=>setTimeout(r,1000));s=await api('/api/cars/scan')}while(s.state==='running');
+  msg('applyOut',esc(prefix)+' '+(s.state==='done'?`<span class="ok">${esc(s.message)}</span>`:`<span class="bad">${esc(s.error||'scan mislukt')}</span>`))}
+ catch(e){msg('applyOut',esc(prefix)+' scan: '+esc(e.message),'bad')}
+ await load()}
+load();backups();
+</script></body></html>
