@@ -128,13 +128,14 @@ def register(app, C):
         if not url:
             raise HTTPException(400, "AI-opschaling is niet ingesteld (adres van de GPU-container ontbreekt)")
         import requests
+        from plugins.ai_core import worker_headers
         buf = io.BytesIO()
         img.convert("RGB").save(buf, "PNG")
         gate = C.ai.gpu_gate("textures") if getattr(C, "ai", None) else nullcontext()
         try:
             with gate:  # zelfde GPU-venster en wachtrij-slot als de AI-assistent
                 r = requests.post(url + "/upscale", files={"image": ("in.png", buf.getvalue(), "image/png")},
-                                  data={"scale": str(scale)}, timeout=900)
+                                  data={"scale": str(scale)}, timeout=900, headers=worker_headers())
         except HTTPException:
             raise
         except Exception as e:

@@ -20,6 +20,7 @@ services:
       # AI-assistent (/ai.html): Ollama en de AI-worker op de AI-box; alles is ook op de pagina in te stellen
       MODLAB_OLLAMA_URL: ${MODLAB_OLLAMA_URL:-http://192.168.10.151:11434}
       MODLAB_AI_WORKER_URL: ${MODLAB_AI_WORKER_URL:-}
+      MODLAB_AI_WORKER_TOKEN: ${MODLAB_AI_WORKER_TOKEN:-}
       # sleutel waarmee de cloud-API-sleutel versleuteld wordt (Fernet); leeg = data/ai/secret.key
       MODLAB_SECRET_KEY: ${MODLAB_SECRET_KEY:-}
       # voor het GPU-venster (uren) in lokale tijd

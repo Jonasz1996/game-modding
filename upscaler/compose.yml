@@ -1,0 +1,44 @@
+# ModLab-AI-worker als kant-en-klare image (geen build nodig). Publiek: geen adressen of sleutels hierin,
+# alles via env-variabelen (.env naast dit bestand of de omgeving van de plugin-installer).
+#
+#   docker compose -f compose.yml up -d
+#   curl http://<host>:${WORKER_PORT:-7860}/health      -> {"ok": true, "device": "cuda", "audio": true, ...}
+#
+# GPU zonder nvidia-container-toolkit: de GPU-apparaten en de driver-bibliotheken van de host gaan rechtstreeks de
+# container in. Voorwaarde: NVIDIA-driver op de host (nvidia-smi werkt, /dev/nvidia0, /dev/nvidiactl, /dev/nvidia-uvm
+# bestaan). Andere lib-map (bv. /usr/lib64)? Zet NVIDIA_LIB_DIR. Tweede kaart? Zet NVIDIA_DEVICE=/dev/nvidia1 of laat
+# CUDA_VISIBLE_DEVICES kiezen.
+#
+# Env-variabelen (allemaal optioneel):
+#   WORKER_VERSION   image-tag (standaard de vastgezette versie hieronder; nooit 'latest')
+#   WORKER_PORT      poort op de host en in de container (7860)
+#   AI_WORKER_TOKEN  sleutel; leeg = geen. Gezet: ModLab moet MODLAB_AI_WORKER_TOKEN met dezelfde waarde hebben
+#   AI_WORKER_GPU    CUDA_VISIBLE_DEVICES in de container (0)
+#   NVIDIA_DEVICE    GPU-apparaat van de host (/dev/nvidia0)
+#   NVIDIA_LIB_DIR   map met libcuda.so.1 enz. op de host (/usr/lib/x86_64-linux-gnu)
+#   NVIDIA_SMI       pad naar nvidia-smi op de host (/usr/bin/nvidia-smi)
+#   MODELS_DIR       map met eigen modellen (.pth/.safetensors), alleen-lezen (./models)
+#   UPSCALE_TILE     tegelgrootte voor opschalen; lager bij weinig VRAM (512)
+services:
+  ai-worker:
+    image: ghcr.io/jonasz1996/modlab-ai-worker:${WORKER_VERSION:-1.0.0}
+    container_name: modlab-ai-worker
+    restart: unless-stopped
+    ports: ["${WORKER_PORT:-7860}:${WORKER_PORT:-7860}"]
+    devices:
+      - ${NVIDIA_DEVICE:-/dev/nvidia0}:/dev/nvidia0
+      - /dev/nvidiactl:/dev/nvidiactl
+      - /dev/nvidia-uvm:/dev/nvidia-uvm
+    volumes:
+      - ${MODELS_DIR:-./models}:/models/extra:ro
+      - ${NVIDIA_LIB_DIR:-/usr/lib/x86_64-linux-gnu}/libcuda.so.1:/usr/local/nvidia/lib64/libcuda.so.1:ro
+      - ${NVIDIA_LIB_DIR:-/usr/lib/x86_64-linux-gnu}/libnvidia-ml.so.1:/usr/local/nvidia/lib64/libnvidia-ml.so.1:ro
+      - ${NVIDIA_LIB_DIR:-/usr/lib/x86_64-linux-gnu}/libnvidia-ptxjitcompiler.so.1:/usr/local/nvidia/lib64/libnvidia-ptxjitcompiler.so.1:ro
+      - ${NVIDIA_LIB_DIR:-/usr/lib/x86_64-linux-gnu}/libnvidia-nvvm.so.4:/usr/local/nvidia/lib64/libnvidia-nvvm.so.4:ro
+      - ${NVIDIA_SMI:-/usr/bin/nvidia-smi}:/usr/bin/nvidia-smi:ro
+    environment:
+      WORKER_PORT: ${WORKER_PORT:-7860}
+      AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-}
+      UPSCALE_TILE: ${UPSCALE_TILE:-512}
+      CUDA_VISIBLE_DEVICES: ${AI_WORKER_GPU:-0}
+      LD_LIBRARY_PATH: /usr/local/nvidia/lib64
