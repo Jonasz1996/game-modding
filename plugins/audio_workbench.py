@@ -998,6 +998,12 @@ def register(app, C):
                             ent = {"part": part_, "role": role, "path": str(f_), "size": f_.stat().st_size}
                             if role == "Idle":
                                 ent["gain"] = ch[role].get("gain")
+                                ent["rpm"] = ch[role].get("rpm")
+                                ent["rel_db"] = ch[role].get("rel_db")
+                            else:
+                                ent["rpm_start"] = ch[role].get("rpm_start")
+                                ent["rpm_end"] = ch[role].get("rpm_end")
+                                ent["loops"] = len(ch[role].get("loops") or [])
                             item["sources"].append(ent)
             ri = d / "raw" / "index.json"
             if ri.is_file():
