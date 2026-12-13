@@ -1,0 +1,591 @@
+"""Automatische audiomod: van autocode tot klaargezette build + proefrun, zonder iets in de game te schrijven.
+
+Stappen (achtergrondtaak, voortgang via /api/autoaudio/jobs/{id}):
+  1. auto     — autogegevens uit de game-index; de lokale AI (optioneel) maakt er de echte auto/motor en
+                zoekopdrachten van (bv. TOY_SupraRZHE_98 -> "Toyota Supra MK4 RZ 2JZ-GTE"). Zonder AI: regels.
+  2. zoeken   — YouTube; video's van 1-10 min; AI (optioneel) beoordeelt de titels (stock/getuned/onboard/muziek),
+                anders trefwoordregels. Max. 3 video's verder.
+  3. ophalen  — downloaden + opnamescore (bestaande RPM-analyse) per video.
+  4. knippen  — beste Idle/Acc/Dec over alle video's; Acc/Dec alleen als genoeg cycli bruikbaar zijn (anders het
+                volgende alternatief), extra Acc/Dec-stukken als bronmateriaal, idle via 'beste loop'.
+  5. basis    — niet-versleutelde mediapc-bank van de auto als referentie (Exh), Eng/Int uit de game (XML).
+  6. bouwen   — 'Bouw naar eigen kopie' (Exh+Eng+Int, Stock/Street/Sport), zelfde endpoint als de UI.
+  7. controle — buildlog: bruikbare granules; proefrun van de installatie (dry_run, schrijft niets).
+  8. uitleg   — korte NL/EN-samenvatting (AI of sjabloon).
+Installeren doet de gebruiker zelf in FH6 Audio → Installeren (met back-up, game dicht).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import threading
+import time
+import uuid
+
+from fastapi import HTTPException, Request
+
+ID = "fh6_autoaudio"
+NAME = "Automatische audiomod"
+OPS = []
+
+MAX_VIDEOS = 3
+MIN_DUR, MAX_DUR = 60, 10 * 60      # langer: de opnamescore heeft dan >1,6 GB RAM nodig (CT 130 heeft 2 GB)
+MIN_USABLE = 8          # minimaal aantal bruikbare cycli voor een Acc/Dec-stuk
+MAX_EXTRA = 3
+LEVELS = ["Stock", "Street", "Sport"]
+STEPS = ["auto", "zoeken", "ophalen", "knippen", "basis", "bouwen", "controle", "uitleg"]
+STEP_EN = {"auto": "car", "zoeken": "search", "ophalen": "fetch + score", "knippen": "cut", "basis": "base bank",
+           "bouwen": "build", "controle": "check", "uitleg": "summary"}
+GOOD_WORDS = ("stock", "acceleration", "exhaust", "sound", "onboard", "pov", "cold start", "revving", "rev",
+              "launch", "drive", "autobahn", "idle", "start up", "startup", "review", "test")
+BAD_WORDS = ("straight pipe", "straightpipe", "decat", "tuned", "stage 2", "stage 3", "1000hp", "1000 hp", "hp ",
+             "big turbo", "single turbo", "swap", "compilation", "top 10", "vs ", " vs", "music", "song",
+             "remix", "asmr", "forza", "gran turismo", "assetto", "game", "gta", "rc ", "toy ", "lego", "crash",
+             "drift", "drag race", "dyno", "anti lag", "antilag", "flames", "backfire compilation", "stroker", "itb",
+             "turbo kit", "built engine", "race car", "racecar", "time attack")
+AFTERMARKET = ("taitec", "akrapovic", "armytrix", "fi exhaust", "capristo", "milltek", "remus", "tomei", "hks",
+               "apexi", "fujitsubo", "invidia", "borla", "magnaflow", "cat-back", "catback", "cat back", "muffler delete",
+               "downpipe", "resonator delete", "valvetronic", "ipe ", "innotech", "eisenmann", "supersprint")
+WISH_EN = {"origineel": "stock", "standaard": "stock", "rauw": "raw", "luid": "loud", "stil": "quiet",
+           "knetters": "pops crackles", "ploffen": "pops", "uitlaat": "exhaust", "stationair": "idle"}
+MAKE_ALIAS = {"honda": ["acura"], "acura": ["honda"], "nissan": ["datsun", "infiniti"], "datsun": ["nissan"],
+              "mazda": ["eunos"], "toyota": ["lexus"], "volkswagen": ["vw"], "mercedes": ["amg", "benz"],
+              "chevrolet": ["chevy"]}
+PREF_CHANNELS = ("autotopnl", "automann-tv", "speedhaus", "supercar fails", "car sound", "carsound")
+CYL_RE = re.compile(r"_(?:[A-Z]*?)(I|V|F|W|H|R)(\d{1,2})(?=[A-Z_])")
+
+
+def cyl_from(*names):
+    for n in names:
+        m = CYL_RE.search("_" + str(n or "") + "_")
+        if m:
+            c = int(m.group(2))
+            if 1 <= c <= 16:
+                return c
+    return None
+
+
+def car_name(code, makes):
+    parts = str(code).split("_")
+    make = makes.get(parts[0].upper(), parts[0])
+    model = " ".join(re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Za-z])(?=\d{3,})", " ", p) for p in parts[1:-1] or parts[1:])
+    year = parts[-1] if len(parts) > 2 and re.fullmatch(r"\d{2}", parts[-1]) else ""
+    yr = ("20" if year and int(year) < 50 else "19") + year if year else ""
+    return make, " ".join(x for x in (make, model, yr) if x)
+
+
+def wish_en(wish):
+    """Nederlandse wensen naar zoekwoorden ('origineel' -> 'stock'); onbekende woorden vallen weg."""
+    out = []
+    for w in re.findall(r"[a-zà-ÿ]+", (wish or "").lower()):
+        if w in WISH_EN and WISH_EN[w] not in out:
+            out.append(WISH_EN[w])
+    return " ".join(out)
+
+
+def rule_queries(make, name, wish=""):
+    base = re.sub(r"\b(19|20)\d\d\b", "", name).strip()
+    year = (re.search(r"\b(19|20)\d\d\b", name) or [""])[0]
+    w = wish_en(wish)
+    q = [f"{base} {year} stock exhaust sound acceleration".replace("  ", " "),
+         f"{base} cold start revving", f"{base} onboard POV"]
+    if w and w != "stock":
+        q.insert(1, f"{base} {w} exhaust"[:100])
+    return q[:3]
+
+
+def title_score(r, make_words, wish="", year=None):
+    """Trefwoordregels voor een zoekresultaat (0..10). Hoger = beter bruikbaar als motoropname van een stockauto."""
+    t = f" {(r.get('title') or '').lower()} "
+    ch = (r.get("channel") or "").lower()
+    s = 5.0
+    if make_words and not any(w in t for w in make_words):
+        s -= 4
+    s += 0.6 * sum(w in t for w in GOOD_WORDS)
+    s -= 2.0 * sum(w in t for w in BAD_WORDS)
+    s -= 2.5 * sum(w in t for w in AFTERMARKET)          # aftermarket-uitlaat = niet origineel
+    if year:
+        ys = [int(y) for y in re.findall(r"\b((?:19|20)\d\d)\b", t)]
+        if ys:
+            s += 1.0 if any(abs(y - year) <= 3 for y in ys) else (-3.0 if all(abs(y - year) > 6 for y in ys) else 0)
+        if year < 2010 and re.search(r"\b(new|nieuwe?|20(1[5-9]|2\d)|hybrid)\b", t):
+            s -= 2.0                 # nieuwe generatie van een oude naam (bv. NSX 2016 i.p.v. 1992)
+    if re.search(r"\b\d{3,4}\s?(hp|ps|pk|bhp)\b", t) and "stock" not in t:
+        s -= 2.5                     # "1239HP" = zwaar getuned
+    if any(c in ch for c in PREF_CHANNELS):
+        s += 1.5
+    d = r.get("dur") or 0
+    if d and (d < MIN_DUR or d > MAX_DUR):
+        s -= 10
+    w = wish_en(wish)
+    if w and any(x in t for x in w.split()):
+        s += 0.5
+    return max(0.0, min(10.0, s))
+
+
+def pick_segments(scores, cyl):
+    """Uit de opnamescores per rol de kandidaten (beste eerst) over alle opnames heen.
+    scores: [{"path", "res"}]. Geeft {role: [ {path, start, end, rpm_start, rpm_end, score, usable}... ]}."""
+    out = {"Acc": [], "Dec": [], "Idle": []}
+    for sc in scores:
+        roles = (sc.get("res") or {}).get("roles") or {}
+        w = 0.5 + float(sc.get("total") if sc.get("total") is not None else 10) / 20   # titeloordeel weegt mee
+        for role in ("Acc", "Dec", "Idle"):
+            r = roles.get(role)
+            if not r:
+                continue
+            for k, cand in enumerate([r] + list(r.get("alts") or [])):
+                if cand.get("start") is None or cand.get("end") is None:
+                    continue
+                out[role].append({"path": sc["path"], "start": float(cand["start"]), "end": float(cand["end"]),
+                                  "rpm_start": cand.get("rpm_start"), "rpm_end": cand.get("rpm_end"),
+                                  "rpm": cand.get("rpm"), "score": w * float(cand.get("score") or 0),
+                                  "usable": (cand.get("usable") or {}).get("n"), "alt": k, "title": sc.get("title")})
+        low = roles.get("AccLow")
+        if low and low.get("start") is not None:
+            out.setdefault("AccLow", []).append({"path": sc["path"], "start": float(low["start"]),
+                                                 "end": float(low["end"]), "score": w * float(low.get("score") or 0),
+                                                 "rpm_start": low.get("rpm_start"), "rpm_end": low.get("rpm_end")})
+    for role in out:
+        out[role].sort(key=lambda c: -c["score"])
+    return out
+
+
+def overlaps(a, b):
+    return a["path"] == b["path"] and a["start"] < b["end"] and b["start"] < a["end"]
+
+
+def parse_build_log(log):
+    """'[Exh Acc] 94/273 granules bruikbaar, bereik 1717-6167 rpm' -> {"Exh Acc": {...}} + afwijkende loops."""
+    out = {}
+    for m in re.finditer(r"\[(\w+) (Acc|Dec)\] (\d+)/(\d+) granules bruikbaar, bereik (\d+)-(\d+) rpm", log or ""):
+        out[f"{m.group(1)} {m.group(2)}"] = {"n": int(m.group(3)), "of": int(m.group(4)),
+                                             "lo": int(m.group(5)), "hi": int(m.group(6))}
+    odd = re.findall(r"\[(\w+)\] ! (\d+) loop\(s\) nog afwijkend", log or "")
+    return {"granules": out, "odd": {p: int(n) for p, n in odd}}
+
+
+def llm_json(ask, system, user):
+    from plugins.ai_core import extract_json
+    return extract_json(ask(system, user))
+
+
+def ai_car(ask, info, wish):
+    sys_ = ("You identify real cars behind Forza Horizon 6 car codes for finding engine sound recordings. "
+            "Answer ONLY with JSON: {\"model\": real make + model + generation/trim, \"engine\": engine code and "
+            "type (e.g. '2JZ-GTE inline-6 twin-turbo'), \"cylinders\": number, \"aspiration\": one of "
+            "na/turbo/biturbo/supercharged/electric, \"queries\": [3 YouTube search strings for a STOCK car: make, "
+            "model, engine, and words like exhaust, acceleration, onboard, cold start], \"avoid\": [words that mark "
+            "tuned or wrong videos]}. The bank names and burble/backfire presets hint at layout and origin; "
+            "a bank name like I6TC = inline-6 turbo, V8NM = V8 naturally aspirated, RST = recorded sound.")
+    user = json.dumps({"code": info["code"], "name_from_code": info["name"], "year": info.get("year"),
+                       "banks": info.get("banks"), "props": info.get("props"), "wish": wish}, ensure_ascii=False)
+    j = llm_json(ask, sys_, user)
+    if not isinstance(j, dict):
+        raise ValueError("geen JSON-object")
+    return j
+
+
+def ai_rank(ask, model, results, wish):
+    sys_ = ("You judge YouTube videos as source material for a STOCK engine sound mod of the given car. Answer ONLY "
+            "with JSON: {\"ranked\": [{\"id\": video id, \"score\": 0-10, \"why\": short}]}. High: the right car, "
+            "stock or near-stock exhaust, clear engine sound, acceleration/onboard/revving/cold start, little talking "
+            "or music. Low: other car, heavily tuned (big hp numbers, straight pipe, swaps), games, compilations, "
+            "music.")
+    lst = [{"id": r["id"], "title": r.get("title"), "channel": r.get("channel"), "minutes": round((r.get("dur") or 0) / 60, 1)}
+           for r in results[:15]]
+    j = llm_json(ask, sys_, json.dumps({"car": model, "wish": wish, "videos": lst}, ensure_ascii=False))
+    out = {}
+    for x in (j or {}).get("ranked") or []:
+        if isinstance(x, dict) and x.get("id"):
+            try:
+                out[str(x["id"])] = (max(0.0, min(10.0, float(x.get("score")))), str(x.get("why") or "")[:160])
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+def ai_summary(ask, facts):
+    sys_ = ("Write a short summary of an automatically built engine sound mod for the user. Answer ONLY with JSON: "
+            "{\"nl\": 2-4 Dutch sentences, \"en\": the same in English}. Mention the recording used, what is good and "
+            "the weak point (rpm range or loops corrected), and that installing is one click in FH6 Audio → Install.")
+    j = llm_json(ask, sys_, json.dumps(facts, ensure_ascii=False)[:6000])
+    if not isinstance(j, dict) or not j.get("nl"):
+        raise ValueError("geen samenvatting")
+    return {"nl": str(j["nl"])[:900], "en": str(j.get("en") or "")[:900]}
+
+
+def template_summary(f):
+    g = f.get("granules") or {}
+    acc, dec = g.get("Exh Acc"), g.get("Exh Dec")
+    nl = (f"Gebouwd voor {f['car']} uit '{f['acc_title']}'. "
+          + (f"Acc: {acc['n']}/{acc['of']} granules bruikbaar ({acc['lo']}-{acc['hi']} rpm). " if acc else "")
+          + (f"Dec: {dec['n']}/{dec['of']} ({dec['lo']}-{dec['hi']} rpm). " if dec else "")
+          + "Installeren: FH6 Audio → Installeren (met back-up, game dicht).")
+    en = (f"Built for {f['car']} from '{f['acc_title']}'. "
+          + (f"Acc: {acc['n']}/{acc['of']} granules usable ({acc['lo']}-{acc['hi']} rpm). " if acc else "")
+          + (f"Dec: {dec['n']}/{dec['of']} ({dec['lo']}-{dec['hi']} rpm). " if dec else "")
+          + "Install: FH6 Audio → Install (with backup, game closed).")
+    return {"nl": nl, "en": en}
+
+
+class Stop(Exception):
+    pass
+
+
+def register(app, C):
+    root = C.DATA / "autoaudio"
+    root.mkdir(parents=True, exist_ok=True)
+    jobs = {}
+    lock = threading.Lock()
+    state = {"loop": None}
+
+    def fn(path, method="POST"):
+        for r in app.routes:
+            if getattr(r, "path", None) == path and method in getattr(r, "methods", ()):
+                return r.endpoint
+        raise HTTPException(503, f"{path} niet beschikbaar")
+
+    def run_async(coro):
+        loop = state["loop"]
+        if loop is None or loop.is_closed() or not loop.is_running():
+            return asyncio.run(coro)
+        return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=900)
+
+    def save(j):
+        (root / f"{j['id']}.json").write_text(json.dumps(j, indent=1, ensure_ascii=False))
+
+    def load_job(jid):
+        if jid in jobs:
+            return jobs[jid]
+        if not re.fullmatch(r"[0-9a-f]{12}", jid or ""):
+            raise HTTPException(400, "ongeldig id")
+        f = root / f"{jid}.json"
+        if not f.is_file():
+            raise HTTPException(404, "taak niet gevonden")
+        return json.loads(f.read_text())
+
+    def ask_fn():
+        hook = getattr(C, "ai", None)
+        a = getattr(hook, "ask", None) if hook else None
+        if not a:
+            return None
+        return lambda s, u: a("audio", s, u)
+
+    def run(j):
+        def step(name, msg_nl, msg_en=None, done=False):
+            if j.get("cancel"):
+                raise Stop()
+            j["step"] = name
+            j["log"].append({"t": time.time(), "step": name, "nl": msg_nl, "en": msg_en or msg_nl})
+            if done:
+                j["done_steps"].append(name)
+            save(j)
+
+        def try_ai(what, f, *a):
+            if not j["use_ai"]:
+                return None
+            ask = ask_fn()
+            if not ask:
+                return None
+            try:
+                r = f(ask, *a)
+                j["ai_used"].append(what)
+                return r
+            except Exception as e:
+                d = getattr(e, "detail", None) or str(e)
+                step(j["step"], f"AI ({what}) niet gebruikt: {str(d)[:160]}; regels gebruikt",
+                     f"AI ({what}) not used: {str(d)[:160]}; rules used")
+                return None
+
+        try:
+            from plugins.fh6_cars import MAKES
+            code = j["code"]
+            # 1. auto -------------------------------------------------------
+            step("auto", f"auto {code} opzoeken", f"looking up car {code}")
+            car = fn("/api/cars/{code}", "GET")(code)
+            make, name = car_name(code, MAKES)
+            ym = re.search(r"\b((?:19|20)\d\d)\b", name)
+            year = int(ym.group(1)) if ym else None
+            banks = {k: car.get(k) for k in car if re.fullmatch(r"(Engine|Exhaust|Intake)_(Stock|Street|Sport|Race)", k)}
+            cyl = cyl_from(*banks.values()) or car.get("cyl")
+            info = {"code": code, "name": name, "banks": banks, "props": car.get("props")}
+            aic = try_ai("auto", ai_car, info, j["wish"]) or {}
+            model = str(aic.get("model") or name)[:80]
+            mw = [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9-]+", make)] or [make.lower()]
+            mw += [a for w in list(mw) for a in MAKE_ALIAS.get(w, [])]
+            queries = [q for q in (aic.get("queries") or []) if isinstance(q, str) and any(w in q.lower() for w in mw)][:3]
+            if not queries:
+                queries = rule_queries(make, name, j["wish"])
+            try:
+                ai_cyl = int(aic.get("cylinders") or 0)
+            except (TypeError, ValueError):
+                ai_cyl = 0
+            if not cyl and 1 <= ai_cyl <= 16:
+                cyl = ai_cyl
+            cyl = cyl or 8
+            j["car"] = {"code": code, "name": name, "model": model, "engine": str(aic.get("engine") or "")[:80],
+                        "cyl": cyl, "banks": banks, "queries": queries}
+            engine_type = "diesel" if str(car.get("fuel") or "").upper().startswith("D") else "petrol"
+            step("auto", f"{model} · {cyl} cilinders · zoekt: " + " | ".join(queries),
+                 f"{model} · {cyl} cylinders · searching: " + " | ".join(queries), done=True)
+
+            # 2. zoeken -----------------------------------------------------
+            yt = fn("/api/youtube/search", "GET")
+            seen, results = set(), []
+            for q in queries:
+                try:
+                    res = yt(q=q, n=10).get("results") or []
+                except HTTPException as e:
+                    step("zoeken", f"zoeken '{q}' mislukt: {e.detail}", f"search '{q}' failed: {e.detail}")
+                    continue
+                for r in res:
+                    if r["id"] not in seen:
+                        seen.add(r["id"])
+                        results.append(r)
+            results = [r for r in results if not r.get("dur") or MIN_DUR <= r["dur"] <= MAX_DUR]
+            if not results:
+                raise HTTPException(404, "geen bruikbare video's gevonden (1-10 min)")
+            for r in results:
+                r["rule"] = title_score(r, mw, j["wish"], year)
+            results.sort(key=lambda r: -r["rule"])
+            ranked = try_ai("titels", ai_rank, model, results[:15], j["wish"]) or {}
+            for r in results:
+                a = ranked.get(r["id"])
+                r["ai"], r["why"] = (a if a else (None, ""))
+                r["total"] = r["rule"] if r["ai"] is None else 0.4 * r["rule"] + 0.6 * r["ai"]
+            results.sort(key=lambda r: -r["total"])
+            pick = [r for r in results if r["total"] >= 3][:j["max_videos"]] or results[:1]
+            j["videos"] = [{k: r.get(k) for k in ("id", "title", "channel", "dur", "rule", "ai", "why", "total")}
+                           for r in results[:10]]
+            step("zoeken", f"{len(results)} video's, gekozen: " + " | ".join((r.get('title') or '')[:50] for r in pick),
+                 f"{len(results)} videos, picked: " + " | ".join((r.get('title') or '')[:50] for r in pick), done=True)
+
+            # 3. ophalen + score -------------------------------------------
+            fetch, score = fn("/api/youtube/fetch"), fn("/api/recsearch/score")
+            scores = []
+            for r in pick:
+                step("ophalen", f"downloaden: {(r.get('title') or '')[:60]}", f"downloading: {(r.get('title') or '')[:60]}")
+                try:
+                    got = fetch({"id": r["id"]})
+                    res = score({"path": got["path"], "cyl": cyl, "engine": engine_type})
+                except HTTPException as e:
+                    step("ophalen", f"overgeslagen: {e.detail}", f"skipped: {e.detail}")
+                    continue
+                scores.append({"path": got["path"], "res": res, "title": got.get("title") or r.get("title"), "total": r["total"],
+                               "url": got.get("url"), "channel": got.get("channel")})
+                step("ophalen", f"score {res.get('summary')}", f"score {res.get('summary')}")
+            if not scores:
+                raise HTTPException(502, "geen enkele video kon worden opgehaald en gescoord")
+            j["scores"] = [{"title": s["title"], "url": s["url"], "summary": s["res"].get("summary")} for s in scores]
+            step("ophalen", f"{len(scores)} opname(s) gescoord", f"{len(scores)} recording(s) scored", done=True)
+
+            # 4. knippen ----------------------------------------------------
+            region = fn("/api/audio/analyze-region")
+            cands = pick_segments(scores, cyl)
+
+            def analyse(c):
+                a = region({"path": c["path"], "start": c["start"], "end": c["end"], "cyl": cyl, "engine": engine_type})
+                return {**c, "rpm_start": a["rpm_start"], "rpm_end": a["rpm_end"], "guide": a.get("guide"),
+                        "usable": (a.get("usable") or {}).get("n") or 0, "usable_info": a.get("usable")}
+
+            chosen = {}
+            for role in ("Acc", "Dec"):
+                main, extras = None, []
+                for c in cands[role]:
+                    try:
+                        a = analyse(c)
+                    except HTTPException:
+                        continue
+                    if main is None:
+                        if a["usable"] >= MIN_USABLE and a["rpm_start"] and a["rpm_end"]:
+                            main = a
+                    elif len(extras) < MAX_EXTRA and a["usable"] >= 4 and not overlaps(a, main) \
+                            and not any(overlaps(a, e) for e in extras):
+                        extras.append(a)
+                    if main and len(extras) >= MAX_EXTRA:
+                        break
+                if not main:
+                    raise HTTPException(422, f"geen bruikbaar {role}-stuk gevonden (minder dan {MIN_USABLE} bruikbare cycli)")
+                if role == "Acc":
+                    for c in cands.get("AccLow") or []:
+                        if not overlaps(c, main) and not any(overlaps(c, e) for e in extras):
+                            try:
+                                a = analyse(c)
+                            except HTTPException:
+                                continue
+                            if a["usable"] >= 4:
+                                extras.insert(0, a)
+                            break
+                chosen[role] = {"main": main, "extra": extras[:MAX_EXTRA]}   # rustige optrekker (AccLow) eerst
+            idle = None
+            best_loop = fn("/api/audio/best-idle-loop")
+            for c in cands["Idle"][:3]:
+                try:
+                    b = best_loop({"path": c["path"], "start": c["start"], "end": c["end"], "cyl": cyl, "engine": engine_type})
+                    idle = {"path": c["path"], "start": b["start"], "end": b["end"],
+                            "rpm": int(b.get("rpm_median") or c.get("rpm") or 850), "title": c.get("title")}
+                    break
+                except HTTPException:
+                    continue
+            split = fn("/api/audio/split")
+            by_src = {}
+            for role in ("Acc", "Dec"):
+                for k, c in enumerate([chosen[role]["main"]] + chosen[role]["extra"]):
+                    by_src.setdefault(c["path"], []).append((role, k, c))
+            if idle:
+                by_src.setdefault(idle["path"], []).append(("Idle", 0, idle))
+            files = {}
+            for src, segs in by_src.items():
+                body = {"source": src, "segments": [{"name": f"{r}{'X' + str(k) if k else ''}", "start": c["start"],
+                                                     "end": c["end"]} for r, k, c in segs]}
+                res = split(body)
+                for r, k, c in segs:
+                    files[(r, k)] = res[f"{r}{'X' + str(k) if k else ''}"]["path"]
+
+            def src(role):
+                m = chosen[role]["main"]
+                return {"path": files[(role, 0)], "rpm_start": round(m["rpm_start"]), "rpm_end": round(m["rpm_end"]),
+                        "num_loops": 16, "guide": m.get("guide"),
+                        "extra": [{"path": files[(role, k + 1)], "rpm_start": round(e["rpm_start"]),
+                                   "rpm_end": round(e["rpm_end"]), "guide": e.get("guide")}
+                                  for k, e in enumerate(chosen[role]["extra"])]}
+            sources = {"Acc": src("Acc"), "Dec": src("Dec")}
+            if idle:
+                sources["Idle"] = {"path": files[("Idle", 0)], "rpm": idle["rpm"], "cycles": 32, "gain": 2.0}
+            j["cuts"] = {r: {"title": chosen[r]["main"].get("title"), "start": chosen[r]["main"]["start"],
+                             "end": chosen[r]["main"]["end"], "rpm": [round(chosen[r]["main"]["rpm_start"]),
+                                                                       round(chosen[r]["main"]["rpm_end"])],
+                             "usable": chosen[r]["main"]["usable"], "extra": len(chosen[r]["extra"])}
+                         for r in ("Acc", "Dec")}
+            if idle:
+                j["cuts"]["Idle"] = {"title": idle["title"], "start": idle["start"], "end": idle["end"], "rpm": idle["rpm"]}
+            step("knippen", "Acc {a[rpm][0]}→{a[rpm][1]} rpm ({a[usable]} cycli) · Dec {d[rpm][0]}→{d[rpm][1]} ({d[usable]})"
+                 .format(a=j["cuts"]["Acc"], d=j["cuts"]["Dec"]) + (f" · Idle {idle['rpm']} rpm" if idle else " · geen idle"),
+                 "Acc {a[rpm][0]}→{a[rpm][1]} rpm ({a[usable]} cycles) · Dec {d[rpm][0]}→{d[rpm][1]} ({d[usable]})"
+                 .format(a=j["cuts"]["Acc"], d=j["cuts"]["Dec"]) + (f" · Idle {idle['rpm']} rpm" if idle else " · no idle"),
+                 done=True)
+
+            # 5. basis ------------------------------------------------------
+            imp = fn("/api/workbench/import-car")
+            parts = car.get("parts") or []
+            exh = [p for p in parts if "Exhaust" in (p.get("channels") or [])]
+            pref = sorted(exh, key=lambda p: (0 if "mediapc" in (p.get("zip") or {}) else 1,
+                                              0 if "Stock" in (p.get("levels") or []) else 1))
+            ref_name = pref[0]["name"] if pref else banks.get("Exhaust_Stock")
+            ref_tree = "mediapc" if pref and "mediapc" in (pref[0].get("zip") or {}) else None
+            got = run_async(imp({"code": code, "engine": ref_name, "tree": ref_tree}))
+            ref_id = got["bank"]["id"]
+            j["base"] = {"Exh": ref_name, "xml_only": got.get("xml_only"), "note": got.get("note")}
+            for ch, part in (("Engine", "Eng"), ("Intake", "Int")):
+                bn = banks.get(f"{ch}_Stock")
+                if bn:
+                    try:
+                        g2 = run_async(imp({"code": code, "engine": bn}))
+                        j["base"][part] = bn + (" (alleen XML)" if g2.get("xml_only") else "")
+                    except HTTPException as e:
+                        j["base"][part] = f"{bn}: {e.detail}"
+            # import-car overschrijft de auto-assets met de laatst geïmporteerde: Exh-basis opnieuw als laatste
+            got = run_async(imp({"code": code, "engine": ref_name, "tree": ref_tree}))
+            ref_id = got["bank"]["id"]
+            step("basis", f"referentie {ref_name}" + (" (met samples)" if not got.get("xml_only") else " (alleen XML)"),
+                 f"reference {ref_name}" + (" (with samples)" if not got.get("xml_only") else " (XML only)"), done=True)
+
+            # 6. bouwen -----------------------------------------------------
+            raw = [{"path": s["path"], "label": (s["title"] or "")[:60], "kind": "youtube", "url": s["url"],
+                    "title": s["title"], "channel": s["channel"], "query": queries[0]} for s in scores]
+            body = {"name": code, "part": "Exh", "vehicle": code, "cyl": cyl, "peak_db": -3, "ingame": True,
+                    "reference_id": ref_id, "levels": LEVELS, "sources": sources, "own_copy": True,
+                    "parts": [{"part": "Eng", "sources": json.loads(json.dumps(sources))},
+                              {"part": "Int", "sources": json.loads(json.dumps(sources))}],
+                    "raw": raw}
+            b = run_async(fn("/api/workbench/build")(body))
+            bid = b.get("id") or b.get("job_id")
+            j["build_job"] = bid
+            step("bouwen", f"build {bid} gestart", f"build {bid} started")
+            getjob = fn("/api/jobs/{jid}", "GET")
+            t0 = time.time()
+            while True:
+                if j.get("cancel"):
+                    raise Stop()
+                row = getjob(bid)
+                if row.get("status") not in ("running", "queued", "pending"):
+                    break
+                if time.time() - t0 > 1800:
+                    raise HTTPException(504, "build duurt langer dan 30 min")
+                time.sleep(5)
+            if row.get("status") != "done":
+                raise HTTPException(500, f"build {bid} eindigde met status {row.get('status')}")
+            step("bouwen", f"build {bid} klaar", f"build {bid} done", done=True)
+
+            # 7. controle ---------------------------------------------------
+            pl = parse_build_log(row.get("log") or "")
+            j["quality"] = pl
+            dry = fn("/api/game/install")({"job_id": bid, "dry_run": True})
+            j["install_plan"] = {k: dry.get(k) for k in ("files", "effect", "manifest_note", "source")
+                                 if k in dry} or {"raw": str(dry)[:1500]}
+            acc = pl["granules"].get("Exh Acc")
+            step("controle", ("proefrun ok, niets geschreven" + (f" · Acc {acc['n']}/{acc['of']} granules" if acc else "")),
+                 ("dry run ok, nothing written" + (f" · Acc {acc['n']}/{acc['of']} granules" if acc else "")), done=True)
+
+            # 8. uitleg -----------------------------------------------------
+            facts = {"car": model, "acc_title": j["cuts"]["Acc"]["title"], "dec_title": j["cuts"]["Dec"]["title"],
+                     "idle_title": (j["cuts"].get("Idle") or {}).get("title"), "cuts": j["cuts"],
+                     "granules": pl["granules"], "loops_corrected": pl["odd"], "base": j["base"]}
+            j["summary"] = try_ai("uitleg", ai_summary, facts) or template_summary(facts)
+            step("uitleg", "klaar: installeren kan in FH6 Audio → Installeren", "done: install in FH6 Audio → Install",
+                 done=True)
+            j["state"] = "done"
+        except Stop:
+            j["state"] = "cancelled"
+        except HTTPException as e:
+            j["state"], j["error"] = "error", str(e.detail)
+        except Exception as e:
+            j["state"], j["error"] = "error", f"{type(e).__name__}: {str(e)[:300]}"
+        j["finished"] = time.time()
+        save(j)
+
+    @app.post("/api/autoaudio/start")
+    async def start(body: dict, request: Request):
+        state["loop"] = asyncio.get_running_loop()
+        code = str(body.get("code") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9]+_[A-Za-z0-9_]+", code):
+            raise HTTPException(400, "kies een auto (autocode)")
+        await asyncio.to_thread(fn("/api/cars/{code}", "GET"), code)   # 404 als de auto niet bestaat
+        with lock:
+            if any(x.get("state") == "running" for x in jobs.values()):
+                raise HTTPException(409, "er loopt al een automatische audiomod")
+            jid = uuid.uuid4().hex[:12]
+            j = {"id": jid, "code": code, "wish": str(body.get("wish") or "")[:200], "state": "running",
+                 "use_ai": bool(body.get("use_ai", True)),
+                 "max_videos": max(1, min(int(body.get("max_videos") or MAX_VIDEOS), 5)),
+                 "created": time.time(), "step": None, "done_steps": [], "log": [], "ai_used": [], "steps": STEPS}
+            jobs[jid] = j
+        save(j)
+        threading.Thread(target=run, args=(j,), daemon=True).start()
+        return {"id": jid}
+
+    @app.get("/api/autoaudio/jobs")
+    def listing():
+        out = []
+        for f in sorted(root.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:20]:
+            try:
+                d = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            d = jobs.get(d["id"], d)
+            out.append({k: d.get(k) for k in ("id", "code", "state", "step", "created", "finished", "build_job", "error")})
+        return out
+
+    @app.get("/api/autoaudio/jobs/{jid}")
+    def get(jid: str):
+        return {**load_job(jid), "step_en": STEP_EN}
+
+    @app.post("/api/autoaudio/jobs/{jid}/cancel")
+    def cancel(jid: str):
+        j = load_job(jid)
+        if j.get("state") != "running":
+            raise HTTPException(400, "taak loopt niet")
+        j["cancel"] = True
+        return {"ok": True}

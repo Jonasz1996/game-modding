@@ -349,6 +349,22 @@ def register(app, C):
             finally:
                 Q.gpu_lock.release()
 
+    def ask(plugin, system, user, timeout=300):
+        """Voor andere plugins (fh6_autoaudio): één LLM-vraag via dezelfde GPU-poort als de wachtrij (venster,
+        VRAM-check, één taak tegelijk). Gooit HTTPException(503) als AI nu niet kan; de aanroeper valt dan terug."""
+        p = load()["plugins"].get(plugin) or {}
+        if not p.get("enabled", True):
+            raise HTTPException(503, "AI staat uit voor " + plugin)
+        cloud = (p.get("provider") or "ollama") == "cloud"
+        ok, _ = ready({"target": "cloud" if cloud else "ollama", "kind": "audio"})
+        if not ok:
+            raise HTTPException(503, "AI niet bereikbaar")
+        if cloud:
+            return llm_for(plugin)(system, user)
+        with Hook.gpu_gate(plugin, timeout=timeout):
+            return llm_for(plugin)(system, user)
+
+    Hook.ask = staticmethod(ask)
     Hook.queue = Q
     C.ai = Hook()
 
