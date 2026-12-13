@@ -957,7 +957,10 @@ def register(app, C):
                           for e in entries]}
         if body.get("dry_run", True):
             return {"dry_run": True, **plan, "game_running": G.game_running(f)}
-        return {"dry_run": False, **plan, **write_loose(entries, f"branding: video's ({len(names)})")}
+        res = write_loose(entries, f"branding: video's ({len(names)})")
+        if getattr(C, "owncopy_register", None):
+            C.owncopy_register("video", sorted({e["key"] for e in entries}), body.get("origin") or "logo's & laadschermen")
+        return {"dry_run": False, **plan, **res}
 
     @app.post("/api/branding/video/uninstall")
     def video_uninstall(body: dict):
@@ -966,6 +969,42 @@ def register(app, C):
                                           sorted({x["key"] for x in inst.values() if x.get("kind") == "video"}))]
         return remove_loose([t for n in names for t in vtargets(n)], "branding: video's terugzetten",
                             body.get("dry_run", True))
+
+    # ------------------------------------------------------------------ V3: Mijn eigen kopieën (soort video)
+    def oc_list():
+        groups = {}
+        for x in installed().values():
+            if x.get("kind") == "video":
+                groups.setdefault(x["key"], []).append(x)
+        out = []
+        for name, xs in sorted(groups.items(), key=lambda kv: kv[0].lower()):
+            nl, _en = video_label(name)
+            out.append({"id": name, "name": f"{name}.bk2" + (f" ({nl})" if nl else ""), "names": [name],
+                        "files": [x["target"] for x in xs], "size": sum(x.get("size") or 0 for x in xs),
+                        "when": max(x.get("installed") or 0 for x in xs), "actions": ["revert"],
+                        "note": "terugzetten = de game speelt weer de originele video"})
+        return out
+
+    def oc_revert(name, dry_run=True, **_):
+        res = video_uninstall({"names": [name], "dry_run": dry_run})
+        if not dry_run:
+            res["names"] = [name]
+        return res
+
+    if getattr(C, "owncopy_handler", None):
+        C.owncopy_handler("video", list=oc_list, revert=oc_revert)
+
+    # voor fh6_quickstart (Snelstart) en fh6_hud (HUD- en knop-iconen)
+    C.branding_videos = videos
+    C.branding_video_stage = video_stage
+    C.branding_video_unstage = video_unstage
+    C.branding_video_install = video_install
+    C.branding_video_uninstall = video_uninstall
+    C.branding_installed = installed
+    C.branding_zips = zips
+    C.branding_targets_for = targets_for
+    C.branding_texture_install = texture_install
+    C.branding_texture_uninstall = texture_uninstall
 
     # ------------------------------------------------------------------ overzicht
     @app.get("/api/branding/status")

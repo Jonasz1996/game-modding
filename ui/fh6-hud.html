@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · FH6 HUD- en knop-iconen</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1400px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:7px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.tabs button.on{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.tile{background:#0d0b12;border:1px solid var(--line);border-radius:8px;padding:6px;position:relative}
+.tile.sel{border-color:var(--ac)}.tile.staged{box-shadow:inset 0 0 0 1px var(--warn)}.tile.installed{box-shadow:inset 0 0 0 2px var(--ok)}
+.pair{display:flex;gap:4px;align-items:center}.pair img{width:76px;height:76px;object-fit:contain;display:block;border-radius:5px}
+.chk{background-image:linear-gradient(45deg,#2a2735 25%,transparent 25%,transparent 75%,#2a2735 75%),linear-gradient(45deg,#2a2735 25%,transparent 25%,transparent 75%,#2a2735 75%);background-size:12px 12px;background-position:0 0,6px 6px}
+.tile .n{font-size:11px;word-break:break-all;line-height:1.3;margin-top:4px}.tile select{width:100%;padding:3px;margin-top:4px;font-size:12px}
+.tile input[type=checkbox]{position:absolute;top:6px;right:6px}
+.badge{white-space:nowrap;font-size:10px;border-radius:8px;padding:0 6px;margin-left:4px}.b-st{background:#4a3c14;color:var(--warn)}.b-in{background:#1f3d1b;color:var(--ok)}
+.presets button{margin:2px}
+.sl label{display:inline-flex;gap:6px;align-items:center;margin-right:14px}.sl input[type=range]{width:130px;padding:0}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
+.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
+details summary{cursor:pointer}
+.glyphs img{width:36px;height:36px;margin:2px;background:#3b4a5c;border-radius:6px}
+</style></head><body><main>
+<div class="top"><div><h1>🎮 <span data-i18n="title"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
+<div class="row"><a href="/fh6.html" data-i18n="backHub"></a><a href="/fh6-branding.html">🏷️ <span data-i18n="branding"></span></a><a href="/fh6-mycopies.html">🗂️ <span data-i18n="copies"></span></a><span id="langsw"></span></div></div>
+
+<details class="section"><summary><b data-i18n="howTitle"></b></summary><div data-i18n-html="howBody" style="margin-top:8px"></div></details>
+
+<div class="section"><div class="row"><button id="bscan" class="pri" data-i18n="scan"></button><button id="brescan" data-i18n="rescan"></button><span id="scaninfo" class="muted"></span></div></div>
+
+<div class="tabs" id="tabs"><button data-tab="buttons" class="on" data-i18n="tButtons"></button><button data-tab="hud" data-i18n="tHud"></button></div>
+
+<div id="tab-buttons">
+ <div class="section">
+  <div class="row"><span data-i18n="style"></span><select id="style"></select><span class="glyphs" id="glyphs"></span></div>
+  <div class="row" style="margin-top:8px">
+   <button id="bguess" data-i18n="selGuess"></button><button id="bnone" data-i18n="selNone"></button>
+   <input id="bflt" data-i18n-ph="filterPh" style="flex:1;min-width:180px"><label class="row" style="gap:4px"><input type="checkbox" id="bonly"><span data-i18n="onlyGuess"></span></label>
+  </div>
+  <div class="muted" id="bcount" style="margin-top:6px"></div>
+ </div>
+ <div class="grid" id="bgrid"></div>
+</div>
+
+<div id="tab-hud" style="display:none">
+ <div class="section">
+  <div class="presets" id="presets"></div>
+  <div class="sl" style="margin-top:8px">
+   <label><span data-i18n="tint"></span><input type="color" id="tint" value="#ffffff" style="padding:0;width:38px;height:28px"><input type="range" id="amount" min="0" max="1" step="0.05" value="0"><span id="vamount"></span></label>
+   <label><span data-i18n="hue"></span><input type="range" id="hue" min="-180" max="180" step="5" value="0"><span id="vhue"></span></label>
+   <label><span data-i18n="sat"></span><input type="range" id="sat" min="0" max="2" step="0.05" value="1"><span id="vsat"></span></label>
+   <label><span data-i18n="bright"></span><input type="range" id="bright" min="0.2" max="2" step="0.05" value="1"><span id="vbright"></span></label>
+   <label><span data-i18n="opacity"></span><input type="range" id="opacity" min="0" max="1" step="0.05" value="1"><span id="vopacity"></span></label>
+  </div>
+  <div class="row" style="margin-top:8px"><button id="hall" data-i18n="selAll"></button><button id="hnone" data-i18n="selNone"></button><input id="hflt" data-i18n-ph="filterPh" style="flex:1;min-width:180px"></div>
+  <div class="muted" id="hcount" style="margin-top:6px"></div>
+ </div>
+ <div class="grid" id="hgrid"></div>
+</div>
+
+<div class="section" style="position:sticky;bottom:0;background:#1b1924ee"><div class="row">
+ <button id="bstage" class="pri" data-i18n="stage"></button><button id="binstall" data-i18n="install"></button>
+ <span style="flex:1"></span><button id="bunstage" data-i18n="unstage"></button><button id="buninstall" data-i18n="uninstall"></button>
+</div><div id="msg"></div><pre id="log" style="display:none;max-height:110px"></pre></div>
+</main>
+<script>
+I18N.add({
+ title:{nl:'HUD- en knop-iconen',en:'HUD and button icons'},subtitle:{nl:'PlayStation-knoppen in plaats van Xbox, en de kleur en felheid van tellers en HUD aanpassen',en:'PlayStation buttons instead of Xbox, and change the colour and brightness of gauges and HUD'},
+ backHub:{nl:'← FH6',en:'← FH6'},branding:{nl:'Logo\'s & laadschermen',en:'Logos & loading screens'},copies:{nl:'Mijn eigen kopieën',en:'My own copies'},
+ howTitle:{nl:'Hoe werkt dit?',en:'How does this work?'},
+ howBody:{nl:'Knoppen en HUD zijn UI-texturen (<code>.swatchbin</code>) in de zips onder <code>media/UI/Textures</code>. ModLab leest alleen de inhoudsopgave van die zips en herkent knop- en HUD-texturen aan hun naam (bv. <i>Button</i>, <i>Prompt</i>, <i>HUD</i>, <i>Speedo</i>). Per knop raadt ModLab welk PlayStation-icoon erbij hoort (A → kruis, B → rondje, X → vierkant, Y → driehoek, LB → L1, ...); je kunt dat per texture aanpassen.<br><br>De iconen tekent ModLab zelf, op de grootte en plek van het origineel. <b>Klaarzetten</b> maakt de nieuwe texturen op de server (ook de HiRes-versie), <b>In de game zetten</b> schrijft ze als losse bestanden naar <code>mediapc/UI/Textures/…</code> na een back-up. Ze verschijnen op Mijn eigen kopieën (soort textuur). <b>Nog niet in de game getest</b>: begin met een paar knoppen.',
+  en:'Buttons and HUD are UI textures (<code>.swatchbin</code>) in the zips under <code>media/UI/Textures</code>. ModLab only reads the table of contents of those zips and recognises button and HUD textures by name (e.g. <i>Button</i>, <i>Prompt</i>, <i>HUD</i>, <i>Speedo</i>). For each button ModLab guesses the matching PlayStation icon (A → cross, B → circle, X → square, Y → triangle, LB → L1, ...); you can change it per texture.<br><br>ModLab draws the icons itself, at the size and position of the original. <b>Stage</b> makes the new textures on the server (also the HiRes version), <b>Put into game</b> writes them as loose files to <code>mediapc/UI/Textures/…</code> after a backup. They show up on My own copies (kind texture). <b>Not tested in-game yet</b>: start with a few buttons.'},
+ scan:{nl:'Zoek knoppen en HUD',en:'Find buttons and HUD'},rescan:{nl:'Opnieuw zoeken',en:'Search again'},
+ scanInfo:{nl:'{z} zips doorzocht: {b} knoppen, {h} HUD-texturen{e}',en:'{z} zips searched: {b} buttons, {h} HUD textures{e}'},enc:{nl:', {n} versleuteld overgeslagen',en:', {n} encrypted skipped'},
+ tButtons:{nl:'Knop-iconen',en:'Button icons'},tHud:{nl:'HUD & tellers',en:'HUD & gauges'},
+ style:{nl:'Stijl:',en:'Style:'},s_colour:{nl:'kleur (PlayStation-kleuren)',en:'colour (PlayStation colours)'},s_white:{nl:'wit op donker',en:'white on dark'},s_symbol:{nl:'alleen symbool',en:'symbol only'},
+ selGuess:{nl:'Alle geraden knoppen kiezen',en:'Select all guessed buttons'},selNone:{nl:'Niets kiezen',en:'Select none'},selAll:{nl:'Alles kiezen',en:'Select all'},
+ onlyGuess:{nl:'alleen met icoon',en:'only with icon'},filterPh:{nl:'filter op naam of zip',en:'filter by name or zip'},
+ noGlyph:{nl:'— geen —',en:'— none —'},count:{nl:'{n} getoond, {s} gekozen',en:'{n} shown, {s} selected'},
+ tint:{nl:'Kleur',en:'Colour'},hue:{nl:'Tint draaien',en:'Hue shift'},sat:{nl:'Verzadiging',en:'Saturation'},bright:{nl:'Helderheid',en:'Brightness'},opacity:{nl:'Dekking',en:'Opacity'},
+ stage:{nl:'Klaarzetten',en:'Stage'},install:{nl:'In de game zetten',en:'Put into game'},unstage:{nl:'Klaarzetten ongedaan',en:'Unstage'},uninstall:{nl:'Uit de game halen',en:'Remove from game'},
+ staged:{nl:'klaar',en:'staged'},installed:{nl:'in game',en:'in game'},
+ pick:{nl:'kies eerst één of meer texturen',en:'select one or more textures first'},needGlyph:{nl:'{n} gekozen knop(pen) hebben nog geen icoon',en:'{n} selected button(s) have no icon yet'},
+ working:{nl:'bezig…',en:'working…'},stagedN:{nl:'{n} texturen klaargezet (incl. HiRes){f}',en:'{n} textures staged (incl. HiRes){f}'},failedN:{nl:', {n} mislukt: ',en:', {n} failed: '},
+ confirmInstall:{nl:'{n} bestand(en) in de game zetten? Er komt eerst een back-up.',en:'Put {n} file(s) into the game? A backup is made first.'},
+ confirmRemove:{nl:'De gekozen texturen uit de game halen (of terugzetten wat er vóór ModLab stond)? Er komt eerst een back-up.',en:'Remove the selected textures from the game (or restore what was there before ModLab)? A backup is made first.'},
+ done:{nl:'Klaar.',en:'Done.'},nothing:{nl:'Niets klaargezet voor de gekozen texturen: eerst Klaarzetten.',en:'Nothing staged for the selected textures: Stage first.'},
+ scanFirst:{nl:'Klik eerst op "Zoek knoppen en HUD". De eerste keer leest ModLab de inhoudsopgave van alle UI-zips, rustig na elkaar.',en:'Click "Find buttons and HUD" first. The first time ModLab reads the table of contents of all UI zips, one after another.'},
+});
+const $=i=>document.getElementById(i), t=(k,v)=>I18N.t(k,v), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const q=encodeURIComponent;
+async function api(u,o){const r=await fetch(u,o);let j=null;try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(I18N.err((j&&j.detail)||String(r.status)));return j}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+function note(txt,cls){$('msg').innerHTML=txt?`<div class="${cls||'muted'}" style="margin-top:8px">${esc(txt)}</div>`:''}
+function showLog(lines){$('log').style.display=lines&&lines.length?'':'none';$('log').textContent=(lines||[]).join('\n')}
+const P=o=>I18N.pick(o.nl,o.en);
+let S=null, TAB='buttons', BSEL=new Set(), HSEL=new Set(), GLY={};
+const id=x=>x.src+'|'+x.path;
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{TAB=b.dataset.tab;document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
+ $('tab-buttons').style.display=TAB==='buttons'?'':'none';$('tab-hud').style.display=TAB==='hud'?'':'none'});
+async function scan(fresh,quiet){if(!quiet)note(t('working'));try{S=await api('/api/hud/scan'+(fresh?'?fresh=true':''));if(!quiet)note('');
+ for(const b of S.buttons)if(!(id(b) in GLY))GLY[id(b)]=b.glyph||'';
+ $('scaninfo').textContent=t('scanInfo',{z:S.zips,b:S.buttons.length,h:S.hud.length,e:S.encrypted&&S.encrypted.length?t('enc',{n:S.encrypted.length}):''})+(S.errors.length?' · '+S.errors.map(e=>e.src+': '+I18N.err(e.error)).join(' · '):'');
+ if(!$('style').options.length){$('style').innerHTML=S.styles.map(s=>`<option value="${s}">${esc(t('s_'+s))}</option>`).join('');renderGlyphs()}
+ $('presets').innerHTML=S.tint_presets.map(p=>`<button data-p="${p.id}">${esc(P(p))}</button>`).join('');
+ $('presets').querySelectorAll('button').forEach(b=>b.onclick=()=>{const p=S.tint_presets.find(x=>x.id===b.dataset.p);for(const k of ['tint','amount','hue','sat','bright','opacity'])$(k).value=p[k];sliders()});
+ renderB();renderH()}catch(e){note(e.message,'bad')}}
+function renderGlyphs(){$('glyphs').innerHTML=S.glyphs.map(g=>`<img title="${g}" src="/api/hud/glyph.png?glyph=${g}&style=${$('style').value}&w=72&h=72">`).join('')}
+$('style').onchange=()=>{renderGlyphs();renderB()};
+function badges(x){return (x.installed?`<span class="badge b-in">${esc(t('installed'))}</span>`:'')+(x.staged?`<span class="badge b-st">${esc(t('staged'))}</span>`:'')}
+function renderB(){if(!S){$('bgrid').innerHTML=`<div class="tip" style="grid-column:1/-1">${esc(t('scanFirst'))}</div>`;return}
+ const f=$('bflt').value.toLowerCase(), only=$('bonly').checked, st=$('style').value;
+ const rows=S.buttons.filter(x=>(!f||(x.path+' '+x.zip).toLowerCase().includes(f))&&(!only||GLY[id(x)]));
+ $('bcount').textContent=t('count',{n:rows.length,s:BSEL.size});
+ $('bgrid').innerHTML=rows.slice(0,400).map(x=>{const k=id(x),g=GLY[k];return `<div class="tile${BSEL.has(k)?' sel':''}${x.staged?' staged':''}${x.installed?' installed':''}" data-k="${esc(k)}">
+  <input type="checkbox"${BSEL.has(k)?' checked':''}>
+  <div class="pair"><img class="chk" loading="lazy" src="/api/textures/tex.png?src=${q(x.src)}&path=${q(x.path)}&max=128">→${g?`<img class="chk" loading="lazy" src="/api/hud/button.png?src=${q(x.src)}&path=${q(x.path)}&glyph=${g}&style=${st}&max=128">`:'<span class="muted" style="width:76px;text-align:center">?</span>'}</div>
+  <div class="n">${esc(x.path)}${badges(x)}</div><div class="n muted">${esc(x.zip)}</div>
+  <select>${['',...S.glyphs].map(o=>`<option value="${o}"${o===g?' selected':''}>${o?esc(o):esc(t('noGlyph'))}</option>`).join('')}</select></div>`}).join('');
+ $('bgrid').querySelectorAll('.tile').forEach(el=>{const k=el.dataset.k;
+  el.querySelector('input').onchange=e=>{e.target.checked?BSEL.add(k):BSEL.delete(k);el.classList.toggle('sel',e.target.checked);$('bcount').textContent=t('count',{n:rows.length,s:BSEL.size})};
+  el.querySelector('select').onchange=e=>{GLY[k]=e.target.value;if(e.target.value)BSEL.add(k);renderB()}})}
+['bflt','bonly'].forEach(i=>$(i).addEventListener('input',renderB));
+$('bguess').onclick=()=>{if(!S)return;S.buttons.forEach(x=>{if(GLY[id(x)])BSEL.add(id(x))});renderB()};
+$('bnone').onclick=()=>{BSEL.clear();renderB()};
+function opts(){return{tint:$('tint').value,amount:+$('amount').value,hue:+$('hue').value,sat:+$('sat').value,bright:+$('bright').value,opacity:+$('opacity').value}}
+function sliders(){const o=opts();$('vamount').textContent=Math.round(o.amount*100)+'%';$('vhue').textContent=o.hue+'°';$('vsat').textContent=Math.round(o.sat*100)+'%';$('vbright').textContent=Math.round(o.bright*100)+'%';$('vopacity').textContent=Math.round(o.opacity*100)+'%';clearTimeout(sliders.tm);sliders.tm=setTimeout(renderH,350)}
+['tint','amount','hue','sat','bright','opacity'].forEach(i=>$(i).addEventListener('input',sliders));
+function renderH(){if(!S){$('hgrid').innerHTML=`<div class="tip" style="grid-column:1/-1">${esc(t('scanFirst'))}</div>`;return}
+ const f=$('hflt').value.toLowerCase(),o=opts(),qs=Object.entries(o).map(([k,v])=>k+'='+q(v)).join('&');
+ const rows=S.hud.filter(x=>!f||(x.path+' '+x.zip).toLowerCase().includes(f));
+ $('hcount').textContent=t('count',{n:rows.length,s:HSEL.size});
+ $('hgrid').innerHTML=rows.slice(0,300).map(x=>{const k=id(x);return `<div class="tile${HSEL.has(k)?' sel':''}${x.staged?' staged':''}${x.installed?' installed':''}" data-k="${esc(k)}">
+  <input type="checkbox"${HSEL.has(k)?' checked':''}>
+  <div class="pair"><img class="chk" loading="lazy" src="/api/textures/tex.png?src=${q(x.src)}&path=${q(x.path)}&max=128">→<img class="chk" loading="lazy" src="/api/hud/tint.png?src=${q(x.src)}&path=${q(x.path)}&${qs}&max=128"></div>
+  <div class="n">${esc(x.path)}${badges(x)}</div><div class="n muted">${esc(x.zip)}</div></div>`}).join('');
+ $('hgrid').querySelectorAll('.tile').forEach(el=>{const k=el.dataset.k;el.querySelector('input').onchange=e=>{e.target.checked?HSEL.add(k):HSEL.delete(k);el.classList.toggle('sel',e.target.checked);$('hcount').textContent=t('count',{n:rows.length,s:HSEL.size})}})}
+$('hflt').addEventListener('input',renderH);
+$('hall').onclick=()=>{if(!S)return;const f=$('hflt').value.toLowerCase();S.hud.forEach(x=>{if(!f||(x.path+' '+x.zip).toLowerCase().includes(f))HSEL.add(id(x))});renderH()};
+$('hnone').onclick=()=>{HSEL.clear();renderH()};
+function items(){const sel=TAB==='buttons'?BSEL:HSEL;if(!sel.size)throw new Error(t('pick'));return [...sel].map(k=>{const i=k.indexOf('|');return{src:k.slice(0,i),path:k.slice(i+1)}})}
+$('bstage').onclick=async()=>{try{const it=items();note(t('working'));let r;
+ if(TAB==='buttons'){const miss=it.filter(x=>!GLY[x.src+'|'+x.path]);if(miss.length)throw new Error(t('needGlyph',{n:miss.length}));
+  r=await post('/api/hud/buttons/stage',{style:$('style').value,items:it.map(x=>({...x,glyph:GLY[x.src+'|'+x.path]}))})}
+ else r=await post('/api/hud/tint/stage',{items:it,...opts()});
+ note(t('stagedN',{n:r.staged.length,f:r.failed.length?t('failedN',{n:r.failed.length})+r.failed.map(x=>x.path+': '+I18N.err(x.error)).join(' · '):''}),r.failed.length?'warn':'ok');await scan(false,true)}catch(e){note(e.message,'bad')}};
+$('binstall').onclick=async()=>{try{const it=items();note(t('working'));const pl=await post('/api/hud/install',{items:it,dry_run:true});
+ const files=pl.results.flatMap(r=>r.results.flatMap(x=>x.files));if(!files.length){note(t('nothing'),'warn');return}
+ if(!confirm(t('confirmInstall',{n:files.length}))){note('');return}
+ const r=await post('/api/hud/install',{items:it,dry_run:false});showLog(r.results.flatMap(x=>x.results.flatMap(y=>y.log||[])));note(t('done'),'ok');await scan(false,true)}catch(e){note(e.message,'bad')}};
+$('buninstall').onclick=async()=>{try{const it=items();if(!confirm(t('confirmRemove')))return;note(t('working'));
+ const r=await post('/api/hud/uninstall',{items:it,dry_run:false});showLog(r.results.flatMap(x=>x.results.flatMap(y=>y.log||[])));note(t('done'),'ok');await scan(false,true)}catch(e){note(e.message,'bad')}};
+$('bunstage').onclick=async()=>{try{const it=items();await post('/api/hud/unstage',{items:it});note(t('done'),'ok');await scan(false,true)}catch(e){note(e.message,'bad')}};
+$('bscan').onclick=()=>scan(false);$('brescan').onclick=()=>scan(true);
+$('langsw').innerHTML=I18N.switcher();I18N.onchange(()=>{if(S){$('style').innerHTML='';scan(false)}});
+sliders();renderB();
+</script></body></html>

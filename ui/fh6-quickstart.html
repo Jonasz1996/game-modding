@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · FH6 Snelstart</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1100px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:7px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
+label.opt{display:flex;gap:8px;align-items:center;margin:4px 0}
+details summary{cursor:pointer}
+</style></head><body><main>
+<div class="top"><div><h1>⚡ <span data-i18n="title"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
+<div class="row"><a href="/fh6.html" data-i18n="backHub"></a><a href="/fh6-branding.html">🏷️ <span data-i18n="branding"></span></a><a href="/fh6-mycopies.html">🗂️ <span data-i18n="copies"></span></a><span id="langsw"></span></div></div>
+<div id="srcinfo" class="muted"></div>
+
+<details class="section"><summary><b data-i18n="howTitle"></b></summary><div data-i18n-html="howBody" style="margin-top:8px"></div></details>
+
+<div class="section"><h2>1. <span data-i18n="srcTitle"></span></h2>
+ <label class="opt"><input type="radio" name="src" value="blank" checked><b data-i18n="srcBlank"></b><span id="blankstate" class="muted"></span></label>
+ <div style="margin-left:26px">
+  <div class="row"><input type="file" id="bfile" accept=".bk2"><button id="bup" data-i18n="upload"></button><button id="bdel" data-i18n="delBlank" style="display:none"></button></div>
+  <details style="margin-top:6px"><summary class="muted" data-i18n="howBlank"></summary><div data-i18n-html="howBlankBody" class="tip"></div></details>
+ </div>
+ <label class="opt" style="margin-top:10px"><input type="radio" name="src" value="game"><b data-i18n="srcGame"></b><select id="gamevid"></select></label>
+ <div id="srcmsg"></div>
+</div>
+
+<div class="section"><h2>2. <span data-i18n="vidsTitle"></span></h2>
+ <div class="muted" data-i18n="vidsHelp"></div>
+ <label class="opt"><input type="checkbox" id="showall"><span data-i18n="showAll"></span></label>
+ <table id="vids" style="margin-top:6px"></table>
+</div>
+
+<div class="section"><div class="row">
+ <button id="bplan" data-i18n="plan"></button><button id="bapply" class="pri" data-i18n="apply"></button>
+ <span style="flex:1"></span><button id="bundo" data-i18n="undo"></button>
+</div><div id="msg"></div><pre id="log" style="display:none"></pre></div>
+</main>
+<script>
+I18N.add({
+ title:{nl:'Snelstart',en:'Quick start'},subtitle:{nl:'De logo-video\'s bij het opstarten van Forza Horizon 6 overslaan',en:'Skip the logo videos when Forza Horizon 6 starts'},
+ backHub:{nl:'← FH6',en:'← FH6'},branding:{nl:'Logo\'s & laadschermen',en:'Logos & loading screens'},copies:{nl:'Mijn eigen kopieën',en:'My own copies'},
+ howTitle:{nl:'Hoe werkt dit?',en:'How does this work?'},
+ howBody:{nl:'De intro\'s zijn Bink 2-video\'s in <code>media/UI/Videos</code> (en <code>hires/</code>). ModLab vervangt ze door een heel kort filmpje als los bestand in <code>mediapc/UI/Videos</code>; <code>media/</code> blijft origineel en er komt eerst een back-up. Het werkt zoals de vervanging van laadschermen bij Logo\'s & laadschermen en staat daarna op Mijn eigen kopieën (soort video).<br><br>ModLab kan zelf geen Bink 2 maken (dat kan alleen RAD Video Tools op Windows). Daarom: upload één keer een leeg filmpje van 1 frame, of gebruik de kortste video uit de game zelf. Een leeg of kapot bestand gebruikt ModLab bewust niet: daar kan de game op vastlopen.<br><br>De community-mod Fast Launch slaat de intro\'s over via een versleuteld menubestand; dat doet ModLab niet. <b>Nog niet in de game getest.</b>',
+  en:'The intros are Bink 2 videos in <code>media/UI/Videos</code> (and <code>hires/</code>). ModLab replaces them with a very short clip as a loose file in <code>mediapc/UI/Videos</code>; <code>media/</code> stays original and a backup is made first. It works like the loading screen replacement in Logos & loading screens and then shows up on My own copies (kind video).<br><br>ModLab cannot make Bink 2 itself (only RAD Video Tools on Windows can). So: upload an empty 1-frame clip once, or use the shortest video from the game itself. ModLab deliberately does not use an empty or broken file: the game may hang on it.<br><br>The community mod Fast Launch skips the intros through an encrypted menu file; ModLab does not do that. <b>Not tested in-game yet.</b>'},
+ srcTitle:{nl:'Waarmee vervangen?',en:'Replace with what?'},
+ srcBlank:{nl:'Leeg filmpje (aanbevolen)',en:'Empty clip (recommended)'},srcGame:{nl:'Kortste video uit de game:',en:'Shortest video from the game:'},
+ upload:{nl:'Uploaden',en:'Upload'},delBlank:{nl:'Wissen',en:'Delete'},
+ blankNone:{nl:'nog niet geüpload',en:'not uploaded yet'},blankOk:{nl:'aanwezig: {f} frame(s), {s} s, {w}x{h}',en:'present: {f} frame(s), {s} s, {w}x{h}'},
+ howBlank:{nl:'Zo maak je een leeg filmpje (eenmalig, 2 minuten)',en:'How to make an empty clip (once, 2 minutes)'},
+ howBlankBody:{nl:'1. Maak een zwarte afbeelding van 1920x1080 (bv. in Paint) en sla hem op als <code>zwart.png</code>.<br>2. Open <b>RAD Video Tools</b> (gratis, radgametools.com), kies <code>zwart.png</code> en klik <b>Bink it!</b>.<br>3. Kies <b>Bink 2</b>, zet de framerate op 30 en laat 1 frame staan; klik <b>Bink</b>.<br>4. Upload het <code>.bk2</code>-bestand hier. ModLab controleert of het Bink 2 is en hoe lang het duurt.',
+  en:'1. Make a black 1920x1080 image (e.g. in Paint) and save it as <code>black.png</code>.<br>2. Open <b>RAD Video Tools</b> (free, radgametools.com), pick <code>black.png</code> and click <b>Bink it!</b>.<br>3. Choose <b>Bink 2</b>, set the frame rate to 30 and keep 1 frame; click <b>Bink</b>.<br>4. Upload the <code>.bk2</code> file here. ModLab checks that it is Bink 2 and how long it lasts.'},
+ vidsTitle:{nl:'Welke video\'s?',en:'Which videos?'},vidsHelp:{nl:'Herkende intro\'s staan al aangevinkt. De openingsfilm (alleen bij de eerste start) kun je erbij kiezen.',en:'Recognised intros are already ticked. The opening cinematic (first start only) can be added.'},
+ showAll:{nl:'alle video\'s tonen',en:'show all videos'},
+ cName:{nl:'video',en:'video'},cWhat:{nl:'wat',en:'what'},cLen:{nl:'lengte',en:'length'},cState:{nl:'status',en:'status'},
+ intro:{nl:'intro',en:'intro'},optional:{nl:'openingsfilm (optioneel)',en:'opening cinematic (optional)'},
+ inGame:{nl:'vervangen',en:'replaced'},byQs:{nl:'door Snelstart',en:'by Quick start'},orig:{nl:'origineel',en:'original'},
+ plan:{nl:'Plan tonen',en:'Show plan'},apply:{nl:'Intro\'s overslaan',en:'Skip intros'},undo:{nl:'Alles terugzetten',en:'Restore all'},
+ pick:{nl:'vink eerst één of meer video\'s aan',en:'tick one or more videos first'},
+ working:{nl:'bezig…',en:'working…'},running:{nl:'De game draait: sluit hem eerst af.',en:'The game is running: close it first.'},
+ planTxt:{nl:'{n} video(\'s) vervangen door {src}: {k} bestanden in mediapc.',en:'Replace {n} video(s) with {src}: {k} files in mediapc.'},
+ confirmApply:{nl:'{n} video(\'s) vervangen? Er komt eerst een back-up.',en:'Replace {n} video(s)? A backup is made first.'},
+ confirmUndo:{nl:'Alle door Snelstart vervangen video\'s terugzetten? Er komt eerst een back-up.',en:'Restore all videos replaced by Quick start? A backup is made first.'},
+ done:{nl:'Klaar. Start de game om te kijken.',en:'Done. Start the game to check.'},undone:{nl:'Teruggezet.',en:'Restored.'},nothing:{nl:'Niets te doen.',en:'Nothing to do.'},
+ uploaded:{nl:'Leeg filmpje bewaard.',en:'Empty clip saved.'},
+});
+const $=i=>document.getElementById(i), t=(k,v)=>I18N.t(k,v), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(u,o){const r=await fetch(u,o);let j=null;try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(I18N.err((j&&j.detail)||String(r.status)));return j}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+async function uploadFile(f){const fd=new FormData();fd.append('file',f);return api('/api/uploads',{method:'POST',body:fd})}
+function note(el,txt,cls){$(el).innerHTML=txt?`<div class="${cls||'muted'}" style="margin-top:8px">${esc(txt)}</div>`:''}
+let ST=null, SEL=null;
+const secs=s=>s==null?'–':(s<60?s.toFixed(1)+' s':Math.floor(s/60)+':'+String(Math.round(s%60)).padStart(2,'0'));
+async function load(){
+ try{ST=await api('/api/quickstart/status')}catch(e){$('srcinfo').innerHTML=`<span class="bad">${esc(e.message)}</span>`;return}
+ if(!SEL)SEL=new Set(ST.videos.filter(v=>v.intro||v.by_quickstart).map(v=>v.name));
+ $('srcinfo').innerHTML=ST.game_running?`<span class="bad">${esc(t('running'))}</span>`:'';
+ render()}
+function render(){
+ const b=ST.blank;$('blankstate').textContent=b.present?t('blankOk',{f:b.frames??'?',s:b.seconds??'?',w:b.width??'?',h:b.height??'?'}):t('blankNone');
+ $('blankstate').className=b.present?'ok':'muted';$('bdel').style.display=b.present?'':'none';
+ const cur=$('gamevid').value;
+ let short=ST.videos.filter(v=>v.seconds&&!v.intro&&!v.optional).sort((a,b)=>a.seconds-b.seconds);
+ if(!short.length)short=ST.videos.filter(v=>!v.intro&&!v.optional);   // lengte onbekend: dan alle andere video's
+ $('gamevid').innerHTML=short.map(v=>`<option value="${esc(v.name)}">${esc(v.name)} (${secs(v.seconds)})</option>`).join('');if(cur)$('gamevid').value=cur;
+ const all=$('showall').checked, rows=ST.videos.filter(v=>all||v.intro||v.optional||v.by_quickstart||SEL.has(v.name));
+ $('vids').innerHTML=`<tr><th></th><th>${esc(t('cName'))}</th><th>${esc(t('cWhat'))}</th><th>${esc(t('cLen'))}</th><th>${esc(t('cState'))}</th></tr>`+
+  rows.map(v=>`<tr><td><input type="checkbox" data-n="${esc(v.name)}"${SEL.has(v.name)?' checked':''}></td><td><code>${esc(v.name)}</code></td>
+   <td>${v.intro?`<b>${esc(t('intro'))}</b> `:''}${v.optional?esc(t('optional')):''}${esc(I18N.pick(v.nl,v.en)||'')}</td><td>${secs(v.seconds)}</td>
+   <td>${v.installed?`<span class="warn">${esc(t('inGame'))}</span>${v.by_quickstart?' <small>'+esc(t('byQs'))+'</small>':''}`:`<span class="muted">${esc(t('orig'))}</span>`}</td></tr>`).join('');
+ $('vids').querySelectorAll('input[data-n]').forEach(el=>el.onchange=()=>{el.checked?SEL.add(el.dataset.n):SEL.delete(el.dataset.n)})}
+$('showall').onchange=render;
+function body(dry){const src=document.querySelector('input[name=src]:checked').value;const names=[...SEL];if(!names.length)throw new Error(t('pick'));
+ return {names,source:src,from_game:src==='game'?$('gamevid').value:undefined,dry_run:dry}}
+$('bup').onclick=async()=>{const f=$('bfile').files[0];if(!f)return;note('srcmsg',t('working'));
+ try{const u=await uploadFile(f);await post('/api/quickstart/blank',{upload:u.path,title:f.name});note('srcmsg',t('uploaded'),'ok');$('bfile').value='';await load()}catch(e){note('srcmsg',e.message,'bad')}};
+$('bdel').onclick=async()=>{await post('/api/quickstart/blank/delete',{});load()};
+$('bplan').onclick=async()=>{note('msg',t('working'));try{const r=await post('/api/quickstart/apply',body(true));
+ note('msg',t('planTxt',{n:r.names.length,src:I18N.err(r.source),k:r.targets.length})+(r.game_running?' '+t('running'):''),r.game_running?'bad':'');$('log').style.display='';$('log').textContent=r.targets.join('\n')}catch(e){note('msg',e.message,'bad')}};
+$('bapply').onclick=async()=>{try{const b=body(false);if(!confirm(t('confirmApply',{n:b.names.length})))return;note('msg',t('working'));
+ const r=await post('/api/quickstart/apply',b);note('msg',t('done'),'ok');$('log').style.display='';$('log').textContent=(r.log||[]).join('\n');await load()}catch(e){note('msg',e.message,'bad')}};
+$('bundo').onclick=async()=>{try{const pv=await post('/api/quickstart/undo',{dry_run:true});if(!pv.names||!pv.names.length){note('msg',t('nothing'));return}
+ if(!confirm(t('confirmUndo')))return;note('msg',t('working'));const r=await post('/api/quickstart/undo',{dry_run:false});note('msg',t('undone'),'ok');$('log').style.display='';$('log').textContent=(r.log||[]).join('\n');SEL=null;await load()}catch(e){note('msg',e.message,'bad')}};
+$('langsw').innerHTML=I18N.switcher();I18N.onchange(()=>{if(ST)render()});
+load();
+</script></body></html>

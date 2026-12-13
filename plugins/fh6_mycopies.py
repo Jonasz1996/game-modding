@@ -7,7 +7,7 @@ waar ze vandaan komen en laat ze vanaf één pagina terugzetten of verwijderen.
 Voor plugins:
   C.owncopy_register(kind, names, origin, car=None, **extra)
       meldt dat een plugin eigen kopieën (names) heeft gemaakt of bijgewerkt. kind: audio, texture, decal, wheel,
-      preset. origin: korte omschrijving ('eigen kopie per auto', 'build <job>', 'textures: Cars/X.zip', ...).
+      preset, video. origin: korte omschrijving ('eigen kopie per auto', 'build <job>', 'textures: Cars/X.zip', ...).
       Oude vorm C.owncopy_register(names, job, car) (Bouw naar eigen kopie) werkt nog: kind audio.
   C.owncopy_handler(kind, list=fn, revert=fn, delete=fn, on_register=fn)
       list() -> [{id, name, car, names, files, size, when, in_game, actions, note}]
@@ -30,7 +30,7 @@ ID = "fh6_mycopies"
 NAME = "Mijn eigen kopieën"
 OPS = []
 
-KINDS = ("audio", "texture", "decal", "wheel", "preset")
+KINDS = ("audio", "texture", "decal", "wheel", "preset", "video")
 HISTORY_MAX = 10
 REVERTED = "teruggezet naar origineel"
 
@@ -202,6 +202,11 @@ def register(app, C):
                     note(reg, kind, names, REVERTED)
                 save(reg)
         return {"kind": kind, "id": cid, "dry_run": dry, **res}
+
+    def owncopy_act(what, kind, cid, dry_run=True, **opts):
+        """Voor plugins: hetzelfde als POST /api/mycopies/revert|delete (incl. bijwerken van het register)."""
+        return act(what, {"kind": kind, "id": cid, "dry_run": dry_run, **opts}, None)
+    C.owncopy_act = owncopy_act
 
     @app.post("/api/mycopies/revert")
     def revert(body: dict, request: Request):
