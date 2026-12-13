@@ -115,6 +115,11 @@ def test_app():
     dst.write_text("<SurfaceTypes>\n<Asphalt>\n<oops\n</SurfaceTypes>\n", newline="")
     st = c.get("/api/handling/surfaces").json()["mediapc"]
     assert st["valid"] is False and st.get("line") and any(l["n"] == st["line"] for l in st["context"]), st
+    assert st.get("error_en") and "line" in st["error_en"], st  # R6-8: Engelse melding voor de Engelse pagina
+    from plugins import fh6_handling as FHH
+    assert FHH.error_en("NatalSurfaceTypes.xml: sluit-tag van Asphalt ontbreekt") == \
+        "NatalSurfaceTypes.xml: closing tag of Asphalt is missing"
+    assert FHH.error_en("NatalSurfaceTypes.xml: <SurfaceTypes> niet gevonden") == "NatalSurfaceTypes.xml: <SurfaceTypes> not found"
     assert c.post("/api/handling/repair", json={"kind": "surfaces", "dry_run": True}).json()["dry_run"]
     rp = c.post("/api/handling/repair", json={"kind": "surfaces"}).json()
     assert rp["repaired"] and rp["where"] == "game-pc", rp

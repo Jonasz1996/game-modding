@@ -98,6 +98,17 @@ const FAKE = { query: 'x', count: 3, results: [
   await page.waitForFunction(() => recordings[0] && recordings[0].score && recordings[0].score.roles, null, { timeout: 90000 }).catch(() => {});
   const sc = await page.evaluate(() => recordings[0].score);
   check('score na download berekend', !!(sc && sc.roles), JSON.stringify(sc).slice(0, 200));
+  // R6-9: ruwe RPM-gegevens ingeklapt, geen dubbel id, pas opgebouwd bij openklappen
+  const rd0 = await page.evaluate(() => { const r = recordings[0].root, d = r.querySelector('.rpmDataBox'), pre = r.querySelector('.rpmData');
+    return { ids: document.querySelectorAll('#rpmData').length, open: d && d.open, len: pre ? pre.textContent.length : -1 }; });
+  check('R6-9: RPM-gegevens ingeklapt en leeg tot je ze openklapt (geen id rpmData)', rd0.ids === 0 && rd0.open === false && rd0.len === 0, JSON.stringify(rd0));
+  await page.evaluate(() => { recordings[0].root.querySelector('.rpmDataBox').open = true; });
+  await page.waitForFunction(() => recordings[0].root.querySelector('.rpmData').textContent.length > 1000, null, { timeout: 3000 }).catch(() => {});
+  const rd1 = await page.evaluate(() => recordings[0].root.querySelector('.rpmData').textContent);
+  check('R6-9: openklappen toont de JSON', rd1.length > 1000 && rd1.trim().startsWith('{') && /"rpms"/.test(rd1), rd1.slice(0, 80));
+  await page.evaluate(() => { recordings[0].root.querySelector('.rpmDataBox').open = false; });
+  await page.waitForFunction(() => recordings[0].root.querySelector('.rpmData').textContent.length === 0, null, { timeout: 3000 }).catch(() => {});
+  check('R6-9: dichtklappen maakt hem weer leeg', await page.evaluate(() => recordings[0].root.querySelector('.rpmData').textContent.length) === 0);
   const list = await page.textContent('#sourceList');
   check('bronlijst: "Score: Acc N (bereik) · Dec N · Idle N"', /Score: Acc \d+ \(\d+–\d+ rpm\) · Dec \d+ · Idle \d+/.test(list), list.slice(0, 300));
   check('bronlijst: voorstel per rol met Toepassen', /Voorstel per rol \(score\)/.test(list) && await page.locator('button[data-rs-apply="all"]').count() === 1);
@@ -125,6 +136,25 @@ const FAKE = { query: 'x', count: 3, results: [
         && /also aftermarket/.test(txt) && /Search terms per role/.test(txt) && /with 'stock' appended/.test(txt), txt.slice(0, 600));
   check('EN: geen Nederlandse kaarttekst', !/Aanbevolen voor deze auto|Voorkeurskanalen|Kies of importeer/.test(txt));
   check('EN: knop "gentle pull 1000–3500 rpm"', /gentle pull 1000–3500 rpm/.test(await p2.textContent('#ytTerms')));
+  // R6-8: analyse in stap 04 volledig Engels (ook de uitleg van de server)
+  const up2 = await p2.request.post(BASE + '/api/uploads', { multipart: { file: { name: 'motor_en.wav', mimeType: 'audio/wav', buffer: fs.readFileSync(WAV) } } });
+  const path2 = (await up2.json()).path;
+  await p2.evaluate(pp => loadSource(pp, 'Engine EN', { kind: 'upload', title: 'Engine EN' }), path2);
+  await p2.evaluate(pp => { const r = recordings.find(x => x.path === pp); activate(r); const c = r.root.querySelector('#analysisCyl'); c.value = 8; c.dataset.touched = '1'; }, path2);
+  await p2.evaluate(() => calculateRpm());
+  await p2.waitForFunction(pp => { const r = recordings.find(x => x.path === pp); return r && r.rpmResult; }, path2, { timeout: 90000 }).catch(() => {});
+  await p2.evaluate(() => detectRegions());
+  await sleep(500);
+  const sum2 = await p2.evaluate(pp => recordings.find(x => x.path === pp).root.querySelector('#rpmSummary').textContent, path2);
+  const DUTCH = /RPM-schaal|lijnenpatroon|ordespectrum|Gevonden|Ook herkend|ander[e]? (Acc|Dec)|zeker\)|onzeker|marge|stukken/;
+  check('R6-8: detectie-uitleg in het Engels (schaal, zekerheid, servertekst)', /Found: /.test(sum2) && /RPM scale × 1 \((certain|uncertain)\)/.test(sum2)
+        && /line pattern|order spectrum|lines per window/.test(sum2) && !DUTCH.test(sum2), sum2.slice(0, 500));
+  await p2.evaluate(() => analyzeSegment('Acc'));
+  await p2.waitForFunction(pp => /Detected|failed/.test(recordings.find(x => x.path === pp).root.querySelector('#accAnalysis').textContent), path2, { timeout: 30000 }).catch(() => {});
+  const acc2 = await p2.evaluate(pp => recordings.find(x => x.path === pp).root.querySelector('#accAnalysis').textContent, path2);
+  check('R6-8: segmentanalyse in het Engels', /Detected \(same curve as above\)/.test(acc2) && /cycles/.test(acc2) && !/cycli|Gedetecteerd|bruikbaar/.test(acc2), acc2);
+  const btns = await p2.$$eval('#sourceList button, #recCards button', bs => bs.map(b => b.textContent.trim()));
+  check('R6-8: knop "Remove" in plaats van "Verwijderen"', btns.includes('Remove') && !btns.includes('Verwijderen'), btns.join(' | '));
   check('geen JS-fouten (EN)', err2.length === 0, err2.join(' | '));
   await ctx.close();
   await ctx2.close();
@@ -189,6 +219,15 @@ const FAKE = { query: 'x', count: 3, results: [
     return { ok: !!(s && ca && cb), main: s && ca && s.Acc.path === ca.path, low: s && cb && s.Acc.extra[0] && s.Acc.extra[0].path === cb.path, r0: s && s.Acc.extra[0] && s.Acc.extra[0].rpm_start, n: s && s.Acc.extra.length }; }, [pt, pg]);
   check('R5-9: build: Acc uit de volgas-opname, rustige optrekker als eerste extra Acc-stuk', src3.ok && src3.main && src3.low && src3.r0 > 0 && src3.n <= 4, JSON.stringify(src3));
   check('R5-9: bronmatrix toont "+ laag toerental: Rustig optrekken"', /\+ laag toerental: Rustig optrekken/.test(await p3.textContent('#srcMatrix')));
+  // R6-4: de build krijgt per ruwe opname het geknipte stuk per rol mee (voor 'Aanbevolen' later)
+  const raw4 = await p3.evaluate(([a, b]) => { const R = buildRaw(['Exh']), A = R.find(x => x.path === a), B = R.find(x => x.path === b), g = (x, role) => (x && x.regions || []).find(y => y.role === role) || {};
+    const ra = recordings.find(x => x.path === a).root, rb = recordings.find(x => x.path === b).root;
+    const D = R.find(x => x.roles.includes('Exh Dec'));
+    return { n: R.length, aroles: A && A.roles, broles: B && B.roles, acc: g(A, 'Exh Acc'), low: g(B, 'Exh AccLow'), dec: g(D, 'Exh Dec'),
+             as: +ra.querySelector('#accStart').value, ae: +ra.querySelector('#accEnd').value, bs: +rb.querySelector('#accStart').value, brs: +rb.querySelector('#accRpmStart').value }; }, [pt, pg]);
+  check('R6-4: ruwe opnames met hun geknipte stukken (tijd + toerental) per rol', raw4.n === 2 && raw4.broles.includes('Exh AccLow') && raw4.aroles.includes('Exh Acc')
+        && Math.abs(raw4.acc.start - raw4.as) < 0.01 && Math.abs(raw4.acc.end - raw4.ae) < 0.01 && raw4.acc.rpm_start > 0 && raw4.acc.rpm_end > 0
+        && Math.abs(raw4.low.start - raw4.bs) < 0.01 && raw4.low.rpm_start === raw4.brs && raw4.dec.start > 0 && raw4.dec.end > raw4.dec.start, JSON.stringify(raw4));
   check('geen JS-fouten (R5-9)', err3.length === 0, err3.join(' | '));
   await browser.close();
   console.log(fails.length ? fails.length + ' FOUT(EN)' : 'ALLES OK');

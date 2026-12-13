@@ -536,6 +536,13 @@ def parse_surfaces(text: str):
     return out
 
 
+def error_en(msg):
+    """R6-8: Engelse versie van een foutmelding over NatalSurfaceTypes.xml (de XML-parser zelf meldt al Engels)."""
+    out = str(msg or "")
+    out = out.replace("<SurfaceTypes> niet gevonden", "<SurfaceTypes> not found")
+    return re.sub(r"sluit-tag van (\S+) ontbreekt", r"closing tag of \1 is missing", out)
+
+
 def validate_xml(text: str):
     try:
         ET.fromstring(text.lstrip("﻿").encode("utf-8"))
@@ -737,6 +744,7 @@ def register(app, C):
                     cur = {s["name"]: s["params"] for s in parse_surfaces(ct)}
                 except HTTPException as e:
                     status["valid"], status["error"] = False, e.detail
+            status["error_en"] = error_en(status["error"]) if status["error"] else None
         for s in orig:
             s["current"] = (cur or {}).get(s["name"])
         return {"source": f.desc, "mediapc": status, "surfaces": orig,

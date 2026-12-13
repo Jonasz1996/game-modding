@@ -359,18 +359,87 @@ def _compute_curve(core, rt, p, key, cyl, engine, rpm_max, octave, method, idle_
     return c
 
 
+# R6-8: Engelse tekst bij de uitleg van de toerentalherkenning (rpmtrack) en de kwaliteitswaarschuwingen, voor de
+# Engelse webinterface. Stuk voor stuk vervangen; wat niet herkend wordt, blijft Nederlands (de pagina valt dan terug).
+_NUM = r"(-?\d+(?:\.\d+)?)"
+NOTE_EN = [(re.compile(a), b) for a, b in (
+    (r"schaal handmatig gekozen \((.+?)\)", r"scale chosen manually (\1)"),
+    (rf"schaal x{_NUM} toegepast: het ordespectrum over de hele opname past daar beter bij \(marge {_NUM} dB\); "
+     rf"de lijnen per venster wezen op {_NUM}-{_NUM} rpm",
+     r"scale x\1 applied: the order spectrum over the whole recording fits that better (margin \2 dB); "
+     r"the lines per window pointed to \3-\4 rpm"),
+    (rf"het ordespectrum over de hele opname past beter bij (\S+) \({_NUM}-{_NUM} rpm, marge {_NUM} dB\); "
+     r"controleer cilinders en kies die schaal als dat klopt",
+     r"the order spectrum over the whole recording fits \1 better (\2-\3 rpm, margin \4 dB); "
+     r"check the cylinders and choose that scale if it is right"),
+    (rf"lijnenpatroon van {_NUM} cilinders past duidelijk het best \(marge {_NUM} dB\)",
+     r"the line pattern of \1 cylinders clearly fits best (margin \2 dB)"),
+    (rf" en het ordespectrum over de hele opname bevestigt de schaal \(marge {_NUM} dB\)",
+     r" and the order spectrum over the whole recording confirms the scale (margin \1 dB)"),
+    (rf"lijnenpatroon past bijna even goed bij x{_NUM} \({_NUM}-{_NUM} rpm(, buiten het toerentalbereik)?\); "
+     r"controleer cilinders, motortype en max\. toerental",
+     lambda m: (f"the line pattern fits x{m.group(1)} almost as well ({m.group(2)}-{m.group(3)} rpm"
+                + (", outside the rpm range" if m.group(4) else "") + "); check the cylinders, engine type and max. rpm")),
+    (r"de lijnen per venster wijzen op deze schaal, maar over de hele opname is het verschil met een andere schaal klein; "
+     r"luister of het toerental klopt en kies anders de schaal zelf",
+     r"the lines per window point to this scale, but over the whole recording the difference with another scale is small; "
+     r"listen whether the rpm is right and otherwise choose the scale yourself"),
+    (r"geen schaal past binnen 300 rpm en het ingestelde maximum; controleer 'Max RPM analyse'",
+     r"no scale fits between 300 rpm and the set maximum; check 'Max RPM analysis'"),
+    (rf"laagste toerental ~{_NUM} rpm past bij stationair van dit motortype", r"lowest rpm ~\1 rpm matches the idle of this engine type"),
+    (r"geen stationair herkend; schaal gekozen op basis van het maximumtoerental, controleer het",
+     r"no idle detected; scale chosen based on the maximum rpm, check it"),
+    (rf"opname clipt \({_NUM} % van de samples in afgevlakte toppen\): kies stukken zonder clipping, anders klinkt het "
+     r"in-game vervormd",
+     r"recording clips (\1 % of the samples in flattened peaks): choose parts without clipping, otherwise it sounds "
+     r"distorted in-game"),
+    (rf"{_NUM} % van de energie zit onder 60 Hz: als dat geen stationair is, is het wind of rijgeluid; dat stoort de "
+     r"herkenning en de klank",
+     r"\1 % of the energy is below 60 Hz: if that is not idle, it is wind or road noise; that disturbs the detection and "
+     r"the sound"),
+    (rf"de herkenning volgt maar {_NUM} % van de opname duidelijk \(vage stukken in de golfvorm\): controleer daar het "
+     r"toerental",
+     r"the detection only follows \1 % of the recording clearly (faint parts in the waveform): check the rpm there"),
+    (rf"het toerental in de beste loop varieert {_NUM} % \(goed stationair: onder {_NUM} %\): dit stuk is geen vast "
+     r"stationair \(koude start, gas geven of verkeerde selectie\)\. Kies bij Idle een stuk waar de motor rustig draait",
+     r"the rpm in the best loop varies \1 % (good idle: below \2 %): this part is not a steady idle (cold start, revving "
+     r"or wrong selection). For Idle, choose a part where the engine runs smoothly"),
+    (rf"maar {_NUM} van {_NUM} cycli bruikbaar", r"only \1 of \2 cycles usable"),
+    (rf"de bruikbare cycli dekken {_NUM}-{_NUM} rpm, de curve zegt {_NUM}->{_NUM} rpm",
+     r"the usable cycles cover \1-\2 rpm, the curve says \3->\4 rpm"),
+    (r"te weinig bruikbare cycli voor de build", r"too few usable cycles for the build"),
+    (r"\. De build gebruikt alleen dat stuk: kies een rustiger stuk \(minder knallen/wind\), controleer cilinders en "
+     r"RPM-schaal, of laat extra Acc/Dec-stukken meegaan\.",
+     r". The build only uses that part: choose a calmer part (less popping/wind), check the cylinders and RPM scale, "
+     r"or let extra Acc/Dec parts go along."),
+    (rf"{_NUM} rpm ligt buiten het gebruikelijke stationair van dit motortype \({_NUM}-{_NUM} rpm\): controleer de "
+     r"selectie, het motortype en de RPM-schaal",
+     r"\1 rpm is outside the usual idle of this engine type (\2-\3 rpm): check the selection, the engine type and the "
+     r"RPM scale"),
+)]
+
+
+def note_en(text):
+    """Engelse versie van een uitleg of waarschuwing van de toerentalherkenning (zie NOTE_EN)."""
+    out = str(text or "")
+    for rx, rep in NOTE_EN:
+        out = rx.sub(rep, out)
+    return out
+
+
 def curve_json(c, engine):
     """Curve voor de webinterface: afgeronde getallen, plus zekerheid per punt (new) en de schaalcontrole."""
     out = {"times": [round(float(v), 2) for v in c["times"]], "rpms": [round(float(v)) for v in c["rpms"]],
            "regions": c["regions"], "octave": c["octave"], "octave_confidence": c["octave_confidence"],
-           "octave_note": c["octave_note"], "engine": engine, "method": c.get("method", "old"),
+           "octave_note": c["octave_note"], "octave_note_en": note_en(c["octave_note"]),
+           "engine": engine, "method": c.get("method", "old"),
            "rpm_max": c.get("rpm_max"), "scale": c.get("scale"), "idle_hint": c.get("idle_hint")}
     if c.get("conf") is not None:
         out["conf"] = [round(float(v), 2) for v in np.nan_to_num(c["conf"])]
         out["alternatives"] = c.get("alternatives") or []
         out["margin"] = c.get("margin")
     if c.get("quality"):
-        out["quality"] = c["quality"]
+        out["quality"] = {**c["quality"], "warnings_en": [note_en(w) for w in c["quality"].get("warnings") or []]}
     sc = c.get("scale_check")
     if sc:
         out["scale_check"] = {"factor": sc.get("factor"), "margin": sc.get("margin"),
@@ -626,6 +695,7 @@ def register(app, C):
             if why:
                 out["warning"] = ("; ".join(why) + ". De build gebruikt alleen dat stuk: kies een rustiger stuk (minder "
                                   "knallen/wind), controleer cilinders en RPM-schaal, of laat extra Acc/Dec-stukken meegaan.")
+                out["warning_en"] = note_en(out["warning"])
             return out
         except Exception:  # alleen informatie
             return None
@@ -758,7 +828,7 @@ def register(app, C):
                                 f"({idle_lo}-{idle_hi} rpm): controleer de selectie, het motortype en de RPM-schaal")
             return {"start": round(best[1], 2), "end": round(best[2], 2), "rpm_median": round(best[3]),
                     "rpm_spread": round(best[4], 3), "seam_db": round(best[5], 1), "length": round(length, 2),
-                    "warnings": warnings}
+                    "warnings": warnings, "warnings_en": [note_en(w) for w in warnings]}
         except HTTPException:
             raise
         except Exception as e:

@@ -315,6 +315,57 @@ check("aanbevolen: extra stuk voor laag toerental uit een build telt als Acc 'ge
       low_used.get("roles", {}).get("Acc", {}).get("verdict") == "gebruikt" and "laag toerental" in low_used["roles"]["Acc"].get("note", "")
       and low_used.get("used_in") == ["G_V8TT_MER_C63_Mod_1"], low_used)
 
+# R6-4: 'gebruikt' uit een build toont het stuk (tijd, toerental) en wat de build kreeg (bruikbare cycli, bereik)
+from plugins import audio_workbench as AW  # noqa: E402
+regs = AW.clean_regions([{"role": "Exh Acc", "start": "315.7", "end": 319.1, "rpm_start": 1758.4, "rpm_end": 3291},
+                         {"role": "Exh Idle", "start": 10, "end": 5, "rpm": 886}, {"role": ""}, "x",
+                         {"role": "Exh Dec", "start": -1, "end": 99999, "rpm_start": 50}])
+check("R6-4: geknipte stukken opgeschoond (tijd, toerental, ongeldige weg)", regs == [
+    {"role": "Exh Acc", "start": 315.7, "end": 319.1, "rpm_start": 1758, "rpm_end": 3291},
+    {"role": "Exh Idle", "rpm": 886}, {"role": "Exh Dec"}], regs)
+jid3 = "0123456789ef"
+jd3 = JOBS / jid3
+(jd3 / "cfg").mkdir(parents=True, exist_ok=True)
+(jd3 / "raw").mkdir(parents=True, exist_ok=True)
+(jd3 / "cfg" / "config.json").write_text(json.dumps({"vehicle": "MER_C63AMGCoupe_16", "channels": {
+    "Exh": {"Acc": {"rpm_start": 1758, "rpm_end": 3291}, "Dec": {"rpm_start": 4970, "rpm_end": 1473}, "Idle": {"rpm": 886}},
+    "Eng": {"Dec": {"rpm_start": 4900, "rpm_end": 1500}}}}))
+(jd3 / "log.txt").write_text("Engine Audio Workbench build\n  [Exh Acc] 54/59 granules bruikbaar, bereik 1758-3291 rpm -> sweep 400 granules\n"
+                             "  [Exh Dec] 34/44 granules bruikbaar, bereik 1473-4970 rpm -> sweep 300 granules (opgeslagen ...)\n"
+                             "  [Eng Dec] 30/44 granules bruikbaar, bereik 1500-4900 rpm -> sweep 300 granules\n")
+(jd3 / "raw" / "index.json").write_text(json.dumps([
+    {"file": "a.wav", "label": "nieuw", "kind": "youtube", "url": "https://www.youtube.com/watch?v=newdec00001", "title": "C63 Dec nieuw",
+     "channel": "Iemand", "roles": ["Exh Dec", "Eng Dec"], "regions": [{"role": "Exh Dec", "start": 291.4, "end": 293.6,
+                                                                         "rpm_start": 4970, "rpm_end": 1473},
+                                                                        {"role": "Eng Dec", "start": 291.4, "end": 293.6}]},
+    {"file": "b.wav", "label": "oud", "kind": "youtube", "url": "https://www.youtube.com/watch?v=oldacc00001", "title": "C63 Acc oud",
+     "channel": "Iemand", "roles": ["Exh Acc"]},
+    {"file": "c.wav", "label": "laag", "kind": "youtube", "url": "https://www.youtube.com/watch?v=lowacc00001", "title": "C63 laag",
+     "channel": "Iemand", "roles": ["Exh AccLow"], "regions": [{"role": "Exh AccLow", "start": 315.7, "end": 319.1,
+                                                                 "rpm_start": 1758, "rpm_end": 3291}]},
+    {"file": "d.wav", "label": "idle", "kind": "youtube", "url": "https://www.youtube.com/watch?v=ZMiihDXx8u0", "title": "C63 idle",
+     "channel": "Automann-TV", "roles": ["Exh Idle"], "regions": [{"role": "Exh Idle", "start": 12.0, "end": 17.0, "rpm": 886}]}]))
+modlab.C.newjob(jid3, "audio_workbench", "workbench-build", ["G_V8TT_MER_C63_Mod_2"])
+with __import__("contextlib").closing(modlab.C.db()) as db, db:
+    db.execute("UPDATE jobs SET status='done' WHERE id=?", (jid3,))
+rc6 = client.get("/api/recsearch/recommended", params={"vehicle": "MER_C63AMGCoupe_16"}).json()
+V6 = {v["id"]: v for v in rc6["videos"]}
+nd = V6.get("newdec00001", {}).get("roles", {}).get("Dec", {})
+check("R6-4: nieuwe build: Dec met tijd, toerental en bruikbare cycli uit het buildlog (Exh)", nd == {
+    "verdict": "gebruikt", "start": 291.4, "end": 293.6, "rpm_start": 4970, "rpm_end": 1473, "usable": [34, 44],
+    "usable_rpm": [1473, 4970]}, nd)
+oa = V6.get("oldacc00001", {}).get("roles", {}).get("Acc", {})
+check("R6-4: oude build zonder geknipte stukken: wel toerental en bruikbaar, geen tijd", oa.get("usable") == [54, 59]
+      and oa.get("rpm_start") == 1758 and oa.get("usable_rpm") == [1758, 3291] and "start" not in oa, oa)
+la = V6.get("lowacc00001", {}).get("roles", {}).get("Acc", {})
+check("R6-4: extra stuk voor laag toerental met zijn eigen tijd en toerental (niet het buildlog van het Acc-stuk)",
+      la.get("start") == 315.7 and la.get("rpm_end") == 3291 and "usable" not in la and "laag toerental" in la.get("note", ""), la)
+zi = V6.get("ZMiihDXx8u0", {}).get("roles", {}).get("Idle", {})
+check("R6-4: startlijst-video zonder stuk krijgt de tijd uit de build, oordeel blijft", zi.get("verdict") == "goed"
+      and zi.get("start") == 12.0 and zi.get("end") == 17.0 and zi.get("rpm") == 886, zi)
+check("R6-4: geen interne velden in de rollen", not any(k in x for v in rc6["videos"] for x in v["roles"].values()
+                                                         for k in ("part", "build", "low")))
+
 # R6-1: modelnaam en fabriekswaarde per auto
 check("R6-1: C63 uit de startlijst (naam + 503 pk)", rc63["model"] == C63 and rc63["model_src"] == "startlijst"
       and rc63["hp"] == 503 and rc63["hp_src"] == "startlijst", {k: rc63.get(k) for k in ("model", "model_src", "hp", "hp_src")})
@@ -342,6 +393,25 @@ check("R6-1: leegmaken = terug naar de standaard", r.json()["model"] == "Audi R8
 check("R6-1: zonder auto of met onzin-pk -> 400", [client.post("/api/recsearch/car", json=b).status_code for b in (
     {"model": "x"}, {"vehicle": "AUD_R8_20", "hp": 5}, {"vehicle": "AUD_R8_20", "hp": "veel"}, {"vehicle": "../x", "model": "x"})] == [400] * 4)
 client.post("/api/recsearch/car", json={"vehicle": "MER_C63AMGCoupe_16"})
+
+# R6-8: Engelse uitleg en waarschuwingen van de toerentalherkenning
+from plugins import fh6_audio as FA  # noqa: E402
+import re as _re  # noqa: E402
+NLW = _re.compile(r"\b(de|het|een|van|past|schaal|opname|controleer|toerental|stationair|marge|kies|cycli|bruikbaar)\b")
+notes = ["schaal handmatig gekozen (x1/2)",
+         "lijnenpatroon van 8 cilinders past duidelijk het best (marge 16.1 dB) en het ordespectrum over de hele opname bevestigt de schaal (marge 12.5 dB)",
+         "lijnenpatroon past bijna even goed bij x2 (1600-13000 rpm, buiten het toerentalbereik); controleer cilinders, motortype en max. toerental",
+         "het ordespectrum over de hele opname past beter bij x1/2 (800-6500 rpm, marge 4.2 dB); controleer cilinders en kies die schaal als dat klopt",
+         "de lijnen per venster wijzen op deze schaal, maar over de hele opname is het verschil met een andere schaal klein; luister of het toerental klopt en kies anders de schaal zelf",
+         "laagste toerental ~812 rpm past bij stationair van dit motortype",
+         "opname clipt (7.2 % van de samples in afgevlakte toppen): kies stukken zonder clipping, anders klinkt het in-game vervormd",
+         "de herkenning volgt maar 31.2 % van de opname duidelijk (vage stukken in de golfvorm): controleer daar het toerental",
+         "maar 25 van 63 cycli bruikbaar; de bruikbare cycli dekken 4159-5496 rpm, de curve zegt 8611->1039 rpm. De build gebruikt alleen dat stuk: kies een rustiger stuk (minder knallen/wind), controleer cilinders en RPM-schaal, of laat extra Acc/Dec-stukken meegaan.",
+         "1450 rpm ligt buiten het gebruikelijke stationair van dit motortype (600-1100 rpm): controleer de selectie, het motortype en de RPM-schaal"]
+bad_en = [FA.note_en(n) for n in notes if NLW.search(FA.note_en(n))]
+check("R6-8: uitleg en waarschuwingen van de herkenning hebben een Engelse versie", not bad_en, bad_en)
+check("R6-8: getallen blijven staan", FA.note_en(notes[1]) == "the line pattern of 8 cylinders clearly fits best (margin 16.1 dB) and the order "
+      "spectrum over the whole recording confirms the scale (margin 12.5 dB)", FA.note_en(notes[1]))
 
 # ---------------------------------------------------------------- praat-detectie (ritme 3-8 Hz)
 n = SR * 20

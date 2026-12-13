@@ -25,6 +25,8 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   autocode; de game-database is versleuteld en wordt niet gelezen). Tuning kost punten in de voor-score: stage 1-3,
   remap, E85 en een vermogen in de titel boven de fabriekswaarde −20, een andere uitlaat (ook een kanaal van een
   uitlaatmerk als Armytrix of Akrapovic) −30; het vinkje "ook aftermarket" haalt die strafpunten weg.
+  Een build bewaart per ruwe opname het geknipte stuk per rol (tijd en toerental); "Aanbevolen" toont dat later samen
+  met de bruikbare cycli uit het buildlog (bij oudere builds alleen toerental en bruikbare cycli).
   Test: `python tests/test_fh6_recsearch.py` en `python tests/test_ui_recsearch.py`.
 - **FH6 Handling** (`plugins/fh6_handling.py`): live telemetrie via de officiële Data Out (UDP) met
   tuning-advies, editor voor grip/stuurgevoel per ondergrond (`NatalSurfaceTypes.xml`) en force feedback per
@@ -122,6 +124,12 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   (`POST /api/branding/library/upload {"upload": pad}`) werkt alleen een pad **in de container onder `/data`**, zoals
   `POST /api/uploads` het teruggeeft; een pad op de host of de game-pc wordt geweigerd met die uitleg.
   Test: `python tests/test_fh6_branding.py`.
+- **Weergod** (`plugins/fh6_weergod.py`, `fh6_weergod_build.py`, `fh6_ppr.py`, `ui/fh6-weergod.html`): FH6-weer
+  aanpassen via `mediapc/Weather/WeatherManager.ppr` (binair, niet versleuteld; lezer/schrijver in `fh6_ppr.py`) en
+  `StormEffects.xml`: zichtbare bliksemschichten, onweer/regen/wind, weertype-kansen per seizoen en speciale stormen
+  (experiment) met effecten uit `media/PopcornFX.zip`. Presets met eigen waarden, basis + back-up in
+  `ModLab-backups/weergod/`, weigert als de game draait. Ook "weer-mod uit een zip" (ongewijzigd, met back-up).
+  Test: `python tests/test_fh6_weergod.py` (optioneel `FH6_WEATHERMANAGER=<pad>` voor het echte bestand).
 - **AI-assistent** (`plugins/ai_assistant.py`, `ai_core.py`, `ai_reshade.py`, `ai_audio.py`, `ui/ai.html`), derde kaart
   op de startpagina. Beheer: per plugin (ReShade, motorgeluid, textures) aan/uit, provider (lokaal **Ollama** op
   `http://192.168.10.151:11434` als standaard, of **cloud**: Anthropic of OpenAI-compatibel), model en een vaste
