@@ -725,6 +725,13 @@ def register(app, C):
             ct = _decode(cur_raw)
             status["error"] = validate_xml(ct)
             status["valid"] = status["error"] is None
+            if status["error"]:
+                m = re.search(r"line (\d+)", status["error"])
+                if m:  # R5-5: de regel zelf tonen, zodat te zien is wat er kapot is (vaak een mod van Vortex)
+                    ln = int(m.group(1))
+                    lines = ct.splitlines()
+                    status["line"] = ln
+                    status["context"] = [{"n": i + 1, "text": lines[i][:200]} for i in range(max(0, ln - 3), min(len(lines), ln + 2))]
             if status["valid"]:
                 try:
                     cur = {s["name"]: s["params"] for s in parse_surfaces(ct)}
@@ -932,6 +939,23 @@ def register(app, C):
         man = safe_write(f, [(x["target"], x["data"]) for x in files], [],
                          f"handling {body.get('kind')}: " + ", ".join(x["target"] for x in files))
         return {"dry_run": False, "backup": man["id"], "where": man["where"], "source": f.desc, "files": plan}
+
+    @app.post("/api/handling/repair")
+    def repair(body: dict):
+        """R5-5: herstel een kapotte eigen versie door het origineel uit media/ als eigen kopie in mediapc/ te zetten
+        (met back-up van de kapotte versie). Zo blijft er een eigen versie staan om later op verder te bouwen."""
+        if body.get("kind") != "surfaces":
+            raise HTTPException(400, "alleen kind 'surfaces' kan hersteld worden")
+        f, raw, cur_real, cur_raw = surface_state()
+        if cur_raw is not None and validate_xml(_decode(cur_raw)) is None and not body.get("force"):
+            return {"repaired": False, "note": "de eigen versie in mediapc is geldig; niets hersteld"}
+        if validate_xml(_decode(raw)):
+            raise HTTPException(409, f"{SURFACE_SRC} in media is zelf ook ongeldig; niets geschreven")
+        if body.get("dry_run"):
+            return {"repaired": False, "dry_run": True, "target": SURFACE_DST, "size": len(raw)}
+        gf.refuse_if_running(f)
+        man = safe_write(f, [(SURFACE_DST, raw)], [], f"handling hersteld uit media: {SURFACE_DST}")
+        return {"repaired": True, "backup": man["id"], "where": man["where"], "target": SURFACE_DST}
 
     @app.post("/api/handling/remove")
     def remove(body: dict):

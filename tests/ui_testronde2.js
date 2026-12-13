@@ -104,6 +104,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   });
   check('R4-6: matrix toont gebruikte kandidaat met vorige auto', r46.pickedBefore && /gebruikt: .*vorige auto: BMW_OLD/.test(r46.before), r46.before.slice(0, 200));
   check('R4-6: opruimen markeert ongebruikt en de kandidaat valt weg', r46.unused === true && r46.pickedAfter === null, JSON.stringify(r46).slice(0, 200));
+  // R5-4: opname verwijderen haalt ook haar knipsels uit de bronmatrix
+  const r54 = await page.evaluate(() => {
+    const fake = { path: '/tmp/fake.wav', label: 'weg', root: document.createElement('div'), unused: false };
+    recordings.push(fake);
+    cuts.push({ id: 'k54', role: 'Dec', recPath: fake.path, path: '/tmp/fake_dec.wav', label: 'weg Dec', dur: 2 });
+    (matrix.Exh = matrix.Exh || {}).Dec = 'k54';
+    const before = pickedCut('Exh', 'Dec') && pickedCut('Exh', 'Dec').id;
+    removeRecording(fake.path, true);
+    return { before, left: cuts.filter(c => c.recPath === fake.path).length, mx: (matrix.Exh || {}).Dec || null, picked: pickedCut('Exh', 'Dec') };
+  });
+  check('R5-4: knipsels en matrixkeuze weg na verwijderen', r54.before === 'k54' && r54.left === 0 && r54.mx === null && r54.picked === null, JSON.stringify(r54));
   // EN: nieuwe teksten vertaald
   await page.evaluate(() => I18N.set('en'));
   await page.evaluate(() => pollJob('abcabcabcabc'));
