@@ -30,8 +30,8 @@ for p in (DATA, JOBS, UPLOAD):
     p.mkdir(parents=True, exist_ok=True)
 
 sys.path.insert(0, str(HERE))
-from plugins import fh6_audio, reshade, audio_workbench, fh6_handling, fh6_backup, fh6_sounds  # noqa: E402
-from plugins import fh6_handling_overview, fh6_tuning, fh6_livery, fh6_settings, fh6_textures  # noqa: E402
+from plugins import fh6_audio, reshade, audio_workbench, fh6_handling, fh6_backup, fh6_sounds, fh6_owncopy  # noqa: E402
+from plugins import fh6_handling_overview, fh6_tuning, fh6_livery, fh6_settings, fh6_textures, fh6_addon  # noqa: E402
 
 SAFE = re.compile(r"[^A-Za-z0-9._-]")
 
@@ -162,6 +162,24 @@ with C.db() as c:
     c.execute("""CREATE TABLE IF NOT EXISTS jobs(
         id TEXT PRIMARY KEY, plugin TEXT, op TEXT, status TEXT, argv TEXT,
         exit_code INTEGER, created REAL)""")
+
+
+def mark_orphaned_jobs():
+    """Jobs die bij het starten nog op 'queued' of 'running' staan, draaien niet meer (de taak zat in het geheugen van
+    het vorige proces, bv. vóór een herstart of docker compose up). Zet ze op 'interrupted' i.p.v. eeuwig 'queued'."""
+    with closing(C.db()) as c, c:
+        rows = [r["id"] for r in c.execute("SELECT id FROM jobs WHERE status IN ('queued','running')")]
+        c.execute("UPDATE jobs SET status='interrupted', exit_code=-2 WHERE status IN ('queued','running')")
+    for jid in rows:
+        try:
+            with (JOBS / jid / "log.txt").open("a") as f:
+                f.write("\n[modlab] onderbroken: de server is herstart terwijl deze job nog niet klaar was. Start hem opnieuw.\n")
+        except OSError:
+            pass
+    return rows
+
+
+mark_orphaned_jobs()
 
 
 @app.get("/favicon.ico")
@@ -296,8 +314,8 @@ def job_mediapc_zip(jid: str):
 
 
 # fh6_backup en fh6_sounds na fh6_audio: zij gebruiken de game-bron (C.game_fs) die fh6_audio/fh6_cars zet
-for _mod in (fh6_audio, audio_workbench, reshade, fh6_handling, fh6_backup, fh6_sounds, fh6_handling_overview,
-             fh6_tuning, fh6_livery, fh6_settings, fh6_textures):
+for _mod in (fh6_audio, audio_workbench, reshade, fh6_handling, fh6_backup, fh6_sounds, fh6_owncopy, fh6_handling_overview,
+             fh6_tuning, fh6_livery, fh6_settings, fh6_textures, fh6_addon):
     _mod.register(app, C)
     C.plugins.append(_mod)
 

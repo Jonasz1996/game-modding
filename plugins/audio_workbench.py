@@ -315,6 +315,45 @@ def register(app, C):
             return None
         return c if 1 <= c <= 16 else None
 
+    # ---------------------------------------------------------- werksessie (U4): op de server i.p.v. alleen in de browser
+    SESSION = ROOT / "session.json"
+
+    @app.get("/api/workbench/session")
+    def wb_session_get():
+        """Laatst bewaarde werksessie van de FH6 Audio-pagina (opnames, knipsels, velden), voor elk toestel dezelfde."""
+        if not SESSION.is_file():
+            return {"saved": 0, "data": None}
+        try:
+            return json.loads(SESSION.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"saved": 0, "data": None}
+
+    @app.put("/api/workbench/session")
+    async def wb_session_put(request: Request):
+        raw = await request.body()
+        if len(raw) > 3_000_000:
+            raise HTTPException(413, "Werksessie te groot (max. 3 MB).")
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            raise HTTPException(400, "Werksessie is geen geldige JSON.")
+        if not isinstance(body, dict) or not isinstance(body.get("data"), dict):
+            raise HTTPException(400, "Werksessie ontbreekt.")
+        try:
+            saved = int(body.get("saved") or 0)
+        except (TypeError, ValueError):
+            saved = 0
+        saved = saved or int(time.time() * 1000)
+        tmp = SESSION.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"saved": saved, "server_time": int(time.time()), "data": body["data"]}), encoding="utf-8")
+        tmp.replace(SESSION)
+        return {"saved": saved}
+
+    @app.delete("/api/workbench/session")
+    def wb_session_delete():
+        SESSION.unlink(missing_ok=True)
+        return {"ok": True}
+
     @app.post("/api/workbench/banks")
     async def wb_import(file: UploadFile = File(...), name: str = Form(""), cyl: str = Form(""),
                         vehicle: str = Form("")):
@@ -400,8 +439,8 @@ def register(app, C):
                     if enc else "er is geen zip voor deze motor") + ". Er zijn geen referentie-samples; de build verdeelt de loops gelijkmatig.")
         for role, (data, fname, info) in assets.items():
             save_asset(veh, role, data, fname, info)
-        # ook bij de bank zelf: elk onderdeel (Exh/Eng/Int) heeft zijn eigen xml, en de autobrede kopie wordt bij de
-        # volgende import (ander onderdeel) overschreven
+        # EngineSynth-xml ook bij de bank zelf: bij "Volledige auto" overschrijft elke import de autobrede xml,
+        # maar elk onderdeel (Exh/Eng/Int) heeft zijn eigen VolumeCurves en RPM-grenzen.
         (BANKS / meta["id"] / "engine.xml").write_bytes(assets["engine_xml"][0])
         return {"bank": bank_summary(meta), "vehicle": veh, "replaced_assets": replaced, "errors": meta["errors"],
                 "suggested_name": got.get("suggested_name"), "engine": got["engine"], "zip_tree": got.get("zip_tree"),

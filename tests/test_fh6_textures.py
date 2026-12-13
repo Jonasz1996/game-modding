@@ -172,6 +172,9 @@ def main():
           and X.kind_of("A_NRML_0cb29a55-42f5-4818-8b26-f84e8f746b88.swatchbin") == "normal"
           and X.kind_of("BUS_TOUR_14_AO_exterior.swatchbin") == "other"
           and X.kind_of("x_interior_LITE_29145ccc-9cf3-4ae1-8d56-71297610ac59.swatchbin") == "light", "soort uit de naam")
+    check(X.kind_of("Textures/glass_front.swatchbin", "BC4") == "other" and X.kind_of("back.swatchbin") == "other"
+          and X.kind_of("Body_DIFF.swatchbin", "R8") == "other" and X.kind_of("Body_DIFF.swatchbin", "BC7") == "color",
+          "maskers en één-kanaals texturen zijn nooit 'kleur'")
     check(X.loose_target("media/Cars/TST_Car_24.zip", "Textures/Swatches/a.swatchbin")
           == "mediapc/Cars/TST_Car_24/Textures/Swatches/a.swatchbin", "doelpad in mediapc")
 
@@ -256,10 +259,16 @@ def main():
     check(r["width"] == 128 and len(FakeGpu.calls) == n_calls, "normal map: altijd Lanczos, niet naar de AI")
     srv.shutdown()
 
-    # hele auto
+    # hele auto: eerst het plan, dan uitvoeren
     c.post("/api/textures/unstage", json={"src": car, "all": True})
-    c.post("/api/textures/batch", json={"src": car, "method": "lanczos", "scale": 2, "kinds": ["color", "light"],
-                                        "min_side": 16})
+    opts = {"src": car, "method": "lanczos", "scale": 2, "kinds": ["color", "light"], "min_side": 16}
+    pl = c.post("/api/textures/batch", json=opts).json()
+    check(pl["dry_run"] and pl["count"] == 2 and pl["bytes_after"] == 4 * pl["bytes_now"]
+          and pl["vram_extra"] == 3 * pl["bytes_now"], "batch-plan: 2 texturen, MB en extra VRAM")
+    check(any(x["name"] == "TST_Body_AO" for x in c.post("/api/textures/batch", json={**opts, "kinds": ["other"]}
+                                                           ).json()["files"]), "AO (R8) valt onder 'overige'")
+    check(c.get("/api/textures/batch").json()["state"] == "idle", "plan start niets")
+    c.post("/api/textures/batch", json={**opts, "dry_run": False})
     for _ in range(200):
         b = c.get("/api/textures/batch").json()
         if b["state"] != "running":
@@ -269,24 +278,36 @@ def main():
     lst = c.get("/api/textures/list", params={"src": car}).json()
     check(sum(x["staged"] for x in lst["textures"]) == 2, "lijst toont klaargezette texturen")
 
-    # installeren
+    # installeren: eerst een proef met één texture, waar al een community-bestand staat
     plan = c.post("/api/textures/install", json={"src": car}).json()
     check(plan["dry_run"] and len(plan["files"]) == 2 and plan["game_running"] is None, "installatieplan: 2 bestanden")
     tgt = plan["files"][0]["target"]
     check(tgt.startswith("mediapc/Cars/TST_Car_24/Textures/Swatches/") and not (game / tgt).exists(),
           "plan schrijft nog niets")
+    (game / tgt).parent.mkdir(parents=True, exist_ok=True)
+    (game / tgt).write_bytes(b"community-mod")
+    first = plan["files"][0]["path"]
+    pr = c.post("/api/textures/install", json={"src": car, "paths": [first]}).json()
+    check(len(pr["files"]) == 1 and pr["files"][0]["foreign"], "proef-plan: 1 texture, bestaand bestand gemeld")
+    r = c.post("/api/textures/install", json={"src": car, "paths": [first], "dry_run": False}).json()
+    other = game / plan["files"][1]["target"]
+    check((game / tgt).read_bytes() != b"community-mod" and not other.exists(), "proef: alleen die ene texture gezet")
+    check(any("bewaard" in x for x in r["log"]), "bestaand bestand bewaard")
     r = c.post("/api/textures/install", json={"src": car, "dry_run": False}).json()
-    check(not r["dry_run"] and all((game / f["target"]).is_file() for f in plan["files"]), "geïnstalleerd in mediapc")
-    check(len(backups) == 1 and len(backups[0]["rels"]) == 2 and not backups[0]["files"], "back-up vóór het schrijven")
+    check(all((game / f["target"]).is_file() for f in plan["files"]), "geïnstalleerd in mediapc")
+    check(len(backups) == 2 and len(backups[0]["rels"]) == 1 and backups[0]["files"], "back-up vóór het schrijven")
     on_disk = (game / tgt).read_bytes()
     check(T.parse(on_disk)["width"] == 128, "bestand in mediapc is de 2x-versie")
     lst = c.get("/api/textures/list", params={"src": car}).json()
     check(sum(x["installed"] for x in lst["textures"]) == 2, "lijst toont geïnstalleerde texturen")
     un = c.post("/api/textures/uninstall", json={"src": car}).json()
-    check(un["dry_run"] and len(un["files"]) == 2, "verwijder-plan")
+    acts = {f["path"]: f["action"] for f in un["files"]}
+    check(un["dry_run"] and acts[first] == "restore" and list(acts.values()).count("remove") == 1,
+          "verwijder-plan: community-bestand terugzetten, eigen bestand verwijderen")
     r = c.post("/api/textures/uninstall", json={"src": car, "dry_run": False}).json()
-    check(not any((game / f["target"]).exists() for f in plan["files"]), "weer verwijderd uit mediapc")
-    check(len(backups) == 2 and len(backups[1]["files"]) == 2, "back-up vóór het verwijderen")
+    check((game / tgt).read_bytes() == b"community-mod" and not other.exists(), "community-bestand teruggezet")
+    check(len(backups) == 3 and len(backups[2]["files"]) == 2, "back-up vóór het verwijderen")
+    check(c.post("/api/textures/uninstall", json={"src": car}).json()["files"] == [], "daarna niets meer te doen")
 
     # weertexture (BC1) -> zelfde pad als community-mods
     wsrc = "media/WeatherTextures.zip"

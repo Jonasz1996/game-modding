@@ -45,9 +45,16 @@ EXTRA_SOURCES = ["media/WeatherTextures.zip", "media/Livery/Decals.zip"]
 KINDS = ("color", "light", "normal", "other")
 
 
-def kind_of(name: str) -> str:
-    """Soort texture uit de naam: color (diffuse, logo's, meters), light (verlichting), normal, other (AO, maskers)."""
+SINGLE_CHANNEL = {"BC4", "BC4 signed", "R8", "A8"}
+MASK_NAMES = re.compile(r"^(back|front|left|right|top|bottom|wing|roof|hood|bonnet|trunk|glass(_\w+)?|side\w*)$")
+
+
+def kind_of(name: str, fmt: str | None = None) -> str:
+    """Soort texture uit naam en formaat: color (diffuse, logo's, meters), light (verlichting), normal, other (AO,
+    maskers). Eén-kanaals formaten (BC4, R8) en livery-maskers (back, front, glass_*, …) zijn nooit 'color'."""
     n = GUID_RE.sub("", name.rsplit("/", 1)[-1].rsplit(".", 1)[0]).lower()
+    if fmt in SINGLE_CHANNEL or MASK_NAMES.match(n):
+        return "other"
     if re.search(r"(nrml|normal|_norm\b|_nrm\b|_n$)", n):
         return "normal"
     if re.search(r"(lite|illum|emis|glow)", n):
@@ -74,7 +81,6 @@ def register(app, C):
     for d in (staged_dir, thumbs_dir):
         d.mkdir(parents=True, exist_ok=True)
     cfg_file, installed_file = root / "config.json", root / "installed.json"
-    io_lock = threading.Lock()       # alle leesacties naar de game-pc na elkaar
     state_lock = threading.Lock()
     BATCH = {"state": "idle"}
     cars_cache = {}
@@ -152,43 +158,110 @@ def register(app, C):
             raise HTTPException(400, "ongeldig texture-pad")
         return member
 
-    class Src:
-        """Open zip op de game-bron (alleen inhoudsopgave + gevraagde bestanden worden gelezen)."""
+    class PrioLock:
+        """Eén lezer tegelijk naar de game-pc; wie 'high' vraagt (grote preview, klaarzetten) gaat vóór de
+        miniaturen die nog wachten."""
 
-        def __init__(self, src):
+        def __init__(self):
+            self.cv = threading.Condition()
+            self.busy = False
+            self.high_waiting = 0
+
+        def acquire(self, high=False):
+            with self.cv:
+                if high:
+                    self.high_waiting += 1
+                try:
+                    while self.busy or (not high and self.high_waiting):
+                        self.cv.wait()
+                finally:
+                    if high:
+                        self.high_waiting -= 1
+                self.busy = True
+
+        def release(self):
+            with self.cv:
+                self.busy = False
+                self.cv.notify_all()
+
+    game_io = PrioLock()
+    OPEN = {}            # src -> {"sig", "fh", "z", "used"}: zips blijven even open (geen nieuwe inhoudsopgave per miniatuur)
+    OPEN_IDLE, OPEN_MAX = 120, 3
+
+    def close_open(src):
+        e = OPEN.pop(src, None)
+        if e:
+            for x in (e["z"], e["fh"]):
+                try:
+                    x.close()
+                except Exception:
+                    pass
+
+    RESOLVE = {}         # src -> (echt pad, grootte, tijd): find() leest per padstuk een map (media/Cars = 700 items)
+
+    def resolve(src, fresh=False):
+        hit = RESOLVE.get(src)
+        if hit and not fresh and time.time() - hit[2] < 60:
+            return hit[0], hit[1]
+        f = fs()
+        real = f.find(src)
+        if not real:
+            RESOLVE.pop(src, None)
+            raise HTTPException(404, f"{src} niet gevonden in de game-map")
+        size = f.size(real)
+        RESOLVE[src] = (real, size, time.time())
+        return real, size
+
+    class Src:
+        """Open zip op de game-bron (alleen inhoudsopgave + gevraagde bestanden worden gelezen). De zip blijft
+        maximaal OPEN_IDLE seconden open zodat opvolgende miniaturen geen nieuwe inhoudsopgave hoeven te lezen."""
+
+        def __init__(self, src, high=True):
             self.f = fs()
             self.src = src
-            self.real = self.f.find(src)
-            if not self.real:
-                raise HTTPException(404, f"{src} niet gevonden in de game-map")
-            self.size = self.f.size(self.real)
+            self.high = high
+            self.real, self.size = resolve(src)
 
         def __enter__(self):
-            io_lock.acquire()
+            game_io.acquire(self.high)
             try:
-                self.fh = self.f.open(self.real)
-                try:
-                    self.z = zipfile.ZipFile(self.fh)
-                except zipfile.BadZipFile:
-                    raise HTTPException(415, f"{self.real} is geen gewone zip")
-                bad = [i for i in self.z.infolist() if i.compress_type not in (0, 8)]
-                if bad:
-                    raise HTTPException(415, f"{self.real} is versleuteld of gebruikt een onbekende zip-methode; "
-                                             "ModLab pakt die bewust niet uit")
+                now = time.time()
+                for k in [k for k, e in OPEN.items() if now - e["used"] > OPEN_IDLE]:
+                    close_open(k)
+                e = OPEN.get(self.src)
+                if e and e["sig"] != (self.real, self.size):
+                    close_open(self.src)
+                    e = None
+                if not e:
+                    while len(OPEN) >= OPEN_MAX:
+                        close_open(min(OPEN, key=lambda k: OPEN[k]["used"]))
+                    fh = self.f.open(self.real)
+                    try:
+                        try:
+                            z = zipfile.ZipFile(fh)
+                        except zipfile.BadZipFile:
+                            raise HTTPException(415, f"{self.real} is geen gewone zip")
+                        if any(i.compress_type not in (0, 8) for i in z.infolist()):
+                            raise HTTPException(415, f"{self.real} is versleuteld of gebruikt een onbekende "
+                                                     "zip-methode; ModLab pakt die bewust niet uit")
+                    except BaseException:
+                        fh.close()
+                        raise
+                    e = OPEN[self.src] = {"sig": (self.real, self.size), "fh": fh, "z": z, "used": now}
+                self.z = e["z"]
             except BaseException:
-                fh = getattr(self, "fh", None)
-                if fh:
-                    fh.close()
-                io_lock.release()
+                game_io.release()
                 raise
             return self
 
-        def __exit__(self, *a):
+        def __exit__(self, exc_type, exc, tb):
             try:
-                self.z.close()
-                self.fh.close()
+                if exc_type and not issubclass(exc_type, HTTPException):
+                    close_open(self.src)        # bv. verbroken SMB-verbinding: volgende keer opnieuw openen
+                elif self.src in OPEN:
+                    OPEN[self.src]["used"] = time.time()
             finally:
-                io_lock.release()
+                game_io.release()
 
         def info(self, member):
             want = member.lower()
@@ -203,6 +276,10 @@ def register(app, C):
         def head(self, info, n=4096):
             with self.z.open(info) as fh:
                 return fh.read(n)
+
+    def read_member(src, member, high=True):
+        with Src(src, high) as s:
+            return s.read(member)
 
     def staged_path(src, member):
         key = src[len("media/"):-len(".zip")]
@@ -250,8 +327,11 @@ def register(app, C):
         real = f.find("media/Cars")
         if not real:
             raise HTTPException(404, "media/Cars niet gevonden")
-        with io_lock:
+        game_io.acquire(True)
+        try:
             entries = f.listdir(real)
+        finally:
+            game_io.release()
         out = [{"src": f"media/Cars/{e.name}", "name": e.name[:-4], "size": e.size}
                for e in entries if not e.is_dir and e.name.lower().endswith(".zip")]
         cars_cache["list"] = out
@@ -263,12 +343,13 @@ def register(app, C):
         meta = staged_meta(src)
         inst = installed().get(src, {})
         f = fs()
+        resolve(src, fresh=True)
         rows = []
         with Src(src) as s:
             for i in s.z.infolist():
                 if not i.filename.lower().endswith(".swatchbin"):
                     continue
-                row = {"path": i.filename, "name": short_name(i.filename), "kind": kind_of(i.filename),
+                row = {"path": i.filename, "name": short_name(i.filename), "kind": kind_of(i.filename, None),
                        "bytes": i.file_size, "staged": i.filename in meta, "installed": i.filename in inst}
                 try:
                     t = T.parse(_full_head(s, i))
@@ -279,6 +360,7 @@ def register(app, C):
                 row.update({k: t.get(k) for k in ("width", "height", "mips", "format", "editable", "reason",
                                                     "platform", "srgb")})
                 row["readable"] = bool(t.get("readable"))
+                row["kind"] = kind_of(i.filename, t.get("format"))
                 if row["staged"]:
                     row["staged_info"] = meta[i.filename]
                 rows.append(row)
@@ -300,17 +382,13 @@ def register(app, C):
     def tex_png(src: str, path: str, max: int = 256, download: bool = False):
         src, member = check_src(src), check_member(path)
         mx = None if download else min(int(max or 256), 2048)
-        f = fs()
-        real = f.find(src)
-        if not real:
-            raise HTTPException(404, f"{src} niet gevonden")
-        key = thumb_key(src, f.size(real), member, mx, 0)
+        _real, size = resolve(src)
+        key = thumb_key(src, size, member, mx, 0)
         cached = thumbs_dir / f"{key}.png"
         if cached.is_file():
             data = cached.read_bytes()
         else:
-            with Src(src) as s:
-                raw = s.read(member)
+            raw = read_member(src, member, high=mx is None or mx > 256)
             try:
                 data = T.png(T.decode(raw), mx)
             except BundleError as e:
@@ -386,8 +464,8 @@ def register(app, C):
             img = Image.fromarray(a.clip(0, 255).astype(np.uint8), "RGBA")
         return img
 
-    def stage_one(s, src, member, method, scale, sharpen, upload=None):
-        raw = s.read(member)
+    def stage_one(src, member, method, scale, sharpen, upload=None):
+        raw = read_member(src, member)            # lezen onder de game-lock, rekenen erbuiten
         try:
             t = T.parse(raw)
         except BundleError as e:
@@ -396,7 +474,7 @@ def register(app, C):
             raise HTTPException(422, f"{short_name(member)}: " + T.REASONS.get(t["reason"], (t["reason"],))[0])
         if max(t["width"], t["height"]) * scale > T.MAX_SIDE:
             raise HTTPException(400, f"{short_name(member)}: groter dan {T.MAX_SIDE} px na opschalen")
-        kind = kind_of(member)
+        kind = kind_of(member, t.get("format"))
         img = make_image(raw, t, method, scale, sharpen, upload, kind)
         try:
             new = T.rebuild(raw, img, t)
@@ -427,8 +505,7 @@ def register(app, C):
     def stage(body: dict):
         src, member = check_src(body.get("src")), check_member(body.get("path"))
         method, scale, sharpen = parse_opts(body)
-        with Src(src) as s:
-            info = stage_one(s, src, member, method, scale, sharpen, body.get("upload"))
+        info = stage_one(src, member, method, scale, sharpen, body.get("upload"))
         return {"staged": member, **info}
 
     @app.post("/api/textures/unstage")
@@ -449,8 +526,41 @@ def register(app, C):
         with state_lock:
             BATCH.update(kw)
 
+    def batch_plan(src, kinds, scale, min_side):
+        """Welke texturen 'alles opschalen' zou doen, met grootte nu en daarna (= ruwe schatting van het extra
+        videogeheugen: BC-texturen staan in de GPU ongeveer even groot als in het bestand)."""
+        todo, skipped = [], []
+        with Src(src) as s:
+            for i in s.z.infolist():
+                if not i.filename.lower().endswith(".swatchbin"):
+                    continue
+                try:
+                    t = T.parse(_full_head(s, i))
+                except BundleError:
+                    continue
+                k = kind_of(i.filename, t.get("format"))
+                if k not in kinds:
+                    continue
+                name = short_name(i.filename)
+                if not t["editable"]:
+                    skipped.append({"name": name, "why": t["reason"]})
+                elif min(t["width"], t["height"]) < min_side:
+                    skipped.append({"name": name, "why": "small"})
+                elif max(t["width"], t["height"]) * scale > T.MAX_SIDE:
+                    skipped.append({"name": name, "why": "max"})
+                else:
+                    todo.append({"path": i.filename, "name": name, "kind": k, "format": t["format"],
+                                 "width": t["width"], "height": t["height"], "bytes": t["data_size"],
+                                 "new_width": t["width"] * scale, "new_height": t["height"] * scale,
+                                 "new_bytes": t["data_size"] * scale * scale})
+        now = sum(x["bytes"] for x in todo)
+        after = sum(x["new_bytes"] for x in todo)
+        return {"src": src, "scale": scale, "kinds": kinds, "files": todo, "skipped": skipped, "count": len(todo),
+                "bytes_now": now, "bytes_after": after, "vram_extra": after - now}
+
     @app.post("/api/textures/batch")
     def batch(body: dict):
+        """dry_run=true (standaard): alleen het plan. dry_run=false: klaarzetten op de achtergrond."""
         src = check_src(body.get("src"))
         method, scale, sharpen = parse_opts(body)
         if method == "upload":
@@ -459,46 +569,30 @@ def register(app, C):
             raise HTTPException(400, "kies 2x of 4x")
         kinds = [k for k in (body.get("kinds") or ["color", "light"]) if k in KINDS]
         min_side = int(body.get("min_side") or 64)
+        plan = batch_plan(src, kinds, scale, min_side)
+        if body.get("dry_run", True):
+            return {"dry_run": True, **plan}
         with state_lock:
             if BATCH.get("state") == "running":
                 raise HTTPException(409, "er loopt al een opschaal-taak")
             BATCH.clear()
-            BATCH.update(state="running", src=src, done=0, total=0, skipped=[], errors=[], started=time.time(),
-                         current="", method=method, scale=scale)
+            BATCH.update(state="running", src=src, done=0, total=plan["count"], skipped=[x["name"] for x in plan["skipped"]],
+                         errors=[], started=time.time(), current="", method=method, scale=scale)
 
         def go():
             try:
-                with Src(src) as s:
-                    todo = []
-                    for i in s.z.infolist():
-                        if not i.filename.lower().endswith(".swatchbin") or kind_of(i.filename) not in kinds:
-                            continue
-                        try:
-                            t = T.parse(_full_head(s, i))
-                        except BundleError:
-                            continue
-                        if not t["editable"] or min(t["width"], t["height"]) < min_side:
-                            BATCH["skipped"].append(short_name(i.filename))
-                            continue
-                        if max(t["width"], t["height"]) * scale > T.MAX_SIDE:
-                            BATCH["skipped"].append(short_name(i.filename))
-                            continue
-                        todo.append(i.filename)
-                    set_batch(total=len(todo))
-                    for n, m in enumerate(todo):
-                        set_batch(current=short_name(m))
-                        try:
-                            stage_one(s, src, m, method, scale, sharpen)
-                        except HTTPException as e:
-                            BATCH["errors"].append(f"{short_name(m)}: {e.detail}")
-                        set_batch(done=n + 1)
+                for n, x in enumerate(plan["files"]):
+                    set_batch(current=x["name"])
+                    try:
+                        stage_one(src, x["path"], method, scale, sharpen)   # per texture de lock: previews kunnen tussendoor
+                    except HTTPException as e:
+                        BATCH["errors"].append(f"{x['name']}: {e.detail}")
+                    set_batch(done=n + 1)
                 set_batch(state="done", finished=time.time(), current="")
-            except HTTPException as e:
-                set_batch(state="failed", error=e.detail, finished=time.time())
             except Exception as e:
                 set_batch(state="failed", error=f"{type(e).__name__}: {str(e)[:300]}", finished=time.time())
         threading.Thread(target=go, daemon=True).start()
-        return dict(BATCH)
+        return {"dry_run": False, **dict(BATCH)}
 
     @app.get("/api/textures/batch")
     def batch_status():
@@ -511,22 +605,44 @@ def register(app, C):
             return C.backup_to_game(rels, label)["id"], "game-pc"
         raise HTTPException(503, "Back-up alles is niet geladen: ModLab installeert niets zonder back-up")
 
+    def originals_path(src, member):
+        return root / "originals" / src[len("media/"):-len(".zip")] / member
+
+    def locked_io(fn, *a):
+        game_io.acquire(True)
+        try:
+            return fn(*a)
+        finally:
+            game_io.release()
+
+    def pick(body, keys):
+        paths = body.get("paths")
+        if not paths:
+            return keys
+        want = {check_member(p) for p in paths}
+        return [k for k in keys if k in want]
+
     @app.post("/api/textures/install")
     def install(body: dict):
-        """Zet de klaargezette texturen van één bron als losse bestanden in mediapc. dry_run (standaard) = plan."""
+        """Zet de klaargezette texturen van één bron als losse bestanden in mediapc. dry_run (standaard) = plan.
+        paths = alleen deze texturen (bv. één als proef). Stond er al een bestand (bv. een community-mod), dan
+        bewaart ModLab dat op de server en zet het bij 'Verwijderen' terug."""
         src = check_src(body.get("src"))
         f = fs()
         meta = staged_meta(src)
         if not meta:
             raise HTTPException(400, "er zijn voor deze bron geen texturen klaargezet")
+        mine = installed().get(src, {})
         files = []
-        for m, info in sorted(meta.items()):
+        for m in pick(body, sorted(meta)):
+            info = meta[m]
             p = staged_path(src, m)
             if not p.is_file():
                 continue
             rel = loose_target(src, m)
             real = f.find(rel)
             files.append({"path": m, "name": short_name(m), "target": real or rel, "exists": bool(real),
+                          "foreign": bool(real) and m not in mine,
                           "size": p.stat().st_size, "width": info.get("width"), "height": info.get("height")})
         plan = {"src": src, "files": files, "bytes": sum(x["size"] for x in files), "source": f.desc,
                 "game_running": G.game_running(f)}
@@ -542,12 +658,24 @@ def register(app, C):
         done = inst.setdefault(src, {})
         try:
             for x in files:
+                prev = done.get(x["path"], {})
+                orig = prev.get("original", False)
+                if x["foreign"]:
+                    old = locked_io(f.read_bytes, x["target"])
+                    op = originals_path(src, x["path"])
+                    op.parent.mkdir(parents=True, exist_ok=True)
+                    op.write_bytes(old)
+                    orig = True
+                    log.append(f"bestond al, bewaard om terug te zetten: {x['target']}")
                 data = staged_path(src, x["path"]).read_bytes()
-                with io_lock, G.open_write(f, x["target"]) as out:
-                    out.write(data)
-                if f.size(x["target"]) != len(data):
+
+                def write(target=x["target"], data=data):
+                    with G.open_write(f, target) as out:
+                        out.write(data)
+                    return f.size(target)
+                if locked_io(write) != len(data):
                     raise HTTPException(502, f"controle mislukt: {x['target']} heeft een andere grootte")
-                done[x["path"]] = {"target": x["target"], "size": len(data),
+                done[x["path"]] = {"target": x["target"], "size": len(data), "original": orig,
                                    "sha256": hashlib.sha256(data).hexdigest(), "installed": time.time(), "backup": bid}
                 log.append(f"geschreven: {x['target']} ({len(data) / 1e6:.2f} MB)")
         except HTTPException as e:
@@ -561,28 +689,45 @@ def register(app, C):
 
     @app.post("/api/textures/uninstall")
     def uninstall(body: dict):
-        """Haal de door ModLab gezette texturen van één bron weer uit mediapc (met back-up)."""
+        """Haal de door ModLab gezette texturen van één bron weer uit mediapc (met back-up). Een bestand dat er vóór
+        de installatie al stond wordt teruggezet in plaats van verwijderd. paths = alleen deze texturen."""
         src = check_src(body.get("src"))
         f = fs()
         inst = installed()
         mine = inst.get(src, {})
         files = []
-        for m, x in sorted(mine.items()):
+        for m in pick(body, sorted(mine)):
+            x = mine[m]
             real = f.find(x["target"])
-            files.append({"path": m, "name": short_name(m), "target": real or x["target"], "exists": bool(real)})
+            has_orig = bool(x.get("original")) and originals_path(src, m).is_file()
+            changed = bool(real) and f.size(real) != x.get("size")
+            files.append({"path": m, "name": short_name(m), "target": real or x["target"], "exists": bool(real),
+                          "action": "restore" if has_orig else ("remove" if real else "none"), "changed": changed})
         plan = {"src": src, "files": files, "game_running": G.game_running(f)}
         if body.get("dry_run", True):
             return {"dry_run": True, **plan}
-        present = [x for x in files if x["exists"]]
+        todo = [x for x in files if x["action"] != "none"]
         log = []
-        if present:
+        if todo:
             G.refuse_if_running(f)
-            bid, where = backup([x["target"] for x in present], f"textures verwijderd: {src.rsplit('/', 1)[-1]}")
+            bid, where = backup([x["target"] for x in todo], f"textures verwijderd: {src.rsplit('/', 1)[-1]}")
             log.append(f"back-up ({where}): {bid}")
-            for x in present:
-                with io_lock:
-                    f.remove(x["target"])
-                log.append(f"verwijderd: {x['target']}")
-        inst.pop(src, None)
+            for x in todo:
+                if x["action"] == "restore":
+                    data = originals_path(src, x["path"]).read_bytes()
+
+                    def write(target=x["target"], data=data):
+                        with G.open_write(f, target) as out:
+                            out.write(data)
+                    locked_io(write)
+                    originals_path(src, x["path"]).unlink(missing_ok=True)
+                    log.append(f"teruggezet (stond er al vóór ModLab): {x['target']}")
+                else:
+                    locked_io(f.remove, x["target"])
+                    log.append(f"verwijderd: {x['target']}")
+        for x in files:
+            mine.pop(x["path"], None)
+        if not mine:
+            inst.pop(src, None)
         save_json(installed_file, inst)
         return {"dry_run": False, **plan, "log": log or ["niets te verwijderen"]}

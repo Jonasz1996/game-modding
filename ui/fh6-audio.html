@@ -184,7 +184,7 @@ const PART_BUILDABLE=['Exh','Eng','Int'],PARTS=['Exh','Eng','Int','Trn','Tbo','D
 function partOfName(n){const m=/_(Exh|Eng|Int|Trn|Tbo|DSC|CSC)$/i.exec(n||'');return m?PARTS.find(x=>x.toLowerCase()===m[1].toLowerCase()):'Exh'}
 function setPartFromBank(b){const c=partOfName(b&&b.name),v=PART_BUILDABLE.includes(c)?c:'Exh';$('buildPart').value=v;document.querySelectorAll('#buildParts input').forEach(x=>x.checked=x.value===v);partChanged(c)}
 function syncPartBoxes(){const v=$('buildPart').value,bs=[...document.querySelectorAll('#buildParts input')];if(!bs.some(b=>b.checked))bs.forEach(b=>b.checked=b.value===v);else{const first=bs.find(b=>b.checked);if(first&&!bs.find(b=>b.value===v&&b.checked)){}}}
-function partBoxChanged(){const bs=[...document.querySelectorAll('#buildParts input')];if(!bs.some(b=>b.checked))bs[0].checked=true;const first=bs.find(b=>b.checked).value;$('buildPart').value=first;partChanged()}
+function partBoxChanged(){const bs=[...document.querySelectorAll('#buildParts input')];if(!bs.some(b=>b.checked))bs[0].checked=true;const keep=bs.find(b=>b.checked&&b.value===$('buildPart').value);const first=(keep||bs.find(b=>b.checked)).value;$('buildPart').value=first;partChanged()}
 document.addEventListener('change',e=>{if(e.target.closest('#buildParts'))partBoxChanged()});
 
 function partChanged(orig){$('partSuffix').textContent='_'+$('buildPart').value;
@@ -227,7 +227,7 @@ async function autofill(){
 for(const id of ['carXml','engineXml','bankZip'])$(id).addEventListener('change',autofill);
 function clearImport(){for(const id of ['carXml','engineXml','bankZip'])$(id).value='';for(const id of ['impVehicle','impName','impCyl']){$(id).value='';delete $(id).dataset.touched}$('detected').textContent='Kies je bestanden: de namen worden hier uit afgeleid.'}
 function xhrForm(url,fd,onUp){return new Promise((res,rej)=>{const x=new XMLHttpRequest();x.open('POST',url);x.upload.onprogress=e=>{if(e.lengthComputable&&onUp)onUp(e.loaded,e.total)};x.upload.onload=()=>onUp&&onUp(-1,-1);x.onerror=()=>rej(Error('Netwerkfout tijdens uploaden'));x.onload=()=>{let j={};try{j=x.responseText?JSON.parse(x.responseText):{}}catch(_){j={detail:x.responseText}}x.status>=200&&x.status<300?res(j):rej(Error(j.detail||('HTTP '+x.status)))};x.send(fd)})}
-async function loadOwnBuilds(){try{const l=await api('/api/workbench/build-parts');$('ownBuild').innerHTML=l.length?l.map(x=>'<option value="'+esc(x.job_id)+'|'+esc(x.zip)+'">'+esc(x.zip)+' · '+new Date(x.created*1000).toLocaleString('nl-BE',{dateStyle:'short',timeStyle:'short'})+'</option>').join(''):'<option value="">Nog geen eigen builds</option>'}catch(e){$('ownBuild').innerHTML='<option value="">Niet beschikbaar</option>'}}
+async function loadOwnBuilds(){try{const l=await api('/api/workbench/build-parts');$('ownBuild').innerHTML=l.length?l.map(x=>'<option value="'+esc(x.job_id)+'|'+esc(x.zip)+'">'+esc(x.zip)+' · '+I18N.date(x.created)+'</option>').join(''):'<option value="">Nog geen eigen builds</option>'}catch(e){$('ownBuild').innerHTML='<option value="">Niet beschikbaar</option>'}}
 async function importOwnBuild(){try{const v=$('ownBuild').value;if(!v)throw Error('Kies eerst een eigen build.');const [job_id,zip]=v.split('|');say('ownBuildState','Build importeren en analyseren…');const r=await post('/api/workbench/import-build',{job_id,zip});await loadBanks(r.bank.id,{review:true});say('ownBuildState','Basis ingesteld op '+zip+(r.errors&&r.errors.length?' (met waarschuwingen)':'')+'.','ok')}catch(e){say('ownBuildState',e.message,'bad')}}
 loadOwnBuilds();
 async function importAll(){
@@ -324,16 +324,18 @@ function initEditor(rec){buildHandles();
  box.addEventListener('mouseleave',()=>{$('wavePos').textContent=''});
  new ResizeObserver(()=>drawFor(rec)).observe(box)}
 function recRoles(r){const g=id=>{const e=r.root&&r.root.querySelector('#'+id);return e&&e.checked};return [['Idle','includeIdle'],['Acc','includeAcc'],['Dec','includeDec']].filter(([n,k])=>g(k)).map(x=>x[0])}
-function updateBadges(){document.querySelectorAll('.recCard').forEach(c=>{const r=recordings.find(x=>x.path===c.dataset.rec);if(!r)return;const roles=recRoles(r),cut=['Idle','Acc','Dec'].filter(k=>splitInfo[k]&&splitInfo[k].path===r.path);c.querySelector('.recBadge').innerHTML=(roles.length?'<span class="ok">knipt: '+roles.join(' + ')+'</span>':'<span class="muted">knipt niets</span>')+(cut.length?' <span class="muted">· al geknipt: '+cut.join(', ')+'</span>':'');c.style.borderColor=cur===r?'#ff7a3c':''})}
+function updateBadges(){document.querySelectorAll('.recCard').forEach(c=>{const r=recordings.find(x=>x.path===c.dataset.rec);if(!r)return;const roles=recRoles(r),cut=['Idle','Acc','Dec'].filter(k=>splitInfo[k]&&splitInfo[k].path===r.path);c.querySelector('.recBadge').innerHTML=(roles.length?'<span class="ok">knipt: '+roles.join(' + ')+'</span>':'<span class="muted">knipt niets</span>')+(cut.length?' <span class="muted">· al geknipt: '+cut.join(', ')+'</span>':'');c.style.borderColor=cur===r?'#ff7a3c':'';c.style.opacity=r.unused?.6:'';if(r.unused)c.querySelector('.recBadge').innerHTML='<span class="muted">ongebruikt · ingeklapt</span>'})}
 function renderSourceList(){const box=document.getElementById('sourceList');if(!box)return;
- box.innerHTML=recordings.length?recordings.map(r=>'<div class="fileline" style="flex-wrap:wrap;align-items:center;gap:10px"><div style="flex:1;min-width:240px"><b>'+esc(r.label)+'</b><br><small class="muted">'+r.dur+' s · '+r.sr+' Hz</small></div><audio controls preload="none" style="height:34px;max-width:360px" src="/api/audio/stream?path='+encodeURIComponent(r.path)+'"></audio><button type="button" data-src-go="'+esc(r.path)+'">Naar editor</button><button type="button" data-src-del="'+esc(r.path)+'">Verwijderen</button></div>').join(''):'<div class="muted">Nog niets geladen. Download een YouTube-opname of upload een bestand.</div>'}
+ box.innerHTML=recordings.length?recordings.map(r=>'<div class="fileline" style="flex-wrap:wrap;align-items:center;gap:10px'+(r.unused?';opacity:.6':'')+'"><div style="flex:1;min-width:240px"><b>'+esc(r.label)+'</b><br><small class="muted">'+r.dur+' s · '+r.sr+' Hz'+(r.unused?' · ongebruikt':'')+'</small></div><audio controls preload="none" style="height:34px;max-width:360px" src="/api/audio/stream?path='+encodeURIComponent(r.path)+'"></audio><button type="button" data-src-go="'+esc(r.path)+'">Naar editor</button><button type="button" data-src-del="'+esc(r.path)+'">Verwijderen</button></div>').join(''):'<div class="muted">Nog niets geladen. Download een YouTube-opname of upload een bestand.</div>'}
 document.addEventListener('click',e=>{const g=e.target.closest('button[data-src-go]');if(g){const r=recordings.find(x=>x.path===g.dataset.srcGo);if(r){activate(r);r.root.scrollIntoView({behavior:'smooth',block:'start'})}}const d=e.target.closest('button[data-src-del]');if(d)removeRecording(d.dataset.srcDel)});
-function renderRecordings(){renderSourceList();const cards=document.getElementById('recCards');if(!cards)return;recordings.forEach(r=>r.root.remove());
- cards.innerHTML=recordings.map((r,i)=>'<div class="panel recCard" data-rec="'+esc(r.path)+'"><div class="row" style="align-items:center"><b style="flex:1">'+esc(r.label)+'</b><small class="muted">'+r.dur+' s</small><span class="recBadge"></span><button type="button" data-rec-del="'+esc(r.path)+'">Verwijderen</button></div><div class="recBody" data-i="'+i+'"></div></div>').join('')||'<div class="panel muted">Nog geen opname geladen: zoek of upload er een in stap 03. Je kunt er meerdere laden; elke opname krijgt hier een eigen editor.</div>';
+function renderRecordings(){recordings.sort((a,b)=>(a.unused?1:0)-(b.unused?1:0));renderSourceList();const cards=document.getElementById('recCards');if(!cards)return;recordings.forEach(r=>r.root.remove());
+ cards.innerHTML=recordings.map((r,i)=>'<div class="panel recCard" data-rec="'+esc(r.path)+'"><div class="row" style="align-items:center"><b style="flex:1">'+esc(r.label)+'</b><small class="muted">'+r.dur+' s</small><span class="recBadge"></span><button type="button" data-rec-unused="'+esc(r.path)+'" title="Klapt de editor in en zet de opname onderaan; ze telt niet mee bij de bronkeuze">'+(r.unused?'Toch gebruiken':'Ongebruikt')+'</button><button type="button" data-rec-del="'+esc(r.path)+'">Verwijderen</button></div><div class="recBody" data-i="'+i+'"'+(r.unused?' style="display:none"':'')+'></div></div>').join('')+(recordings.some(r=>r.unused)?'<div class="row"><button type="button" data-rec-delunused="1">Alle ongebruikte opnames verwijderen ('+recordings.filter(r=>r.unused).length+')</button></div>':'')||'<div class="panel muted">Nog geen opname geladen: zoek of upload er een in stap 03. Je kunt er meerdere laden; elke opname krijgt hier een eigen editor.</div>';
  recordings.forEach((r,i)=>cards.querySelector('.recBody[data-i="'+i+'"]').appendChild(r.root));updateBadges()}
-document.addEventListener('click',e=>{const dl=e.target.closest('button[data-rec-del]');if(dl)removeRecording(dl.dataset.recDel)});
+document.addEventListener('click',e=>{const dl=e.target.closest('button[data-rec-del]');if(dl)removeRecording(dl.dataset.recDel);
+ const un=e.target.closest('button[data-rec-unused]');if(un){const r=recordings.find(x=>x.path===un.dataset.recUnused);if(r){r.unused=!r.unused;if(r.unused&&cur===r){const nxt=recordings.find(x=>!x.unused&&x!==r);if(nxt)activate(nxt)}renderRecordings();saveSoon()}}
+ if(e.target.closest('button[data-rec-delunused]')){const list=recordings.filter(r=>r.unused);if(list.length&&confirm(list.length+' ongebruikte opname(s) uit de lijst verwijderen? De bestanden van bewaarde builds blijven staan.'))for(const r of list)removeRecording(r.path,true)}});
 document.addEventListener('change',e=>{if(e.target.closest('.editorRoot')&&/^include/.test(e.target.id||''))updateBadges()});
-function removeRecording(path){const i=recordings.findIndex(x=>x.path===path);if(i<0)return;const r=recordings[i];recordings.splice(i,1);r.root.remove();
+function removeRecording(path,quiet){const i=recordings.findIndex(x=>x.path===path);if(i<0)return;const r=recordings[i];const own=(typeof cuts!=='undefined'?cuts:[]).filter(c=>c.recPath===path);if(!quiet&&own.length&&!confirm('Deze opname heeft '+own.length+' knipsel(s). Toch uit de lijst verwijderen?'))return;recordings.splice(i,1);r.root.remove();
  if(cur===r){cur=null;ER=null;sourcePath=null;sourceDuration=0;waveEnv=[];rpmResult=null;box=cv=ph=null;if(recordings[0])activate(recordings[0])}renderRecordings()}
 async function loadSource(path,label,origin){
  let rec=recordings.find(x=>x.path===path);
@@ -350,6 +352,7 @@ async function loadSource(path,label,origin){
  bankDefaults();refreshSegUI();drawWave();updateBadges();
  const p=$('sourcePlayer');p.src='/api/audio/stream?path='+encodeURIComponent(path);p.loop=false;
  say('sourceState','Toegevoegd: '+label+' · '+d.dur+' sec. Er staan nu '+recordings.length+' opname(s) in de lijst hieronder en in stap 04.','ok');
+ if(sessReady&&!rec.rpmResult&&!rec.rpmLoading)loadRpmFor(rec,null,true);  // S1: curve meteen op de achtergrond berekenen
 }
 
 /* ---------- stap 04: golfvorm met versleepbare balken ---------- */
@@ -458,12 +461,13 @@ async function calculateRpm(){try{if(!sourcePath)throw Error('Laad eerst een bro
 }catch(e){say('rpmSummary',e.message,'bad')}}
 function withRec(rec,fn){const p=ER;ER=rec.root;try{return fn()}finally{ER=p}}
 // na herladen: de curve van de vorige sessie opnieuw ophalen (de server heeft hem meestal nog in het geheugen)
-async function loadRpmFor(rec,key){
+async function loadRpmFor(rec,key,bg){
  const q=withRec(rec,()=>({cyl:recCyl(),opts:rpmOpts(),key:rpmKey()}));
  if(key&&q.key!==key){rec.rpmWant=null;return}
- rec.rpmLoading=true;withRec(rec,()=>say('rpmSummary','RPM-curve van de vorige sessie opnieuw laden…'));
+ rec.rpmLoading=true;withRec(rec,()=>say('rpmSummary',bg?'RPM-curve wordt op de achtergrond berekend (je kunt intussen verder werken)…':'RPM-curve van de vorige sessie opnieuw laden…'));
  try{const d=await api('/api/audio/rpm-curve?'+new URLSearchParams({path:rec.path,cyl:q.cyl,...q.opts}));d.cyl=q.cyl;d.key=q.key;
   if(!recordings.includes(rec))return;
+  const have=cur===rec?rpmResult:rec.rpmResult;if(have&&have.key!==q.key)return;  // intussen met andere instellingen berekend
   rec.rpmResult=d;rec.rpmWant=null;if(cur===rec)rpmResult=d;
   withRec(rec,()=>{$('rpmData').textContent=JSON.stringify(d,null,2);say('rpmSummary',rpmSummaryText(d),rpmSummaryCls(d));const fx=scaleFixButton(d);if(fx)$('rpmSummary').appendChild(fx)});drawFor(rec)
  }catch(e){withRec(rec,()=>say('rpmSummary','RPM-curve opnieuw laden mislukt ('+e.message+'): klik op "Bereken RPM".','warn'))}
@@ -526,7 +530,7 @@ let cuts=[],matrix={};
 const MXPARTS=[['Exh','Uitlaat (Exh)'],['Eng','Motor (Eng)'],['Int','Inlaat (Int)']];
 function cutById(id){return cuts.find(c=>c.id===id)}
 function recVal(c,id){const r=c&&recordings.find(x=>x.path===c.recPath),e=r&&r.root.querySelector('#'+id);return e?e.value:''}
-function latestCut(role){for(let i=cuts.length-1;i>=0;i--)if(cuts[i].role===role)return cuts[i];return null}
+function latestCut(role){const off=c=>{const r=recordings.find(x=>x.path===c.recPath);return !!(r&&r.unused)};for(let i=cuts.length-1;i>=0;i--)if(cuts[i].role===role&&!off(cuts[i]))return cuts[i];return null}
 function pickedCut(part,role){const id=(matrix[part]||{})[role];if(id==='none')return null;return cutById(id)||latestCut(role)}
 function sourcesFor(part){const A=pickedCut(part,'Acc'),D=pickedCut(part,'Dec'),I=pickedCut(part,'Idle');if(!A||!D)return null;
  const o={Acc:{path:A.path,rpm_start:+recVal(A,'accRpmStart'),rpm_end:+recVal(A,'accRpmEnd'),num_loops:+recVal(A,'accLoops'),guide:A.guide||null,extra:A.extra||[]},Dec:{path:D.path,rpm_start:+recVal(D,'decRpmStart'),rpm_end:+recVal(D,'decRpmEnd'),num_loops:+recVal(D,'decLoops'),guide:D.guide||null,extra:D.extra||[]}};
@@ -548,7 +552,7 @@ function advFix(a){const f=a.fix;if(!f)return '';let k=null,v=null,t='';
 document.addEventListener('click',e=>{const b=e.target.closest('button[data-fix]');if(!b)return;const id=$('cmpJob').value;if(!id){say('rbState','Kies eerst een build.','bad');return}rebuildWith({job_id:id,[b.dataset.fix]:+b.dataset.val,...(b.dataset.part?{highpass_part:b.dataset.part,gain_part:b.dataset.part}:{})})});
 async function rebuildWith(b){try{say('rbState','Herbouwen gestart…');const d=await api('/api/workbench/rebuild',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});say('rbState','Nieuwe build '+d.id+' gestart ('+d.parts.join(', ')+').','ok');pollRebuild(d.id)}catch(e){say('rbState',e.message,'bad')}}
 async function rebuildJob(){try{const id=$('cmpJob').value;if(!id)throw Error('Kies hierboven eerst een build.');const b={job_id:id};for(const [k,e] of [['idle_gain','rbIdle'],['idle_scale','rbIdleScale'],['idle_rel_db','rbIdleRel'],['highpass_hz','rbHp'],['peak_db','rbPeak'],['cyl','rbCyl'],['acc_db','rbAccDb'],['dec_db','rbDecDb']])if($(e).value!=='')b[k]=+$(e).value;if($('rbPart').value){b.gain_part=$('rbPart').value;b.highpass_part=$('rbPart').value}if($('rbIngame').value!=='')b.ingame=$('rbIngame').value==='1';say('rbState','Herbouwen gestart…');const d=await api('/api/workbench/rebuild',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});say('rbState','Nieuwe build '+d.id+' gestart ('+d.parts.join(', ')+'). Zodra klaar staat hij in de lijsten hierboven en bij installeren.','ok');pollRebuild(d.id)}catch(e){say('rbState',e.message,'bad')}}
-async function pollRebuild(id){try{const j=await api('/api/jobs/'+id);if(j.status==='done'||j.status==='failed'){await loadJobs();if(j.status==='done'){$('cmpJob').value=id;$('instJob').value=id}const w=logWarnings(j.log);say('rbState','Herbouw '+id+': '+j.status+(w.length?' · ⚠ '+w.slice(0,3).join(' · ⚠ ')+(w.length>3?' (+'+(w.length-3)+')':''):''),j.status==='done'?(w.length?'warn':'ok'):'bad');return}setTimeout(()=>pollRebuild(id),2000)}catch(_){setTimeout(()=>pollRebuild(id),3000)}}
+async function pollRebuild(id){try{const j=await api('/api/jobs/'+id);if(j.status==='done'||j.status==='failed'||j.status==='interrupted'){await loadJobs();if(j.status==='done'){$('cmpJob').value=id;$('instJob').value=id}const w=logWarnings(j.log);say('rbState','Herbouw '+id+': '+j.status+(w.length?' · ⚠ '+w.slice(0,3).join(' · ⚠ ')+(w.length>3?' (+'+(w.length-3)+')':''):''),j.status==='done'?(w.length?'warn':'ok'):'bad');return}setTimeout(()=>pollRebuild(id),2000)}catch(_){setTimeout(()=>pollRebuild(id),3000)}}
 
 /* ---------- tabs: 1 mod bouwen, 2 bewaarde mods ---------- */
 const TAB_OF={files:'build',base:'build',source:'build',analysis:'build',review:'build',build:'build',saved:'saved'};
@@ -567,7 +571,7 @@ function renderSaved(){const box=document.getElementById('savedList');if(!box)re
  if(!items.length){box.innerHTML=SAVED.length?'Geen mods gevonden voor deze zoekopdracht.':'Nog geen bewaarde mods: bouw er eerst een in tabblad ①.';return}
  const groups={};items.forEach(b=>{(groups[b.vehicle||b.name]=groups[b.vehicle||b.name]||[]).push(b)});
  box.innerHTML=Object.entries(groups).map(([g,bs],gi)=>'<details class="savedGroup"'+(gi<3||q?' open':'')+'><summary>'+esc(g)+' <span class="badge">'+bs.length+' build(s)</span></summary>'+bs.map(b=>{
-  const dt=new Date(b.created*1000).toLocaleString('nl-BE',{dateStyle:'short',timeStyle:'short'});
+  const dt=I18N.date(b.created);
   const src=b.sources.map(x=>'<div class="srcrow"><span class="badge">'+esc(x.part)+' · '+esc(x.role)+'</span><small class="muted">'+fmtMB(x.size)+(x.rpm_start?' · '+x.rpm_start+'→'+x.rpm_end+' rpm · '+x.loops+' loops':'')+(x.rpm?' · idle '+x.rpm+' rpm':'')+(x.gain?' · ×'+x.gain:'')+(x.rel_db!=null?' · '+x.rel_db+' dB t.o.v. Acc':'')+'</small><audio controls preload="none" src="/api/audio/stream?path='+encodeURIComponent(x.path)+'"></audio></div>').join('');
   const raw=b.raw.map((x,i)=>'<div class="srcrow"><span class="badge">ruw</span><b>'+esc(x.title||x.label||'opname')+'</b><small class="muted">'+fmtMB(x.size)+(x.kind?' · '+esc(x.kind):'')+(x.channel?' · '+esc(x.channel):'')+'</small>'+(x.url?' <a href="'+esc(x.url)+'" target="_blank" rel="noopener">bron openen</a>':'')+(x.query?'<br><small class="muted">gezocht op: <i>'+esc(x.query)+'</i></small>':'')+((x.roles&&x.roles.length)?'<br><small class="muted">gebruikt voor: '+esc(x.roles.join(', '))+'</small>':'')+'<br><audio controls preload="none" src="/api/audio/stream?path='+encodeURIComponent(x.path)+'"></audio><button type="button" data-sv-raw="'+esc(b.id)+':'+i+'">Laad in editor</button></div>').join('');
   return '<div class="savedCard"><div class="row" style="align-items:center"><b style="flex:1">'+(b.op==='workbench-clone'?'kopie · ':'')+esc(b.name)+'</b><small class="muted">'+dt+'</small></div><div>'+b.parts.map(p=>'<span class="badge">'+esc(p)+'</span>').join('')+(b.cyl?'<span class="badge">'+b.cyl+' cil.</span>':'')+(b.peak_db!=null?'<span class="badge">piek '+b.peak_db+' dBFS</span>':'')+'</div>'
@@ -581,21 +585,29 @@ document.addEventListener('click',async e=>{const r=e.target.closest('button[dat
  if(act==='install'){pick('instJob');document.getElementById('install').scrollIntoView()}
  if(act==='raw'){for(const x of b.raw)await loadSource(x.path,(x.label||'opname')+' (bewaard)',x);showTab('build');document.getElementById('analysis').scrollIntoView()}});
 function buildCylN(){return num('buildCyl',0)||num('cyl',0)}
-async function buildMod(){try{if(!activeId)throw Error('Importeer eerst een auto in stap 02.');const wanted=[...document.querySelectorAll('#buildParts input:checked')].map(c=>c.value);if(!wanted.length)throw Error('Vink minstens één onderdeel aan.');for(const k of wanted)if(!sourcesFor(k))throw Error('Voor '+k+' ontbreekt een Acc- of Dec-knipsel: knip die in stap 04 en kies de bron in "Bronnen per onderdeel".');const nc=await checkName(false);if(!nc||!nc.valid)throw Error('Motornaam: '+((nc&&nc.problems||[]).join(' ')||'vul een geldige naam in.'));if(nc.warnings.length&&!confirm('Let op:\n- '+nc.warnings.join('\n- ')+'\n\nToch bouwen?'))return;const levels=['Stock','Street','Sport','Race'].filter(x=>$('level'+x).checked);if(!levels.length)throw Error('Selecteer minstens één level.');const body={name:$('buildName').value.trim(),part:$('buildPart').value,vehicle:$('vehicle').value.trim(),cyl:buildCylN()||undefined,peak_db:+$('peakDb').value,ingame:$('ingameFinish').checked,reference_id:activeId,levels,sources:null};body.sources=sourcesFor(body.part);const extra=wanted.filter(k=>k!==body.part).map(k=>({part:k,sources:sourcesFor(k)}));if(extra.length)body.parts=extra;const used=new Set();for(const k of wanted)for(const r of ['Idle','Acc','Dec']){const c=pickedCut(k,r);if(c)used.add(c.recPath)}const roleMap={};for(const k of wanted)for(const r of ['Idle','Acc','Dec']){const c=pickedCut(k,r);if(c)(roleMap[c.recPath]=roleMap[c.recPath]||[]).push(k+' '+r)}body.raw=recordings.filter(r=>used.has(r.path)).map(r=>({path:r.path,label:r.label,...(r.origin||{}),roles:roleMap[r.path]||[]}));say('buildState','FH6Synth build wordt gestart…');$('buildArtifacts').innerHTML='';$('buildWarn').innerHTML='';const d=await api('/api/workbench/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});activeJob=d.id;$('buildState').textContent='Job '+d.id+' gestart · onderdelen: '+(d.parts||[]).join(', ')+' · '+d.cyl+' cilinders · basis: '+d.reference;pollJob(d.id)}catch(e){say('buildState',e.message,'bad')}}
+async function buildMod(){try{if(!activeId)throw Error('Importeer eerst een auto in stap 02.');const wanted=[...document.querySelectorAll('#buildParts input:checked')].map(c=>c.value);if(!wanted.length)throw Error('Vink minstens één onderdeel aan.');for(const k of wanted)if(!sourcesFor(k))throw Error('Voor '+k+' ontbreekt een Acc- of Dec-knipsel: knip die in stap 04 en kies de bron in "Bronnen per onderdeel".');const nc=await checkName(false);if(!nc||!nc.valid)throw Error('Motornaam: '+((nc&&nc.problems||[]).join(' ')||'vul een geldige naam in.'));if(nc.warnings.length&&!confirm('Let op:\n- '+nc.warnings.join('\n- ')+'\n\nToch bouwen?'))return;const levels=['Stock','Street','Sport','Race'].filter(x=>$('level'+x).checked);if(!levels.length)throw Error('Selecteer minstens één level.');const body={name:$('buildName').value.trim(),part:$('buildPart').value,vehicle:$('vehicle').value.trim(),cyl:buildCylN()||undefined,peak_db:+$('peakDb').value,ingame:$('ingameFinish').checked,reference_id:activeId,levels,sources:null};body.sources=sourcesFor(body.part);const extra=wanted.filter(k=>k!==body.part).map(k=>({part:k,sources:sourcesFor(k)}));if(extra.length)body.parts=extra;const used=new Set();for(const k of wanted)for(const r of ['Idle','Acc','Dec']){const c=pickedCut(k,r);if(c)used.add(c.recPath)}const roleMap={};for(const k of wanted)for(const r of ['Idle','Acc','Dec']){const c=pickedCut(k,r);if(c)(roleMap[c.recPath]=roleMap[c.recPath]||[]).push(k+' '+r)}body.raw=recordings.filter(r=>used.has(r.path)).map(r=>({path:r.path,label:r.label,...(r.origin||{}),roles:roleMap[r.path]||[]}));say('buildState','FH6Synth build wordt gestart…');$('buildArtifacts').innerHTML='';$('buildWarn').innerHTML='';const d=await api('/api/workbench/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});activeJob=d.id;jobT0[d.id]=Date.now();$('buildState').textContent='Job '+d.id+' gestart · onderdelen: '+(d.parts||[]).join(', ')+' · '+d.cyl+' cilinders · basis: '+d.reference;pollJob(d.id)}catch(e){say('buildState',e.message,'bad')}}
 // regels die met '!' of WAARSCHUWING beginnen zijn bedoeld voor de gebruiker (bv. maar 25 van 63 Dec-cycli bruikbaar)
 function logWarnings(log){const out=[];for(const line of String(log||'').split('\n')){const m=/^\s*(?:!\s*|WAARSCHUWING\s+)(.+)$/.exec(line);if(m)out.push(m[1].trim())}return [...new Set(out)]}
 function showBuildWarnings(log){const el=$('buildWarn');if(!el)return;const w=logWarnings(log);el.innerHTML=w.length?'<div class="panel"><b class="warn">⚠ Aandachtspunten uit de build ('+w.length+')</b><ul style="margin:6px 0 0 18px">'+w.slice(0,12).map(x=>'<li class="warn">'+esc(x)+'</li>').join('')+'</ul>'+(w.length>12?'<small class="muted">… en nog '+(w.length-12)+' in het log hierboven</small>':'')+'</div>':''}
-async function pollJob(id,fails=0){try{const j=await api('/api/jobs/'+id);$('validation').textContent=j.log||'Build bezig…';$('buildState').textContent='Job '+id+' · '+j.status;if(j.status==='done'||j.status==='failed'){showBuildWarnings(j.log);await showArtifacts(id,j.artifacts);await loadJobs();if(j.status==='done'){$('cmpJob').value=id;$('instJob').value=id}return}setTimeout(()=>pollJob(id),1800)}catch(e){if(fails<5)setTimeout(()=>pollJob(id,fails+1),2500);else say('buildState',e.message,'bad')}}
+const jobT0={};const fmtSecs=t=>t>=90?Math.floor(t/60)+' min '+Math.round(t%60)+' s':Math.round(t)+' s';
+function lastLogLine(log){const l=(log||'').trim().split('\n').filter(x=>x.trim());return l.length?l[l.length-1].trim().slice(0,140):''}
+async function pollJob(id,fails=0){try{const j=await api('/api/jobs/'+id);jobT0[id]=jobT0[id]||Date.now();const secs=(Date.now()-jobT0[id])/1000;$('validation').textContent=j.log||'Build bezig…';
+ if(j.status==='done'||j.status==='failed'||j.status==='interrupted'){showBuildWarnings(j.log);await showArtifacts(id,j.artifacts);await loadJobs();if(j.status==='done'){$('cmpJob').value=id;$('instJob').value=id}
+  const parts=((j.log||'').match(/onderdelen: ([^\n]+)/)||[])[1]||'';
+  if(j.status==='done')say('buildState','✅ Klaar · build '+id+' afgerond na '+fmtSecs(secs)+(parts?' · '+parts:'')+' · '+(j.artifacts||[]).length+' bestanden. Je kunt nu vergelijken of installeren.','ok');
+  else say('buildState','❌ Build '+id+(j.status==='interrupted'?' onderbroken (server herstart) na ':' mislukt na ')+fmtSecs(secs)+' · zie het log hieronder ('+lastLogLine(j.log)+')','bad');
+  return}
+ say('buildState','⏳ Build '+id+' is bezig ('+(j.status==='queued'?'in de wachtrij':j.status)+') · '+fmtSecs(secs)+' · '+lastLogLine(j.log));setTimeout(()=>pollJob(id),1800)}catch(e){if(fails<5)setTimeout(()=>pollJob(id,fails+1),2500);else say('buildState',e.message,'bad')}}
 function dlPanel(id,files,title){const keep=files.filter(f=>!f.endsWith('log.txt'));const mod=keep.filter(f=>f.includes('mediapc/'));const links=keep.map(f=>'<div class="fileline"><span>'+esc(f)+'</span><a href="/api/jobs/'+id+'/file?path='+encodeURIComponent(f)+'" download>Download</a></div>').join('');return '<div class="panel"><b>'+title+'</b>'+(mod.length?'<div class="row" style="margin:8px 0"><a class="primary" style="padding:8px 14px;border-radius:6px;text-decoration:none;display:inline-block" href="/api/jobs/'+id+'/mediapc.zip" download>⬇ Download alles als 1 zip (mediapc-mapstructuur)</a><small class="muted">pak uit in je game-map en kopieer/plak de map <b>mediapc</b> ('+mod.length+' bestanden)</small></div>':'')+'<details><summary class="muted">Losse bestanden ('+keep.length+')</summary>'+(links||'<span class="muted">Geen bestanden.</span>')+'</details></div>'}
 async function showInstDownloads(){try{const id=$('instJob').value;if(!id)throw Error('Kies eerst een build.');const j=await api('/api/jobs/'+id);$('instDownloads').innerHTML=dlPanel(id,j.artifacts||[],'Bestanden van deze build')}catch(e){say('instState',e.message,'bad')}}
-async function showArtifacts(id,files){$('buildState').textContent='Build afgerond · bestanden: '+files.length;$('buildArtifacts').innerHTML=dlPanel(id,files,'Build artifacts · job '+id)}
+async function showArtifacts(id,files){$('buildArtifacts').innerHTML=dlPanel(id,files,'Build artifacts · job '+id)}
 
 
 /* ---------- builds: lijst, vergelijking (stap 05) en installeren ---------- */
 let JOBLIST=[];
 async function loadJobs(){
  try{const all=await api('/api/jobs');JOBLIST=all.filter(j=>(j.op==='workbench-build'||j.op==='workbench-clone')&&j.status==='done');
-  const optOf=j=>{let n='';try{n=JSON.parse(j.argv)[0]}catch(_){}return '<option value="'+esc(j.id)+'">'+(j.op==='workbench-clone'?'kopie · ':'')+esc(n||j.id)+' · '+new Date(j.created*1000).toLocaleString('nl-BE',{dateStyle:'short',timeStyle:'short'})+'</option>'};
+  const optOf=j=>{let n='';try{n=JSON.parse(j.argv)[0]}catch(_){}return '<option value="'+esc(j.id)+'">'+(j.op==='workbench-clone'?'kopie · ':'')+esc(n||j.id)+' · '+I18N.date(j.created)+'</option>'};
   const optsAll=JOBLIST.map(optOf).join('')||'<option value="">Nog geen afgeronde build</option>';
   const optsBuilds=JOBLIST.filter(j=>j.op==='workbench-build').map(optOf).join('')||'<option value="">Nog geen afgeronde build</option>';
   for(const [id,opts] of [['cmpJob',optsBuilds],['instJob',optsAll]]){const sel=$(id),keep=sel.value;sel.innerHTML=opts;if(keep&&JOBLIST.some(j=>j.id===keep))sel.value=keep}abOptions()
@@ -603,7 +615,7 @@ async function loadJobs(){
 }
 function loadCmpJobs(){loadJobs()}
 let AB={A:null,B:null};
-function abOptions(){const o=JOBLIST.filter(j=>j.op==='workbench-build').map(j=>{let n='';try{n=JSON.parse(j.argv)[0]}catch(_){}return '<option value="'+esc(j.id)+'">'+esc(n||j.id)+' · '+new Date(j.created*1000).toLocaleString('nl-BE',{dateStyle:'short',timeStyle:'short'})+'</option>'}).join('')||'<option value="">Geen builds</option>';for(const id of ['abA','abB']){const e=document.getElementById(id);if(!e)continue;const k=e.value;e.innerHTML=o;if(k)e.value=k}const a=document.getElementById('abA'),b=document.getElementById('abB');if(a&&b&&a.options.length>1&&!b.dataset.set){b.selectedIndex=1;b.dataset.set='1'}}
+function abOptions(){const o=JOBLIST.filter(j=>j.op==='workbench-build').map(j=>{let n='';try{n=JSON.parse(j.argv)[0]}catch(_){}return '<option value="'+esc(j.id)+'">'+esc(n||j.id)+' · '+I18N.date(j.created)+'</option>'}).join('')||'<option value="">Geen builds</option>';for(const id of ['abA','abB']){const e=document.getElementById(id);if(!e)continue;const k=e.value;e.innerHTML=o;if(k)e.value=k}const a=document.getElementById('abA'),b=document.getElementById('abB');if(a&&b&&a.options.length>1&&!b.dataset.set){b.selectedIndex=1;b.dataset.set='1'}}
 async function abLoad(){try{const a=$('abA').value,b=$('abB').value;if(!a||!b)throw Error('Kies twee builds.');say('abState','Samples ophalen…');AB.A=await api('/api/workbench/preview-files?job_id='+a);AB.B=await api('/api/workbench/preview-files?job_id='+b);const parts=[...new Set(AB.A.map(x=>x.part).filter(p=>AB.B.some(y=>y.part===p)))];if(!parts.length)throw Error('Deze twee builds hebben geen gemeenschappelijk onderdeel met preview-samples.');$('abPart').innerHTML=parts.map(p=>'<option>'+esc(p)+'</option>').join('');$('abPick').style.display='';$('abPlay').style.display='';say('abState','');abFill()}catch(e){say('abState',e.message,'bad')}}
 function abFiles(which){const part=$('abPart').value,g=$('abGroup').value,d=(AB[which]||[]).find(x=>x.part===part);return d?d.files.filter(f=>f.group===g):[]}
 function abFill(){const A=abFiles('A');$('abRpm').innerHTML=A.map(f=>'<option value="'+f.rpm+'">'+(f.rpm||'idle')+' rpm</option>').join('')||'<option value="">geen samples</option>';abSet()}
@@ -663,10 +675,14 @@ $('carsList').addEventListener('click',async e=>{
    pk.innerHTML='<div class="row"><div class="field"><label>Motoronderdeel (EngineSynth)</label><select class="pkEng">'+opts+'</select></div>'+
     '<div class="field"><label>Zip uit</label><select class="pkTree"><option value="">Automatisch (leesbare zip)</option><option value="mediapc">mediapc</option><option value="media">media (origineel, vaak versleuteld)</option></select></div>'+
     '<button class="primary" data-car="'+esc(code)+'">Importeer als basis</button></div>'+
+    '<div class="row"><div class="field"><label>Niveau voor de volledige auto</label><select class="pkLevel">'+['Stock','Street','Sport','Race'].map(l=>'<option'+(l==='Stock'?' selected':'')+'>'+l+'</option>').join('')+'</select></div>'+
+    '<button data-full="'+esc(code)+'" title="Importeert Motor, Uitlaat en Inlaat van dit niveau, vinkt Eng/Exh/Int aan en kiest een leesbare bank als referentie">Volledige auto (Eng + Exh + Int)</button></div>'+
     '<div class="row"><div class="field"><label>Naam eigen kopie (zonder _Exh/_Eng/_Int)</label><input class="pkClone" placeholder="G_V8NM_MijnAuto_Race_1" style="min-width:260px"></div>'+
     '<button data-clone="'+esc(code)+'" title="Zet de originele zip om naar een eigen kopie onder deze naam, met bijgewerkte auto-XML en zipmanifest">Kloon naar eigen kopie</button></div>'+
     '<p class="muted">Standaard Exhaust Stock. De auto-XML (ModularCar) en de EngineSynth-XML komen uit dezelfde bron; de zip wordt uit mediapc genomen als de media-versie versleuteld is.</p>';
    box.appendChild(pk)}catch(err){say('srcState',err.message,'bad')}finally{pick.disabled=false}return}
+ const full=e.target.closest('button[data-full]');
+ if(full){const pk=full.closest('.partpick');full.disabled=true;try{await importFullCar(full.dataset.full,pk.querySelector('.pkLevel').value,pk.querySelector('.pkTree').value)}catch(err){say('srcState',err.message,'bad')}finally{full.disabled=false}return}
  const cl=e.target.closest('button[data-clone]');
  if(cl){const pk=cl.closest('.partpick'),name=pk.querySelector('.pkClone').value.trim();if(!name){say('srcState','Vul een naam in voor de eigen kopie.','bad');return}
   cl.disabled=true;try{say('srcState','Kopie '+name+' maken…');
@@ -679,6 +695,33 @@ $('carsList').addEventListener('click',async e=>{
  try{say('srcState','Motor van '+b.dataset.car+' ophalen en analyseren…');const r=await post('/api/workbench/import-car',body);await loadBanks(r.bank.id,{review:!r.xml_only});$('carsBox').open=false;location.hash='#base';
   say('baseState','Basis uit de game: '+r.vehicle+' · '+r.engine+' · '+r.bank.cyl+' cilinders · '+(r.xml_only?'alleen XML (geen samples)':r.bank.samples+' WAV-samples'+(r.zip_tree?' uit '+r.zip_tree:''))+(r.note?' — '+r.note:''),r.xml_only?'warn':'ok');
   say('srcState','Geïmporteerd uit de game: '+r.engine+' ('+r.vehicle+')'+(r.xml_only?', alleen XML':'')+'. Ga verder met stap 02.',r.xml_only?'warn':'ok');}catch(err){say('srcState',err.message,'bad')}finally{b.disabled=false}});
+// U8: één knop voor de hele auto: Motor/Uitlaat/Inlaat van één niveau importeren, onderdelen aanvinken, leesbare referentie kiezen
+const CH_CODE={Engine:'Eng',Exhaust:'Exh',Intake:'Int'};
+function fullCarPicks(c,level){const picks=[];
+ for(const [chn,code] of Object.entries(CH_CODE)){const cand=c.parts.filter(p=>(p.channels||[]).includes(chn));
+  const name=c[chn+'_'+level]||((cand.find(p=>(p.levels||[]).includes(level))||cand[0]||{}).name);
+  if(name&&!picks.some(x=>x.engine===name))picks.push({channel:chn,code:/_(Exh|Eng|Int|Trn|Tbo|DSC|CSC)$/i.test(name)?partOfName(name):code,engine:name})}
+ return picks}
+function pickMainImport(done){const ok=done.filter(d=>!d.r.xml_only);const by=(list,code)=>list.find(d=>d.code===code);
+ return by(ok,'Exh')||ok[0]||by(done,'Exh')||done[0]}
+async function importFullCar(code,level,tree){
+ const c=await api('/api/cars/'+encodeURIComponent(code));const picks=fullCarPicks(c,level);
+ if(!picks.length)throw Error('Geen Motor-, Uitlaat- of Inlaatonderdeel gevonden voor '+code+'.');
+ const done=[],failed=[];
+ for(const [i,p] of picks.entries()){say('srcState','Volledige auto '+code+' ('+level+'): '+(i+1)+'/'+picks.length+' · '+p.engine+' ophalen en analyseren…');
+  try{const r=await post('/api/workbench/import-car',{code,engine:p.engine,tree});done.push({...p,r})}catch(err){failed.push(p.engine+': '+err.message)}}
+ if(!done.length)throw Error('Volledige auto mislukt: '+failed.join(' · '));
+ const main=pickMainImport(done);
+ await loadBanks(main.r.bank.id,{review:!main.r.xml_only});
+ const codes=new Set(done.map(d=>d.code).filter(x=>PART_BUILDABLE.includes(x)));
+ $('buildPart').value=PART_BUILDABLE.includes(main.code)?main.code:'Exh';
+ document.querySelectorAll('#buildParts input').forEach(x=>x.checked=codes.has(x.value));
+ try{partBoxChanged()}catch(_){}
+ $('carsBox').open=false;location.hash='#base';
+ const line=d=>d.code+' '+(d.r.xml_only?'alleen XML (versleuteld)':d.r.bank.samples+' samples'+(d.r.zip_tree?' uit '+d.r.zip_tree:''));
+ say('baseState','Volledige auto '+done[0].r.vehicle+' ('+level+'): '+done.map(line).join(' · ')+'. Referentie: '+main.engine+(main.r.xml_only?' (geen leesbare bank gevonden)':' (leesbaar)')+'. Aangevinkt: '+[...codes].join(', ')+'.'+(failed.length?' Niet gelukt: '+failed.join(' · '):''),failed.length||main.r.xml_only?'warn':'ok');
+ say('srcState','Geïmporteerd uit de game: volledige auto '+code+' ('+level+', '+done.length+' van '+picks.length+' onderdelen). Ga verder met stap 02.',failed.length?'warn':'ok');
+ return {done,failed,main}}
 function carsExport(){location.href='/api/cars/export?fmt=csv'}
 async function gameInstall(dry){
  try{const id=$('instJob').value;if(!id)throw Error('Kies een afgeronde build.');
@@ -734,11 +777,18 @@ function saveSession(){if(!sessReady)return;try{
  const recs=recordings.map(r=>{const vals={},notes={};r.root.querySelectorAll('input[id],select[id]').forEach(e=>{vals[e.id]=e.type==='checkbox'?e.checked:e.value});
   for(const id of NOTE_IDS){const e=r.root.querySelector('#'+id);if(e&&e.textContent)notes[id]=e.textContent}
   const rr=r===cur?rpmResult:r.rpmResult;  // alleen de sleutel: de curve zelf haalt de server opnieuw op
-  return {path:r.path,label:r.label,origin:r.origin||{},vals,notes,rpm:(rr&&rr.key)||r.rpmWant||null}});
- lsSet(SESS_KEY,JSON.stringify({form,parts,recs,cuts,matrix,splitSources,splitInfo,active:cur&&cur.path,nameMeta:{autoName,nameVeh}}))}catch(_){}}
+  return {path:r.path,label:r.label,origin:r.origin||{},vals,notes,rpm:(rr&&rr.key)||r.rpmWant||null,unused:!!r.unused}});
+ const o={form,parts,recs,cuts,matrix,splitSources,splitInfo,active:cur&&cur.path,nameMeta:{autoName,nameVeh}},js=JSON.stringify(o);
+ if(js===lastSessJs)return;lastSessJs=js;const saved=Date.now();lsSet(SESS_KEY,JSON.stringify({...o,saved}));serverSaveSoon(o,saved)}catch(_){}}
+// U4: dezelfde sessie ook op de server, zodat je op een ander toestel verder kunt werken
+let lastSessJs='',srvTimer=null,srvPending=null;
+function serverSaveSoon(o,saved){srvPending={data:o,saved};clearTimeout(srvTimer);srvTimer=setTimeout(serverSave,2500)}
+async function serverSave(){const b=srvPending;srvPending=null;if(!b)return;try{await fetch('/api/workbench/session',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})}catch(_){}}
+window.addEventListener('pagehide',()=>{if(srvPending){try{fetch('/api/workbench/session',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(srvPending),keepalive:true})}catch(_){}}});
 function saveSoon(){clearTimeout(sessTimer);sessTimer=setTimeout(saveSession,600)}
 ['input','change','click'].forEach(t=>document.addEventListener(t,saveSoon,true));
-async function restoreSession(){let o=null;try{o=JSON.parse(lsGet(SESS_KEY)||'null')}catch(_){}
+async function restoreSession(){let o=null,from='';try{o=JSON.parse(lsGet(SESS_KEY)||'null')}catch(_){}
+ try{const r=await fetch('/api/workbench/session');if(r.ok){const sv=await r.json();if(sv&&sv.data&&(!o||(+sv.saved||0)>(+o.saved||0))){o={...sv.data,saved:sv.saved};from='server'}}}catch(_){}
  if(!o){sessReady=true;return}
  try{for(const [id,v] of Object.entries(o.form||{})){const e=document.getElementById(id);if(!e)continue;if(e.type==='checkbox')e.checked=!!v;else e.value=v}
   for(const [val,on] of (o.parts||[])){const c=[...document.querySelectorAll('#buildParts input')].find(x=>x.value===val);if(c)c.checked=on}
@@ -748,20 +798,20 @@ async function restoreSession(){let o=null;try{o=JSON.parse(lsGet(SESS_KEY)||'nu
   for(const r of (o.recs||[])){try{await loadSource(r.path,r.label,r.origin);const rec=recordings.find(x=>x.path===r.path);if(!rec)continue;alive.add(r.path);n++;
     for(const [id,v] of Object.entries(r.vals||{})){const e=rec.root.querySelector('#'+id);if(!e)continue;if(e.type==='checkbox')e.checked=!!v;else e.value=v}
     for(const [id,t] of Object.entries(r.notes||{})){const e=rec.root.querySelector('#'+id);if(e)e.textContent=t}
-    if(r.rpm)rec.rpmWant=r.rpm;
+    if(r.rpm)rec.rpmWant=r.rpm;if(r.unused)rec.unused=true;
     activate(rec);try{refreshSegUI()}catch(_){}drawWave()}catch(_){}}
   const ok=async c=>{if(!alive.has(c.recPath))return false;try{await api('/api/audio/info?path='+encodeURIComponent(c.path));return true}catch(_){return false}};
   cuts=[];for(const c of (o.cuts||[]))if(await ok(c))cuts.push(c);
   for(const k of Object.keys(o.splitSources||{})){const inf=(o.splitInfo||{})[k];if(inf&&alive.has(inf.path)&&cuts.some(c=>c.path===o.splitSources[k])){splitSources[k]=o.splitSources[k];splitInfo[k]=inf}}
   matrix=o.matrix||{};renderSplit();renderMatrix();updateBadges();
   const act=recordings.find(x=>x.path===o.active);if(act)activate(act);
-  if(n)say('sourceState','Vorige sessie hersteld: '+n+' opname(n), je knipsels en de segmentgrenzen'+(recordings.some(r=>r.rpmWant)?'; de RPM-curves worden opnieuw geladen':'')+'.','ok')}catch(_){}
+  if(n)say('sourceState','Vorige sessie hersteld'+(from==='server'?' (van de server, laatst bewaard '+I18N.date(+o.saved)+')':'')+': '+n+' opname(n), je knipsels en de segmentgrenzen'+(recordings.some(r=>r.rpmWant)?'; de RPM-curves worden opnieuw geladen':'')+'.','ok')}catch(_){}
  sessReady=true;
  try{bumpBuildName()}catch(_){}
  try{maybeLoadReview()}catch(_){}
  // curves na elkaar op de achtergrond (na een herstart van de server worden ze opnieuw berekend)
  (async()=>{for(const rec of recordings.filter(r=>r.rpmWant))await loadRpmFor(rec,rec.rpmWant)})()}
-function newSession(){if(!confirm('Alles leegmaken (opnames, knipsels, ingevulde velden)?'))return;try{localStorage.removeItem(SESS_KEY)}catch(_){}location.reload()}
+async function newSession(){if(!confirm('Alles leegmaken (opnames, knipsels, ingevulde velden)? Dit geldt ook voor je andere toestellen.'))return;sessReady=false;clearTimeout(srvTimer);srvPending=null;try{localStorage.removeItem(SESS_KEY)}catch(_){}try{await fetch('/api/workbench/session',{method:'DELETE'})}catch(_){}location.reload()}
 setTimeout(restoreSession,300);
 init();try{showTab(localStorage.getItem('fh6tab')==='saved'?'saved':'build',false)}catch(_){showTab('build',false)}
 </script></body></html>

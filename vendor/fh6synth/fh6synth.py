@@ -55,6 +55,110 @@ def write_pcm_wav(path, x, sr=48000):
         w.writeframes(core.to_int16(x).tobytes())
 
 
+def _build_channel(ch, ccfg, tpl, common):
+    """Bouw één kanaal (zip + EngineSynth-xml). Draait in een apart proces als er meerdere onderdelen zijn."""
+    name, cyl, es_dir, out = common['name'], common['cyl'], common['es_dir'], common['out']
+    pk = common.get('peak_db')
+    if ccfg.get('ingame', True) and pk not in (None, '') and float(pk) != -3.0 \
+            and 'target_lufs' not in (ccfg.get('ingame_opts') or {}):
+        # in-game afwerking normaliseert niet op piek: peak_db telt als niveauverschuiving t.o.v. de standaard -3
+        ccfg['ingame_opts'] = {**(ccfg.get('ingame_opts') or {}), 'target_lufs': ingame.TARGET_LUFS + float(pk) + 3.0}
+        print(f'  [{ch}] peak_db {float(pk):g} -> luidste Acc-loop {ccfg["ingame_opts"]["target_lufs"]:.1f} LUFS '
+              f'(in-game afwerking)')
+    chan = core.Channel(name, ch, ccfg, cyl).build()
+    zipname = f'{name}_{ch}'
+    if common['dry_run']:
+        print(f'  zou schrijven: {zipname}.zip met {len(chan.files) + len(chan.pcm)} bestanden:')
+        for n in sorted(list(chan.files) + list(chan.pcm)):
+            print('     ', n)
+        for n, b in chan.files.items():
+            if n.endswith('.txt'):
+                print(f'   --- {n}\n     ' + b.decode().replace('\r\n', '\n     '))
+    else:
+        chan.encode(pk)
+        os.makedirs(es_dir, exist_ok=True)
+        open(os.path.join(es_dir, zipname + '.zip'), 'wb').write(chan.zip_bytes())
+        if common['wav_preview']:
+            pv = os.path.join(out, 'preview', zipname)
+            os.makedirs(pv, exist_ok=True)
+            for n, b in chan.files.items():
+                if n.endswith('.wav'):
+                    write_pcm_wav(os.path.join(pv, n.replace('_ADPCM.wav', '.wav')), msadpcm.decode(b))
+    # xml
+    if tpl:
+        txt = open(tpl, encoding='utf-8-sig').read()
+        txt = core.engine_xml(txt, min_rpm=ccfg.get('min_rpm', chan.idle_rpm), master_volume=ccfg.get('master_volume'))
+        if getattr(chan, 'ingame_done', False) and ccfg.get('xml_ingame', common['xml_ingame']):
+            # min_rpm: null in de config = MinRPM van de template behouden (zoals engine_xml hierboven)
+            txt = ingame.xml_ingame(txt, dec_sweep_lo=chan.dec_sweep_lo,
+                                    idle_rpm=ccfg.get('min_rpm', chan.idle_rpm), cylinders=cyl, channel=ch,
+                                    layout=ingame.layout_of(name))
+            if ccfg.get('master_volume'):
+                txt = core.engine_xml(txt, master_volume=ccfg['master_volume'])
+        if common['dry_run']:
+            print(f'  zou schrijven: {zipname}.xml (template {os.path.basename(tpl)}, MinRPM={chan.idle_rpm})')
+        else:
+            open(os.path.join(es_dir, zipname + '.xml'), 'w', encoding='utf-8', newline='\r\n').write(txt)
+    else:
+        print(f'  ! geen template_xml voor {ch}: {zipname}.xml niet gemaakt (game heeft er wel één nodig)')
+    return zipname
+
+
+def _build_channel_captured(ch, ccfg, tpl, common):
+    """Zelfde als _build_channel, maar met de uitvoer als tekst (zodat de logs van parallelle onderdelen niet
+    door elkaar lopen). Fouten komen terug als tekst + traceback i.p.v. het hele proces te laten vallen."""
+    import contextlib
+    import io
+    import time
+    import traceback
+    buf, t0 = io.StringIO(), time.time()
+    with contextlib.redirect_stdout(buf):
+        try:
+            zipname, err = _build_channel(ch, ccfg, tpl, common), None
+        except BaseException as e:  # noqa: BLE001 - doorgeven aan het hoofdproces
+            zipname, err = None, f'{type(e).__name__}: {e}\n' + traceback.format_exc()
+    return ch, zipname, buf.getvalue(), round(time.time() - t0, 1), err
+
+
+def build_workers(n_jobs):
+    """Aantal parallelle processen: FH6SYNTH_JOBS (1 = na elkaar), anders min(onderdelen, CPU's)."""
+    env = os.environ.get('FH6SYNTH_JOBS', '').strip()
+    if env.isdigit() and int(env) >= 1:
+        return min(n_jobs, int(env))
+    return max(1, min(n_jobs, os.cpu_count() or 1))
+
+
+def _build_all(jobs, common):
+    """Bouw alle kanalen; meerdere onderdelen (Eng/Exh/Int) parallel in aparte processen. Geeft [(kanaal, zipnaam)]
+    in de volgorde van de config. Valt terug op na elkaar bouwen als processen niet kunnen starten."""
+    nw = build_workers(len(jobs))
+    if nw <= 1:
+        return [(ch, _build_channel(ch, ccfg, tpl, common)) for ch, ccfg, tpl in jobs]
+    import concurrent.futures as cf
+    import multiprocessing as mp
+    print(f'Onderdelen {", ".join(ch for ch, _c, _t in jobs)} parallel bouwen ({nw} processen) ...', flush=True)
+    res = {}
+    sys.stdout.flush()
+    try:
+        ctx = mp.get_context('fork') if 'fork' in mp.get_all_start_methods() else None
+        with cf.ProcessPoolExecutor(max_workers=nw, mp_context=ctx) as ex:
+            futs = [ex.submit(_build_channel_captured, ch, ccfg, tpl, common) for ch, ccfg, tpl in jobs]
+            for f in cf.as_completed(futs):
+                ch, zipname, text, secs, err = f.result()
+                print(f'--- {ch}: {"klaar" if not err else "MISLUKT"} na {secs:g} s ---', flush=True)
+                if text:
+                    print(text.rstrip('\n'), flush=True)
+                if err:
+                    raise RuntimeError(f'onderdeel {ch} mislukt: {err}')
+                res[ch] = zipname
+    except (OSError, cf.process.BrokenProcessPool) as e:
+        print(f'  ! parallel bouwen lukt niet ({type(e).__name__}: {e}); de overige onderdelen na elkaar bouwen', flush=True)
+        for ch, ccfg, tpl in jobs:
+            if ch not in res:
+                res[ch] = _build_channel(ch, ccfg, tpl, common)
+    return [(ch, res[ch]) for ch, _c, _t in jobs]
+
+
 # ----------------------------------------------------------------------------- build
 def cmd_build(a):
     cfg = json.load(open(a.config, encoding='utf-8'))
@@ -68,7 +172,7 @@ def cmd_build(a):
     es_dir = os.path.join(out, 'mediapc', 'Audio', 'EngineSynth')
     mc_dir = os.path.join(out, 'mediapc', 'Audio', 'ModularCars')
     print(f'Motor {name} ({cyl} cil.) -> {es_dir}{"  [DRY-RUN: niets wordt geschreven]" if a.dry_run else ""}')
-    made = {}
+    jobs = []
     for ch, ccfg in cfg['channels'].items():
         for k in ('Acc', 'Dec'):
             ccfg[k]['sweep'] = rel(ccfg[k]['sweep'])
@@ -77,51 +181,11 @@ def cmd_build(a):
                 e['sweep'] = rel(e['sweep'])
         if 'Idle' in ccfg:
             ccfg['Idle']['file'] = rel(ccfg['Idle']['file'])
-        pk = cfg.get('peak_db')
-        if ccfg.get('ingame', True) and pk not in (None, '') and float(pk) != -3.0 \
-                and 'target_lufs' not in (ccfg.get('ingame_opts') or {}):
-            # in-game afwerking normaliseert niet op piek: peak_db telt als niveauverschuiving t.o.v. de standaard -3
-            ccfg['ingame_opts'] = {**(ccfg.get('ingame_opts') or {}), 'target_lufs': ingame.TARGET_LUFS + float(pk) + 3.0}
-            print(f'  [{ch}] peak_db {float(pk):g} -> luidste Acc-loop {ccfg["ingame_opts"]["target_lufs"]:.1f} LUFS '
-                  f'(in-game afwerking)')
-        chan = core.Channel(name, ch, ccfg, cyl).build()
-        zipname = f'{name}_{ch}'
-        if a.dry_run:
-            print(f'  zou schrijven: {zipname}.zip met {len(chan.files) + len(chan.pcm)} bestanden:')
-            for n in sorted(list(chan.files) + list(chan.pcm)):
-                print('     ', n)
-            for n, b in chan.files.items():
-                if n.endswith('.txt'):
-                    print(f'   --- {n}\n     ' + b.decode().replace('\r\n', '\n     '))
-        else:
-            chan.encode(cfg.get('peak_db', -3.0))
-            os.makedirs(es_dir, exist_ok=True)
-            open(os.path.join(es_dir, zipname + '.zip'), 'wb').write(chan.zip_bytes())
-            if a.wav_preview:
-                pv = os.path.join(out, 'preview', zipname)
-                os.makedirs(pv, exist_ok=True)
-                for n, b in chan.files.items():
-                    if n.endswith('.wav'):
-                        write_pcm_wav(os.path.join(pv, n.replace('_ADPCM.wav', '.wav')), msadpcm.decode(b))
-        # xml
         tpl = ccfg.get('template_xml') or cfg.get('template_xml')
-        if tpl:
-            txt = open(rel(tpl), encoding='utf-8-sig').read()
-            txt = core.engine_xml(txt, min_rpm=ccfg.get('min_rpm', chan.idle_rpm), master_volume=ccfg.get('master_volume'))
-            if getattr(chan, 'ingame_done', False) and ccfg.get('xml_ingame', cfg.get('xml_ingame', True)):
-                # min_rpm: null in de config = MinRPM van de template behouden (zoals engine_xml hierboven)
-                txt = ingame.xml_ingame(txt, dec_sweep_lo=chan.dec_sweep_lo,
-                                        idle_rpm=ccfg.get('min_rpm', chan.idle_rpm), cylinders=cyl, channel=ch,
-                                        layout=ingame.layout_of(name))
-                if ccfg.get('master_volume'):
-                    txt = core.engine_xml(txt, master_volume=ccfg['master_volume'])
-            if a.dry_run:
-                print(f'  zou schrijven: {zipname}.xml (template {tpl}, MinRPM={chan.idle_rpm})')
-            else:
-                open(os.path.join(es_dir, zipname + '.xml'), 'w', encoding='utf-8', newline='\r\n').write(txt)
-        else:
-            print(f'  ! geen template_xml voor {ch}: {zipname}.xml niet gemaakt (game heeft er wel één nodig)')
-        made[ch] = zipname
+        jobs.append((ch, ccfg, rel(tpl) if tpl else None))
+    common = {'name': name, 'cyl': cyl, 'peak_db': cfg.get('peak_db', -3.0), 'xml_ingame': cfg.get('xml_ingame', True),
+              'es_dir': es_dir, 'out': out, 'dry_run': bool(a.dry_run), 'wav_preview': bool(getattr(a, 'wav_preview', False))}
+    made = dict(_build_all(jobs, common))
     # auto-xml patchen (kopie)
     car = cfg.get('car')
     if car:

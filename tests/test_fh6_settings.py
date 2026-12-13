@@ -9,6 +9,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+
+def raw_text(p):
+    """Tekst zonder regeleinde-omzetting (Path.read_text(newline=) bestaat pas vanaf Python 3.13)."""
+    with open(p, encoding="utf-8", newline="") as f:
+        return f.read()
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -122,10 +128,10 @@ def test_app():
     body = {"id": "userconfig", "sha": g["sha"], "edits": {hood["key"]: "80"}}
     pv = c.post("/api/settings/preview", json=body).json()
     assert pv["changes"][0]["new"] == "80.000000" and "+    <HoodFOV value=\"80.000000\"/>" in pv["diff"]
-    assert uc.read_text(newline="") == UC, "voorbeeld schrijft niets"
+    assert raw_text(uc) == UC, "voorbeeld schrijft niets"
     r = c.post("/api/settings/save", json=body)
     assert r.status_code == 200, r.text
-    assert 'HoodFOV value="80.000000"' in uc.read_text() and "\r\n" in uc.read_text(newline="")
+    assert 'HoodFOV value="80.000000"' in uc.read_text() and "\r\n" in raw_text(uc)
     bid = r.json()["backup"]
     r2 = c.post("/api/settings/save", json=body)
     assert r2.status_code == 409, "oude sha moet geweigerd worden"
@@ -169,7 +175,7 @@ def test_app():
     assert r.status_code == 200, r.text
     assert not (game / "mediapc/Weather/Presets.xml").exists(), "nieuw bestand wordt bij herstel weer verwijderd"
     r = c.post("/api/settings/restore", json={"id": bid})
-    assert r.status_code == 200 and uc.read_text(newline="") == UC, r.text
+    assert r.status_code == 200 and raw_text(uc) == UC, r.text
     assert any(b["auto"] for b in c.get("/api/settings/backups").json())
     assert c.post("/api/settings/restore", json={"id": "../x"}).status_code == 400
 
