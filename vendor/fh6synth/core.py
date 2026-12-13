@@ -315,6 +315,8 @@ class Channel:
             self.idle_fn = fn
             self.idle_gain = float(idle.get('gain', IDLE_GAIN_DEFAULT))
             self.idle_match = bool(idle.get('match', True))
+            rel = idle.get('rel_db')
+            self.idle_rel_db = None if rel in (None, '') else float(rel)
             lines['Dec'][1].append(f'Loop,{rpm},{fn},{cyc}')
             self.log(f'  [{ch} Idle] {rpm} rpm, {cyc} cycli, {len(y)/SR:.2f}s')
         for key, (name, ls) in lines.items():
@@ -362,11 +364,25 @@ class Channel:
         idle_fn = getattr(self, 'idle_fn', None)
         idle_gain = getattr(self, 'idle_gain', 1.0)
         match_db = 0.0
-        if idle_fn and getattr(self, 'idle_match', True):
+        if idle_fn and getattr(self, 'idle_match', True) and getattr(self, 'idle_rel_db', None) is None:
             match_db = self._idle_match_db(idle_fn)
         self.log(f'  [{self.ch}] normaliseren: gain {20*np.log10(gain):+.1f} dB (zelfde voor alle bestanden), MS-ADPCM encoderen ...')
         for k, v in self.pcm.items():
             v = v - np.mean(v)  # DC-offset weg (voorkomt tikken bij overgangen)
+            rel_db = getattr(self, 'idle_rel_db', None)
+            if k == idle_fn and rel_db is not None:
+                # Vaste verhouding: idle-RMS = gemiddelde RMS van Acc_01-03 + rel_db (bv. -9 dB zoals het origineel);
+                # idle_gain is hier relatief t.o.v. de standaard (x2 = geen extra wijziging).
+                rms = lambda a: float(np.sqrt(np.mean((a - np.mean(a)) ** 2)) + 1e-12)
+                ref = [rms(w) for kk, w in sorted(self.pcm.items()) if re.match(r'^Acc_0[1-3]_', kk)]
+                if ref:
+                    want = float(np.mean(ref)) * 10 ** (rel_db / 20) * (idle_gain / IDLE_GAIN_DEFAULT)
+                    tot = gain * want / rms(v)
+                    y, red = limit_circular(v * tot, 32767 * 10 ** (IDLE_CEIL_DB / 20))
+                    self.log(f'     idle: vaste verhouding {rel_db:+.1f} dB t.o.v. laagste Acc-loops (x{idle_gain/IDLE_GAIN_DEFAULT:g} extra), '
+                             f'totaal {20*np.log10(tot/gain):+.1f} dB t.o.v. de rest; limiter max {red:.1f} dB')
+                    self.files[k] = msadpcm.encode(to_int16(y))
+                    continue
             if k == idle_fn and (idle_gain != 1 or match_db > 0):
                 # Stationair los van de gedeelde normalisatie: eerst op niveau van de laagste Acc-loops
                 # (alleen omhoog), dan x idle_gain erbovenop. Acc/Dec blijven exact gelijk.

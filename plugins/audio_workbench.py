@@ -703,6 +703,22 @@ def register(app, C):
                         r[f"{key}_spec"] = band_dist(r["bands"], g[j]["bands"])
         return rows
 
+    def ref_idle_rel_db(meta):
+        """Idle-RMS t.o.v. het gemiddelde van Acc_01-03 in de referentiebank (dB), of None."""
+        try:
+            def rms_of(name):
+                x, _sr = audio.read_pcm16(BANKS / str(meta["id"]) / "audio" / (Path(name).stem + ".wav"))
+                x = np.asarray(x, dtype=float)
+                x = x - x.mean()
+                return float(np.sqrt(np.mean(x * x)) + 1e-12)
+            idle = [r["name"] for r in meta["rows"] if r["name"].lower().startswith("idle")]
+            acc = [r["name"] for r in meta["rows"] if re.match(r"^Acc_0[1-3]_", r["name"])]
+            if not idle or not acc:
+                return None
+            return round(20 * np.log10(rms_of(idle[0]) / np.mean([rms_of(a) for a in acc])), 1)
+        except Exception:
+            return None
+
     def ref_rows(bank_id, cyl):
         meta = json.loads((bank_dir(bank_id) / "meta.json").read_text())
         out = []
@@ -723,7 +739,7 @@ def register(app, C):
         except OSError:
             return ""
 
-    def make_advice(built, refs, sources, log_text="", cyl=None):
+    def make_advice(built, refs, sources, log_text="", cyl=None, extra=None):
         """Vertaal de vergelijking build <-> origineel naar concrete voorstellen.
         Elk voorstel: {severity: hoog|middel|laag, group, title, detail, fix}."""
         out = []
@@ -770,6 +786,30 @@ def register(app, C):
             if any(r.get("clipped") for r in rows):
                 add("hoog", grp, f"{grp}: samples clippen", "Voorstel: piekniveau (peak_db) verlagen, bv. -4,5 dBFS.",
                     {"param": "peak_db", "value": -4.5})
+        extra = extra or {}
+        # 0a) idle t.o.v. de laagste Acc-loops, vergeleken met de verhouding van het origineel
+        ib, ir = extra.get("idle_rel_built"), extra.get("idle_rel_ref")
+        if ib is not None and ir is not None and abs(ib - ir) >= 6:
+            add("hoog", "Idle", f"Idle staat {ib - ir:+.0f} dB t.o.v. het origineel ten opzichte van de laagste Acc-loops",
+                f"In de build ligt idle {ib:+.0f} dB t.o.v. Acc_01-03, in het origineel {ir:+.0f} dB. "
+                + ("Idle overheerst dan het hele toerentalbereik (klinkt als 'alles is idle'). " if ib > ir else "Idle klinkt daardoor te zacht. ")
+                + f"Voorstel: herbouw met 'Idle t.o.v. laagste Acc' = {ir:+.0f} dB.", {"param": "idle_rel_db", "value": ir})
+        # 0b) klankkleur moet mee stijgen met het toerental (zoals in het origineel)
+        for grp in ("Acc", "Dec"):
+            def slope(rows):
+                rr = sorted([r for r in rows if r.get("centroid") and r.get("rpm")], key=lambda r: r["rpm"])
+                n = len(rr) // 3
+                if n < 2:
+                    return None
+                lo = float(np.median([r["centroid"] for r in rr[:n]])); hi = float(np.median([r["centroid"] for r in rr[-n:]]))
+                return hi / max(lo, 1.0), lo, hi
+            sb = slope([r for r in built if r["group"] == grp]); sr0 = slope([r for r in refs if r["group"] == grp])
+            if sb and sr0 and sr0[0] > 1.5 and sb[0] < 0.6 * sr0[0]:
+                add("hoog", grp, f"{grp}: klankkleur stijgt nauwelijks mee met het toerental",
+                    f"Zwaartepunt van het spectrum gaat in de build van {sb[1]:.0f} naar {sb[2]:.0f} Hz, in het origineel van {sr0[1]:.0f} naar {sr0[2]:.0f} Hz. "
+                    "Er zit waarschijnlijk veel laag, niet-toerentalgebonden geluid (dreun, wind, achtergrond) in de bron; dat klinkt als idle op elk toerental. "
+                    "Voorstel: herbouw met een hoogdoorlaat (bv. 200-300 Hz) op Eng/Int, of kies een bron waar de motor schoner te horen is.",
+                    {"param": "highpass_hz", "value": 250})
         # 1) RPM-bereik: klopt het toerental/cilinderaantal nog met het origineel?
         for grp in sorted({r["group"] for r in built}):
             b = [r["rpm"] for r in built if r["group"] == grp and r.get("rpm")]
@@ -841,6 +881,18 @@ def register(app, C):
             built.append({"name": w.name, "group": m.group(1).capitalize(), "rpm": int(m.group(2)),
                           **sample_stats(x, sr, int(m.group(2)), cyl)})
         neighbor_table(built)
+        idle_extra = {}
+        try:
+            iw = sorted(pdirs[0].glob("Idle*.wav"))
+            lows = sorted([r for r in built if r["group"] == "Acc"], key=lambda r: r["rpm"])[:3]
+            if iw and lows:
+                xi, sri = audio.read_pcm16(iw[0])
+                idb = audio.arr_metrics(xi, sri).get("db")
+                if idb is not None:
+                    idle_extra["idle_rel_built"] = round(idb - float(np.mean([r["db"] for r in lows])), 1)
+                    idle_extra["idle_rel_ref"] = ref_idle_rel_db(ref_meta)
+        except Exception:
+            idle_extra = {}
         for r in built:
             same = [q for q in refs if q["group"] == r["group"]]
             near = min(same, key=lambda q: abs(q["rpm"] - r["rpm"]), default=None)
@@ -891,7 +943,7 @@ def register(app, C):
             except Exception as e:
                 sources.append({"role": s.get("role"), "error": str(e)[:120]})
         return {"job": jid, "dir": pdirs[0].name, "built": built, "reference": refs, "summary": summary, "sources": sources,
-                "advice": make_advice(built, refs, sources, _joblog(jid), cyl)}
+                "advice": make_advice(built, refs, sources, _joblog(jid), cyl, idle_extra)}
 
     def save_raw(jid, raw):
         """Bewaar de ruwe bronopnames (bv. de YouTube-wav's) bij de build, zodat je ze later opnieuw kunt knippen."""
@@ -1000,6 +1052,30 @@ def register(app, C):
             for ch in config.get("channels", {}).values():
                 if ch.get("Idle"):
                     ch["Idle"]["gain"] = g
+        if body.get("idle_rel_db") not in (None, ""):
+            try:
+                rd = float(body["idle_rel_db"])
+            except (TypeError, ValueError):
+                raise HTTPException(400, "Ongeldige idle-verhouding")
+            if not -30 <= rd <= 6:
+                raise HTTPException(400, "Idle-verhouding moet tussen -30 en +6 dB liggen")
+            only = str(body.get("idle_rel_part") or "")
+            for pc, ch in config.get("channels", {}).items():
+                if ch.get("Idle") and ((only == pc) if only else pc != "Exh"):
+                    ch["Idle"]["rel_db"] = rd
+        if body.get("highpass_hz") not in (None, ""):
+            try:
+                hz = float(body["highpass_hz"])
+            except (TypeError, ValueError):
+                raise HTTPException(400, "Ongeldige hoogdoorlaat")
+            if not 0 <= hz <= 2000:
+                raise HTTPException(400, "Hoogdoorlaat moet tussen 0 en 2000 Hz liggen")
+            for pc, ch in config.get("channels", {}).items():
+                if pc != "Exh" or body.get("highpass_all"):
+                    if hz > 0:
+                        ch["eq"] = {**(ch.get("eq") or {}), "highpass": hz}
+                    else:
+                        (ch.get("eq") or {}).pop("highpass", None)
         if body.get("idle_scale") not in (None, ""):  # relatief t.o.v. de bewaarde waarde (bv. 2 = dubbel zo luid)
             try:
                 f_ = float(body["idle_scale"])
@@ -1130,6 +1206,15 @@ def register(app, C):
                 if idle.get("gain") not in (None, ""):
                     channel["Idle"]["gain"] = float(idle["gain"])
             channel["min_rpm"] = None
+            if channel.get("Idle") and sp["part"] != "Exh":
+                # Motor/inlaat: idle volgt de verhouding van het origineel (bv. -9 dB onder de laagste Acc-loops)
+                rel = ref_idle_rel_db(meta)
+                channel["Idle"]["rel_db"] = max(-20.0, min(3.0, rel if rel is not None else -6.0))
+                build_notes.append(f"{sp['part']}: idle op {channel['Idle']['rel_db']:+.1f} dB t.o.v. de laagste Acc-loops"
+                                   + (" (verhouding van het origineel)" if rel is not None else " (standaard; origineel niet leesbaar)"))
+            hp = body.get("highpass_hz")
+            if hp not in (None, "") and sp["part"] != "Exh":
+                channel["eq"] = {"highpass": float(hp)}
             if sp["part"] != part:
                 bx = BANKS / str(meta.get("id") or "") / "engine.xml"
                 if sp["own_bank"] and bx.is_file():
