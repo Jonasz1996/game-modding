@@ -635,6 +635,52 @@ def register(app, C):
             res[name] = {"path": str(out), "metrics": wav_metrics(out)}
         return res
 
+    @app.post("/api/audio/clean")
+    def clean_recording(body: dict):
+        """Ruwe opname opschonen: DC-offset weg, rumble onder 20 Hz weg, stilte aan de randen weg en
+        optioneel milde ruisonderdrukking (ruisprofiel uit het stilste half seconde). Het origineel blijft ongemoeid."""
+        try:
+            from scipy import signal
+            path = C.safe_path(body.get("path", ""))
+            x = np.asarray(core.load_audio(path, 0.0, None), dtype=np.float64)
+            if len(x) < SR:
+                raise ValueError("opname is te kort (minder dan 1 seconde)")
+            steps = []
+            x = x - float(np.mean(x)); steps.append("DC-offset verwijderd")
+            sos = signal.butter(4, 20.0, "highpass", fs=SR, output="sos")
+            x = signal.sosfiltfilt(sos, x); steps.append("rumble onder 20 Hz verwijderd")
+            if body.get("denoise"):
+                f, t, Z = signal.stft(x, fs=SR, nperseg=2048)
+                mag = np.abs(Z)
+                e = mag.mean(axis=0)
+                k = max(3, int(0.5 * SR / 1024))
+                i0 = int(np.argmin(np.convolve(e, np.ones(k) / k, mode="valid")))
+                prof = mag[:, i0:i0 + k].mean(axis=1, keepdims=True)
+                gain = np.clip((mag - 1.2 * prof) / np.maximum(mag, 1e-12), 0.15, 1.0)
+                gain = signal.medfilt2d(gain, (1, 5))
+                _, x = signal.istft(Z * gain, fs=SR, nperseg=2048)
+                steps.append("milde ruisonderdrukking")
+            if body.get("trim", True):
+                env = np.abs(x)
+                win = int(0.05 * SR)
+                env = np.convolve(env, np.ones(win) / win, mode="same")
+                thr = float(np.max(env)) * 10 ** (-50 / 20)
+                idx = np.where(env > thr)[0]
+                if len(idx):
+                    a = max(0, int(idx[0]) - int(0.1 * SR)); b = min(len(x), int(idx[-1]) + int(0.1 * SR))
+                    if a > 0 or b < len(x):
+                        steps.append(f"stilte aan de randen weggeknipt ({a / SR:.1f} s begin, {(len(x) - b) / SR:.1f} s eind)")
+                    x = x[a:b]
+            pk = float(np.max(np.abs(x))) or 1.0
+            x = x / pk * 0.89
+            dest = C.UPLOAD / f"clean_{uuid.uuid4().hex[:8]}.wav"
+            write_pcm16(dest, x)
+            return {"path": str(dest), "steps": steps, "dur": round(len(x) / SR, 2), "metrics": wav_metrics(dest)}
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(400, f"opschonen mislukt ({type(e).__name__}): {e}")
+
     @app.post("/api/audio/idle-resynth")
     def idle_resynth(body: dict):
         """Bouw een lange, niet-herhalend klinkende idle-loop uit de motorcycli (granules) van een stabiel
