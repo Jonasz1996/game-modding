@@ -18,6 +18,9 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   muziek, praten, aftermarket-uitlaat, Doppler), de kaart "Aanbevolen voor deze auto" (startlijst
   `plugins/fh6_recsearch_known.json` met beoordeelde video's, alleen metadata, plus de opnames uit eerdere builds) met
   instelbare voorkeurskanalen, en na het downloaden een score per rol met het beste stuk als voorstel.
+  Knop "rustig optrekken 1000–3500 rpm" (uitgelicht bij turbo's: volgas-opnames zijn daar vaak pas vanaf ~3700 rpm
+  bruikbaar): zoekt ook "POV drive", score "Acc laag" na download, en zo'n stuk gaat met het vinkje "als extra stuk
+  voor laag toerental" als extra Acc-stuk mee in de build (naast het volgas-stuk uit een andere opname).
   Test: `python tests/test_fh6_recsearch.py` en `python tests/test_ui_recsearch.py`.
 - **FH6 Handling** (`plugins/fh6_handling.py`): live telemetrie via de officiële Data Out (UDP) met
   tuning-advies, editor voor grip/stuurgevoel per ondergrond (`NatalSurfaceTypes.xml`) en force feedback per
