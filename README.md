@@ -1,6 +1,6 @@
 # ModLab
 
-Universele webinterface voor modding-tools. Draait in Docker achter nginx.
+Universele webinterface voor modding-tools. Draait in Docker, achter Nginx Proxy Manager met Authentik als login.
 
 ## Wat het doet
 
@@ -81,42 +81,36 @@ MODLAB_DATA=./data .venv/bin/uvicorn app:app --port 8000
 .venv/bin/python tests/smoke_test.py                                   # snelle zelftest
 ```
 
-## nginx + HTTPS (zonder login, alleen thuisnetwerk)
+## Achter Nginx Proxy Manager + Authentik (geen eigen login)
 
-ModLab heeft zelf geen login. De container luistert op `127.0.0.1:8000`; nginx (of Nginx Proxy Manager) zet hem in je
-netwerk. Standaard zonder wachtwoord, maar alleen bereikbaar vanaf je thuisnetwerk: ModLab kan bestanden schrijven,
-jobs draaien en via SMB bij de game-pc, dus zet hem nooit zonder login of IP-beperking open op internet.
-In Nginx Proxy Manager: Access List met alleen "Allow 192.168.0.0/16" (geen gebruikers) in plaats van een wachtwoord.
+ModLab heeft zelf geen login en heeft er ook geen nodig: Nginx Proxy Manager (NPM) met Authentik regelt de login
+voor toegang van buitenaf. De container luistert op poort 8000 op alle netwerkkaarten, zodat NPM er vanaf een andere
+CT of VM bij kan.
 
-Je data (banks, jobs, opnames, instellingen) staat in `./data` naast `docker-compose.yaml` en blijft bij
-`git pull` + `docker compose up -d --build` gewoon staan.
+Proxy Host in NPM:
 
-Voorbeeld nginx-blok (in `sites-available/modlab`):
+- Forward Hostname/IP: het IP-adres van de CT of machine waar ModLab draait, poort `8000`, schema `http`;
+- SSL: Let's Encrypt-certificaat, Force SSL aan;
+- Authentik koppel je zoals bij je andere diensten (forward auth via de outpost, tabblad Advanced);
+- in datzelfde tabblad Advanced, voor lange bouw-jobs en het afspelen van audio:
 
 ```nginx
-server {
-    listen 443 ssl;
-    server_name mods.jouwdomein.nl;
-    ssl_certificate /etc/nginx/ssl/modlab.crt;
-    ssl_certificate_key /etc/nginx/ssl/modlab.key;
-    client_max_body_size 500m;
-    # geen login, wel alleen het thuisnetwerk (pas aan aan je eigen netwerk)
-    allow 192.168.0.0/16;
-    allow 10.0.0.0/8;
-    allow 127.0.0.1;
-    deny all;
-    # wil je hem toch van buitenaf gebruiken: zet dan deze login aan
-    # auth_basic "ModLab";
-    # auth_basic_user_file /etc/nginx/.htpasswd;
-    location / {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_buffering off;
-        proxy_read_timeout 3600s;
-    }
-}
+proxy_read_timeout 3600s;
+proxy_buffering off;
+```
+
+Uploads tot 2 GB werken met de standaardinstelling van NPM (`client_max_body_size 2000m`). Zet poort 8000 niet
+rechtstreeks open in je router: van buitenaf loopt alles via NPM en Authentik.
+
+## Bijwerken (data blijft staan)
+
+Je data (banks, jobs, opnames, instellingen, `modlab.db`) staat in `./data` naast `docker-compose.yaml`. Die map
+staat niet in git en blijft bij bijwerken gewoon staan:
+
+```bash
+cd /srv/modlab
+git fetch origin && git checkout main && git pull
+docker compose up -d --build
 ```
 
 ## Ontwikkeling

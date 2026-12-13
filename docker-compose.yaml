@@ -4,7 +4,8 @@ services:
     image: modlab:latest
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8000:8000"
+      # web-UI; ModLab heeft zelf geen login, Nginx Proxy Manager + Authentik staan ervoor
+      - "8000:8000"
       # FH6 Data Out (telemetrie) komt van de game-pc in het netwerk binnen
       - "5685:5685/udp"
     volumes: ["./data:/data"]
