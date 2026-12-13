@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · Weergod</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b;--sky:#7fb6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1200px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}h3{font-size:14px;margin:12px 0 6px;color:var(--ac)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 9px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+button.mini{padding:2px 8px;font-size:12px}button:disabled{opacity:.5;cursor:default}button.on{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-weight:600}
+td input[type=number]{width:70px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px 18px}
+.ctl{display:flex;flex-direction:column;gap:2px}.ctl .lbl{display:flex;justify-content:space-between;gap:8px}.ctl input[type=range]{width:100%;padding:0}
+.ctl small{line-height:1.3}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.preset{background:#17151f;border:1px solid var(--line);border-radius:10px;padding:10px;cursor:pointer;text-align:left}
+.preset b{display:block;font-size:15px}.preset.on{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac) inset;background:#2a1e1a}
+.badge{font-size:11px;border:1px solid var(--warn);color:var(--warn);border-radius:9px;padding:0 6px;margin-left:6px}
+.badge.ok{border-color:var(--ok);color:var(--ok)}
+.special{border:1px solid var(--line);border-radius:10px;padding:10px;background:#17151f}
+.special h4{margin:0 0 6px;font-size:14px;display:flex;align-items:center;gap:6px}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:360px;overflow:auto;font-size:12px}
+.note{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0;font-size:13px}
+.sticky{position:sticky;bottom:0;background:var(--panel);padding:10px 0;border-top:1px solid var(--line);margin-top:10px;z-index:2}
+.chg{color:var(--warn);font-weight:600}
+</style></head><body><main>
+<div class="top"><div><h1>⛈️ <span data-i18n="title"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
+<div class="row"><span id="langsw"></span><a href="/fh6.html" data-i18n="back"></a></div></div>
+
+<div id="stat" class="section muted">…</div>
+<details class="section"><summary><b data-i18n="howT"></b></summary><div data-i18n-html="howB" style="margin-top:8px"></div></details>
+
+<div class="section">
+ <h2 data-i18n="presetsT"></h2>
+ <div class="presets" id="presets"></div>
+</div>
+
+<div class="section">
+ <h2>⚡ <span data-i18n="lightT"></span></h2>
+ <div class="row"><label><span data-i18n="mode"></span> <select id="lmode">
+  <option value="original" data-i18n="mOrig"></option><option value="off" data-i18n="mOff"></option>
+  <option value="flash" data-i18n="mFlash"></option><option value="visible" data-i18n="mVisible"></option></select></label>
+  <small id="lmodeHelp"></small></div>
+ <div class="grid2" style="margin-top:10px" id="lctl"></div>
+ <details style="margin-top:10px"><summary data-i18n="advanced"></summary>
+  <div class="row" style="margin-top:8px">
+   <label><span data-i18n="bolt"></span> <select id="lbolt"></select></label>
+   <label><span data-i18n="mask"></span> <select id="lmask"><option>0</option><option>1</option><option>2</option></select></label>
+   <label class="row"><input type="checkbox" id="ltintOn"> <span data-i18n="tint"></span> <input type="color" id="ltint" value="#d9d4ff" style="padding:0;width:40px;height:30px"></label>
+  </div>
+  <small data-i18n="advHelp"></small>
+ </details>
+</div>
+
+<div class="section">
+ <h2>🌦️ <span data-i18n="mixT"></span></h2>
+ <label class="row"><input type="checkbox" id="mixOn"> <span data-i18n="mixOn"></span></label>
+ <small data-i18n="mixHelp"></small>
+ <table style="margin-top:8px"><thead><tr><th data-i18n="season"></th><th data-i18n="kClear"></th><th data-i18n="kCloudy"></th><th data-i18n="kThreat"></th><th data-i18n="kStorm"></th><th data-i18n="now"></th></tr></thead><tbody id="mix"></tbody></table>
+ <h3 data-i18n="rwT"></h3>
+ <div class="grid2" id="rwctl"></div>
+</div>
+
+<div class="section">
+ <h2>🌪️ <span data-i18n="specT"></span><span class="badge" data-i18n="experiment"></span></h2>
+ <div class="note" data-i18n-html="specHelp"></div>
+ <div class="grid2" id="specials"></div>
+</div>
+
+<div class="section sticky">
+ <div class="row">
+  <button id="bprev" data-i18n="preview"></button>
+  <button id="binst" class="pri" data-i18n="install"></button>
+  <button id="buninst" data-i18n="uninstall"></button>
+  <label class="row"><input type="checkbox" id="rebase"> <small data-i18n="rebase"></small></label>
+  <span id="msg"></span>
+ </div>
+</div>
+<div id="pv" class="section" style="display:none"></div>
+
+<div class="section">
+ <h2>📦 <span data-i18n="zipT"></span></h2>
+ <small data-i18n-html="zipHelp"></small>
+ <div class="row" style="margin-top:8px"><input type="file" id="zfile" accept=".zip"><button id="bzinsp" data-i18n="inspect"></button><button id="bzinst" class="pri" data-i18n="zipInstall" disabled></button><button id="bzun" data-i18n="zipUninstall"></button></div>
+ <div id="zout"></div>
+</div>
+
+<div class="section">
+ <h2>💾 <span data-i18n="bakT"></span></h2>
+ <table><thead><tr><th data-i18n="when"></th><th data-i18n="what"></th><th></th></tr></thead><tbody id="bak"></tbody></table>
+</div>
+
+<script>
+I18N.add({
+ title:{nl:'Weergod',en:'Weather God'},
+ subtitle:{nl:'Het weer van Forza Horizon 6 naar je hand zetten: zichtbare bliksem, meer onweer, regen, wind en speciale stormen',en:'Bend the weather of Forza Horizon 6 to your will: visible lightning, more thunderstorms, rain, wind and special storms'},
+ back:{nl:'← FH6-plugins',en:'← FH6 plugins'},
+ howT:{nl:'Hoe werkt het, en wat kan wel en niet?',en:'How does it work, and what is and isn\'t possible?'},
+ howB:{nl:`<p>Weergod past twee bestanden aan: <code>Weather/WeatherManager.ppr</code> (een binaire parameterlijst, niet versleuteld) en <code>Weather/StormEffects.xml</code>. Het origineel in <code>media/</code> blijft altijd staan; Weergod schrijft een eigen kopie in <code>mediapc/Weather/</code>, eerst met een back-up, en weigert als de game draait. De eerste keer bewaart Weergod de bestanden zoals ze nu zijn als <b>basis</b> (ook als er al een andere weer-mod in mediapc staat), en elke installatie bouwt daarop verder.</p>
+<p><b>Zeker:</b> zichtbare bliksemschichten (FH6 zet de kans op bliksem standaard op 0 en gebruikt een schicht-effect dat je niet ziet; Weergod kiest de bliksem-effecten die in de game zitten), hoe vaak het onweert, hoe fel de flits is, de kleur en grootte van de schichten, de kans op helder/bewolkt/dreigend/storm per seizoen, regen en wind.</p>
+<p><b>Experiment:</b> speciale stormen (zand, sneeuw/ijs, kersenbloesem, bladeren). De game heeft een systeem voor stofstormen en tropische stormen (een overblijfsel uit een vorige Horizon), maar de effecten waar het naar verwijst bestaan niet meer. Weergod zet er effecten in die wel in de game zitten en zet de kans per seizoen aan. Of en hoe ze in Japan verschijnen, moet je in-game testen.</p>
+<p><b>Kan niet:</b> echt nieuwe weertypes met nieuwe beelden (tornado, hagel, vulkaanas): dat vraagt nieuwe effecten. Nieuwe namen in het weerlijstje van het pauze-/fotomenu (versleuteld). Online bepaalt de server het weer: dit werkt solo/offline.</p>`,
+ en:`<p>Weather God changes two files: <code>Weather/WeatherManager.ppr</code> (a binary parameter list, not encrypted) and <code>Weather/StormEffects.xml</code>. The original in <code>media/</code> always stays; Weather God writes its own copy to <code>mediapc/Weather/</code>, with a backup first, and refuses while the game is running. The first time, it keeps the files as they are now as the <b>basis</b> (also when another weather mod is already in mediapc), and every install builds on that.</p>
+<p><b>Certain:</b> visible lightning bolts (FH6 sets the lightning chance to 0 by default and uses a bolt effect you can't see; Weather God picks the lightning effects that are in the game), how often it thunders, how bright the flash is, the colour and size of the bolts, the chance of clear/cloudy/threatening/storm per season, rain and wind.</p>
+<p><b>Experiment:</b> special storms (sand, snow/ice, cherry blossom, leaves). The game has a system for dust storms and tropical storms (left over from a previous Horizon), but the effects it points to no longer exist. Weather God puts in effects that are in the game and turns on the chance per season. Whether and how they show up in Japan has to be tested in-game.</p>
+<p><b>Not possible:</b> truly new weather types with new visuals (tornado, hail, volcanic ash): that needs new effects. New names in the weather list of the pause/photo menu (encrypted). Online the server decides the weather: this works solo/offline.</p>`},
+ presetsT:{nl:'Presets',en:'Presets'},
+ p_original:{nl:'Origineel',en:'Original'},p_original_d:{nl:'Niets aanpassen (zoals de basis)',en:'Change nothing (same as the basis)'},
+ p_lively:{nl:'Levendig',en:'Lively'},p_lively_d:{nl:'Af en toe onweer met zichtbare schichten, iets meer regen en wind',en:'Occasional thunderstorms with visible bolts, a bit more rain and wind'},
+ p_thunder:{nl:'Onweerseizoen',en:'Thunder season'},p_thunder_d:{nl:'Vaak onweer, veel schichten, zware regen en harde wind',en:'Frequent thunderstorms, lots of bolts, heavy rain and strong wind'},
+ p_god:{nl:'Weergod',en:'Weather God'},p_god_d:{nl:'Alles wat kan: storm in elk seizoen, schichten aan de lopende band, plus de speciale stormen',en:'Everything possible: storms every season, non-stop bolts, plus the special storms'},
+ custom:{nl:'eigen instellingen',en:'custom settings'},
+ lightT:{nl:'Bliksem',en:'Lightning'},mode:{nl:'Stand',en:'Mode'},
+ mOrig:{nl:'Zoals de basis',en:'Like the basis'},mOff:{nl:'Geen bliksem',en:'No lightning'},mFlash:{nl:'Alleen flitsen (geen schichten)',en:'Flashes only (no bolts)'},mVisible:{nl:'Zichtbare schichten',en:'Visible bolts'},
+ h_original:{nl:'Laat alle bliksemwaarden zoals ze zijn.',en:'Leaves all lightning values as they are.'},
+ h_off:{nl:'Zet de kans op bliksem op 0 (donder blijft).',en:'Sets the lightning chance to 0 (thunder stays).'},
+ h_flash:{nl:'Bliksem licht de lucht op, zonder zichtbare schicht.',en:'Lightning lights up the sky, without a visible bolt.'},
+ h_visible:{nl:'Schichten met de bliksem-effecten uit de game (amb_lightning*).',en:'Bolts using the game\'s lightning effects (amb_lightning*).'},
+ c_chance:{nl:'Kans op bliksem bij onweer',en:'Chance of lightning in a storm'},c_chance_h:{nl:'0 = nooit, 100 = elke onweersbui',en:'0 = never, 100 = every thunderstorm'},
+ c_frequency:{nl:'Hoe vaak',en:'How often'},c_frequency_h:{nl:'× sneller na elkaar en meer schichten per keer',en:'× faster one after another and more bolts at a time'},
+ c_size:{nl:'Grootte schicht',en:'Bolt size'},c_size_h:{nl:'× de grootte in de game',en:'× the in-game size'},
+ c_flash:{nl:'Flits (licht in lucht en omgeving)',en:'Flash (light in sky and surroundings)'},c_flash_h:{nl:'Lager = minder verblindend; met zichtbare schichten is 0,3–0,6 prettig',en:'Lower = less blinding; with visible bolts 0.3–0.6 feels good'},
+ advanced:{nl:'Geavanceerd',en:'Advanced'},bolt:{nl:'Schicht-effect',en:'Bolt effect'},mask:{nl:'Hemelmasker',en:'Sky mask'},tint:{nl:'Eigen kleur',en:'Custom colour'},
+ advHelp:{nl:'"auto" kiest per bliksemsoort een passend effect (breed, sterk, wolk-tot-wolk). Hemelmasker: welke wolkenlaag de schicht afschermt; 2 laat de schicht het best zien.',en:'"auto" picks a fitting effect per lightning type (wide, strong, cloud-to-cloud). Sky mask: which cloud layer hides the bolt; 2 shows the bolt best.'},
+ mixT:{nl:'Weer per seizoen',en:'Weather per season'},mixOn:{nl:'Weertype-kansen aanpassen',en:'Adjust weather type chances'},
+ mixHelp:{nl:'Gewichten: de game kiest het volgende weer naar verhouding. In FH6 staat "storm" in elk seizoen op 0, daarom onweert het zelden.',en:'Weights: the game picks the next weather in proportion. In FH6 "storm" is 0 in every season, which is why thunderstorms are rare.'},
+ season:{nl:'Seizoen',en:'Season'},kClear:{nl:'Helder',en:'Clear'},kCloudy:{nl:'Bewolkt',en:'Cloudy'},kThreat:{nl:'Dreigend',en:'Threatening'},kStorm:{nl:'Storm',en:'Storm'},now:{nl:'Nu in de game',en:'Now in game'},
+ Summer:{nl:'Zomer',en:'Summer'},Autumn:{nl:'Herfst',en:'Autumn'},Winter:{nl:'Winter',en:'Winter'},Spring:{nl:'Lente',en:'Spring'},
+ rwT:{nl:'Regen en wind',en:'Rain and wind'},
+ c_rain:{nl:'Regen',en:'Rain'},c_rain_h:{nl:'× aantal regendruppels en nevel',en:'× number of raindrops and mist'},
+ c_wind:{nl:'Wind',en:'Wind'},c_wind_h:{nl:'× windstoten en beweging van bomen/gras',en:'× gusts and movement of trees/grass'},
+ specT:{nl:'Speciale stormen',en:'Special storms'},experiment:{nl:'experiment',en:'experiment'},
+ specHelp:{nl:'Zet per storm de seizoenen en de kans (0–1) dat het weer omslaat in zo\'n storm. De effecten komen uit de game zelf (opwaaiend zand en stof, opwaaiende sneeuw en sneeuw op het scherm, vallende kersenbloesem, vallende bladeren). Niet zeker dat ze verschijnen: test in-game en meld wat je ziet.',en:'Set per storm the seasons and the chance (0–1) that the weather turns into such a storm. The effects come from the game itself (blowing sand and dust, blowing snow and snow on screen, falling cherry blossom, falling leaves). Not certain they appear: test in-game and report what you see.'},
+ s_sand:{nl:'Zandstorm',en:'Sand storm'},s_snow:{nl:'Sneeuw-/ijsstorm',en:'Snow/ice storm'},s_sakura:{nl:'Kersenbloesemstorm',en:'Cherry blossom storm'},s_leaves:{nl:'Bladerenstorm',en:'Leaf storm'},
+ chanceS:{nl:'Kans',en:'Chance'},
+ preview:{nl:'Voorbeeld',en:'Preview'},install:{nl:'Installeren',en:'Install'},uninstall:{nl:'Verwijderen (basis terug)',en:'Uninstall (restore basis)'},
+ rebase:{nl:'huidige versie als nieuwe basis',en:'use current version as new basis'},
+ working:{nl:'bezig…',en:'working…'},
+ src:{nl:'Bron',en:'Source'},running:{nl:'⚠ de game draait: installeren wordt geweigerd',en:'⚠ the game is running: installing will be refused'},
+ inst:{nl:'Weergod geïnstalleerd',en:'Weather God installed'},notInst:{nl:'Weergod niet geïnstalleerd',en:'Weather God not installed'},
+ basisAt:{nl:'basis van {d}',en:'basis from {d}'},changedElse:{nl:'Door iets anders veranderd sinds de installatie: {f}',en:'Changed by something else since the install: {f}'},
+ fromPc:{nl:'mediapc (eigen kopie/mod)',en:'mediapc (own copy/mod)'},fromMedia:{nl:'media (origineel)',en:'media (original)'},
+ lightNow:{nl:'Bliksemkans nu',en:'Lightning chance now'},boltsNow:{nl:'Schicht-effecten nu',en:'Bolt effects now'},none:{nl:'geen',en:'none'},
+ modzipOn:{nl:'Weer-mod uit zip geïnstalleerd: {n}',en:'Weather mod from zip installed: {n}'},
+ before:{nl:'Basis',en:'Basis'},after:{nl:'Na installeren',en:'After install'},
+ a_keep:{nl:'blijft zoals het is',en:'stays as is'},a_write:{nl:'wordt overschreven (eigen kopie)',en:'is overwritten (own copy)'},a_create:{nl:'nieuwe eigen kopie',en:'new own copy'},a_remove:{nl:'eigen kopie wordt verwijderd (game gebruikt media/)',en:'own copy is removed (game uses media/)'},
+ special:{nl:'speciale storm',en:'special storm'},stormXml:{nl:'Nieuwe StormEffects.xml',en:'New StormEffects.xml'},
+ done:{nl:'Klaar. Back-up: {b}',en:'Done. Backup: {b}'},confirmInst:{nl:'Weergod installeren in de game?',en:'Install Weather God into the game?'},confirmUn:{nl:'De basis terugzetten (Weergod verwijderen)?',en:'Restore the basis (uninstall Weather God)?'},
+ zipT:{nl:'Weer-mod uit een zip',en:'Weather mod from a zip'},
+ zipHelp:{nl:'Een gedownloade weer-mod (bv. een bliksem-mod van Nexus) ongewijzigd installeren, met back-up. Alleen <code>.ppr/.xml/.bin</code> onder <code>Weather/</code> en <code>TimeOfDay/</code>. Kan niet samen met Weergod (zelfde bestanden). Lees de toestemmingen van de maker.',en:'Install a downloaded weather mod (e.g. a lightning mod from Nexus) unchanged, with backup. Only <code>.ppr/.xml/.bin</code> under <code>Weather/</code> and <code>TimeOfDay/</code>. Cannot be combined with Weather God (same files). Read the author\'s permissions.'},
+ inspect:{nl:'Bekijken',en:'Inspect'},zipInstall:{nl:'Installeren',en:'Install'},zipUninstall:{nl:'Verwijderen (back-up terug)',en:'Uninstall (restore backup)'},
+ exists:{nl:'bestaat al (wordt eerst geback-upt)',en:'already exists (backed up first)'},isNew:{nl:'nieuw',en:'new'},problems:{nl:'Problemen',en:'Problems'},
+ bakT:{nl:'Back-ups',en:'Backups'},when:{nl:'Wanneer',en:'When'},what:{nl:'Wat',en:'What'},restore:{nl:'Terugzetten',en:'Restore'},confirmRestore:{nl:'Deze back-up terugzetten?',en:'Restore this backup?'},
+});
+const T=(k,v)=>I18N.t(k,v);const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function errText(d){if(d&&typeof d==='object'&&(d.nl||d.en))return I18N.pick(d.nl,d.en);if(Array.isArray(d))return d.map(x=>x.msg||JSON.stringify(x)).join('; ');return I18N.err(String(d))}
+async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error(errText((j&&j.detail)||t||String(r.status)));return j}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+$('langsw').innerHTML=I18N.switcher();
+let META=null,CFG=null,STAT=null;
+const SEASONS=['Summer','Autumn','Winter','Spring'];const KINDS=['clear','cloudy','threatening','storm'];
+const LCTL=[['chance',0,100,1],['frequency',0.25,4,0.05],['size',0.3,3,0.05],['flash',0,2,0.05]];
+const fmt=v=>(+v).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE',{maximumFractionDigits:2});
+function ctl(id,label,help,v,min,max,step){return `<div class="ctl"><div class="lbl"><span>${esc(label)}</span><b id="${id}_v">${fmt(v)}</b></div><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${v}"><small>${esc(help)}</small></div>`}
+function render(){
+ if(!CFG)return;
+ $('presets').innerHTML=META.presetOrder.map(p=>`<button class="preset${CFG.preset===p?' on':''}" data-p="${p}"><b>${esc(T('p_'+p))}</b><small>${esc(T('p_'+p+'_d'))}</small></button>`).join('')+(META.presetOrder.includes(CFG.preset)?'':`<div class="muted" style="align-self:center">${esc(T('custom'))}</div>`);
+ const L=CFG.lightning;
+ $('lmode').value=L.mode;$('lmodeHelp').textContent=T('h_'+L.mode);
+ $('lctl').innerHTML=LCTL.map(([k,a,b,s])=>ctl('l_'+k,T('c_'+k),T('c_'+k+'_h'),L[k],a,b,s)).join('');
+ $('lbolt').innerHTML=META.bolts.map(b=>`<option${b===L.bolt?' selected':''}>${esc(b)}</option>`).join('');
+ $('lmask').value=String(L.mask);$('ltintOn').checked=!!L.tint;if(L.tint)$('ltint').value=L.tint;
+ const dis=L.mode==='original'||L.mode==='off';$('lctl').querySelectorAll('input').forEach(i=>i.disabled=dis);
+ $('mixOn').checked=CFG.mix.on;
+ const cur=(STAT&&STAT.current&&STAT.current.seasons)||{};
+ $('mix').innerHTML=SEASONS.map(s=>`<tr><td>${esc(T(s))}</td>${KINDS.map(k=>`<td><input type="number" min="0" max="100" step="1" data-mix="${s}.${k}" value="${CFG.mix.seasons[s][k]}"${CFG.mix.on?'':' disabled'}></td>`).join('')}<td><small>${cur[s]?KINDS.map(k=>fmt(cur[s][k]??0)).join(' / ')+(cur[s].special?` · ${esc(T('special'))} ${fmt(cur[s].special)}`:''):'—'}</small></td></tr>`).join('');
+ $('rwctl').innerHTML=ctl('c_rain',T('c_rain'),T('c_rain_h'),CFG.rain,0.3,3,0.05)+ctl('c_wind',T('c_wind'),T('c_wind_h'),CFG.wind,0.3,3,0.05);
+ $('specials').innerHTML=Object.keys(META.specials).map(k=>{const s=CFG.specials[k];return `<div class="special"><h4><input type="checkbox" data-sp="${k}" ${s.on?'checked':''}> ${esc(T('s_'+k))}</h4>
+  <div class="row">${SEASONS.map(se=>`<label class="row"><input type="checkbox" data-sps="${k}.${se}" ${s.seasons.includes(se)?'checked':''}><small>${esc(T(se))}</small></label>`).join('')}</div>
+  ${ctl('sp_'+k,T('chanceS'),META.specials[k].effects.join(', '),s.chance,0,1,0.05)}</div>`}).join('');
+}
+function readForm(){
+ const L=CFG.lightning;L.mode=$('lmode').value;
+ LCTL.forEach(([k])=>{const e=$('l_'+k);if(e)L[k]=+e.value});
+ L.bolt=$('lbolt').value||'auto';L.mask=+$('lmask').value;L.tint=$('ltintOn').checked?$('ltint').value:'';
+ CFG.mix.on=$('mixOn').checked;
+ document.querySelectorAll('[data-mix]').forEach(i=>{const[s,k]=i.dataset.mix.split('.');CFG.mix.seasons[s][k]=+i.value||0});
+ if($('c_rain'))CFG.rain=+$('c_rain').value;if($('c_wind'))CFG.wind=+$('c_wind').value;
+ Object.keys(CFG.specials).forEach(k=>{const s=CFG.specials[k];const c=document.querySelector(`[data-sp="${k}"]`);if(!c)return;s.on=c.checked;
+  s.seasons=SEASONS.filter(se=>document.querySelector(`[data-sps="${k}.${se}"]`).checked);s.chance=+$('sp_'+k).value});
+}
+document.addEventListener('input',e=>{const v=$(e.target.id+'_v');if(v)v.textContent=fmt(e.target.value);
+ if(e.target.closest('#lctl,#rwctl,#specials,#mix')||e.target.id&&e.target.id.startsWith('l')){if(CFG.preset!=='custom'){readForm();CFG.preset='custom';render()}}});
+document.addEventListener('change',e=>{if(e.target.id==='lmode'||e.target.id==='mixOn'||e.target.dataset.sp||e.target.dataset.sps||e.target.id==='ltintOn'||e.target.id==='lbolt'||e.target.id==='lmask'){readForm();CFG.preset='custom';render()}});
+$('presets').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;CFG=JSON.parse(JSON.stringify(META.presets[b.dataset.p]));render()});
+
+function lightStr(l){if(!l)return'—';const tot=Object.values(l).reduce((a,b)=>a+b,0);return tot?`${fmt(100*(tot-l.None)/tot)}%`:'0%'}
+function renderStatus(){const s=STAT;if(!s)return;
+ if(s.error){$('stat').innerHTML=`<span class="bad">${esc(errText(s.error))}</span>`;return}
+ const f=Object.entries(s.files).map(([r,x])=>`<div><code>${esc(r)}</code> · ${x.mediapc?esc(T('fromPc')):esc(T('fromMedia'))}${x.is_installed?' <span class="badge ok">Weergod</span>':''}</div>`).join('');
+ const c=s.current||{};const bolts=c.bolts?[...new Set(Object.values(c.bolts))]:[];
+ $('stat').innerHTML=`<div>${esc(T('src'))}: <code>${esc(s.source||'')}</code>${s.game_running?` · <span class="warn">${esc(T('running'))}</span>`:''}</div>
+ <div class="row" style="margin-top:4px">${s.installed?`<span class="ok">✓ ${esc(T('inst'))}</span>`:`<span>${esc(T('notInst'))}</span>`}${s.basis?` · <small>${esc(T('basisAt',{d:I18N.date(s.basis_at)}))}</small>`:''}${s.modzip?` · <span class="warn">${esc(T('modzipOn',{n:s.modzip.name}))}</span>`:''}</div>
+ ${s.changed_elsewhere&&s.changed_elsewhere.length?`<div class="warn">${esc(T('changedElse',{f:s.changed_elsewhere.join(', ')}))}</div>`:''}
+ <div style="margin-top:6px">${f}</div>
+ <div style="margin-top:6px">${esc(T('lightNow'))}: <b>${lightStr(c.lightning)}</b> · ${esc(T('boltsNow'))}: <code>${esc(bolts.join(', ')||T('none'))}</code></div>`;
+ render();
+}
+async function refresh(){try{STAT=await api('/api/weergod/status')}catch(e){STAT={error:e.message}}renderStatus();loadBackups()}
+function sumTable(b,a){const row=(lab,x,y)=>`<tr><td>${esc(lab)}</td><td>${esc(x)}</td><td class="${x!==y?'chg':''}">${esc(y)}</td></tr>`;
+ let h=`<table><thead><tr><th></th><th>${esc(T('before'))}</th><th>${esc(T('after'))}</th></tr></thead><tbody>`;
+ SEASONS.forEach(s=>{const f=z=>z&&z.seasons&&z.seasons[s]?KINDS.map(k=>fmt(z.seasons[s][k]??0)).join(' / ')+(z.seasons[s].special?` · ${T('special')} ${fmt(z.seasons[s].special)}`:''):'—';h+=row(T(s),f(b),f(a))});
+ h+=row(T('lightNow'),lightStr(b&&b.lightning),lightStr(a&&a.lightning));
+ const bs=z=>z&&z.bolts?[...new Set(Object.values(z.bolts))].join(', ')||T('none'):'—';h+=row(T('boltsNow'),bs(b),bs(a));
+ return h+'</tbody></table>'}
+$('bprev').onclick=async()=>{readForm();$('msg').textContent=T('working');try{const r=await post('/api/weergod/preview',{config:CFG,rebase:$('rebase').checked});
+ $('pv').style.display='';$('pv').innerHTML=`<h2>${esc(T('preview'))}</h2>${(r.warnings||[]).map(w=>`<div class="warn">${esc(I18N.pick(w.nl,w.en))}</div>`).join('')}
+ ${r.game_running?`<div class="warn">${esc(T('running'))}</div>`:''}
+ <div>${Object.entries(r.files).map(([k,x])=>`<div><code>${esc(x.target)}</code>: ${esc(T('a_'+x.action))}</div>`).join('')}</div>
+ <h3>${esc(T('lightT'))} / ${esc(T('mixT'))}</h3>${sumTable(r.before,r.after)}
+ ${r.storm_xml?`<h3>${esc(T('stormXml'))}</h3><pre>${esc(r.storm_xml)}</pre>`:''}`;$('msg').textContent=''}catch(e){$('msg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('binst').onclick=async()=>{readForm();if(!confirm(T('confirmInst')))return;$('msg').textContent=T('working');
+ try{const r=await post('/api/weergod/install',{config:CFG,rebase:$('rebase').checked});$('msg').innerHTML=`<span class="ok">${esc(T('done',{b:r.backup}))}</span>`;$('rebase').checked=false;refresh()}catch(e){$('msg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('buninst').onclick=async()=>{if(!confirm(T('confirmUn')))return;$('msg').textContent=T('working');
+ try{const r=await post('/api/weergod/uninstall');$('msg').innerHTML=`<span class="ok">${esc(T('done',{b:r.backup}))}</span>`;refresh()}catch(e){$('msg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+
+async function zipCall(u){const f=$('zfile').files[0];if(!f)return null;const fd=new FormData();fd.append('file',f);return api(u,{method:'POST',body:fd})}
+$('bzinsp').onclick=async()=>{try{const r=await zipCall('/api/weergod/modzip/inspect');if(!r)return;
+ $('zout').innerHTML=`<table style="margin-top:8px">${r.files.map(x=>`<tr><td><code>${esc(x.rel)}</code></td><td>${x.size} B</td><td>${esc(x.exists?T('exists'):T('isNew'))}</td></tr>`).join('')}</table>
+ ${r.problems.length?`<div class="bad">${esc(T('problems'))}: ${r.problems.map(esc).join('<br>')}</div>`:''}
+ ${(r.notes||[]).map(n=>`<h3>${esc(n.name)}</h3><pre>${esc(n.text)}</pre>`).join('')}`;$('bzinst').disabled=!!r.problems.length}catch(e){$('zout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('bzinst').onclick=async()=>{if(!confirm(T('confirmInst').replace('Weergod',$('zfile').files[0]?.name||'mod')))return;try{const r=await zipCall('/api/weergod/modzip/install');$('zout').innerHTML=`<span class="ok">${esc(T('done',{b:r.backup}))}</span>`;refresh()}catch(e){$('zout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('bzun').onclick=async()=>{if(!confirm(T('confirmRestore')))return;try{const r=await post('/api/weergod/modzip/uninstall');$('zout').innerHTML=`<span class="ok">${esc(T('done',{b:r.auto_backup}))}</span>`;refresh()}catch(e){$('zout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+async function loadBackups(){try{const l=await api('/api/weergod/backups');$('bak').innerHTML=l.map(b=>`<tr><td>${esc(I18N.date(b.created))}</td><td>${esc(b.label)}<br><small>${b.files.concat(b.absent.map(a=>a+' (–)')).map(esc).join(', ')}</small></td><td><button class="mini" data-rest="${esc(b.id)}">${esc(T('restore'))}</button></td></tr>`).join('')||'<tr><td colspan="3" class="muted">—</td></tr>'}catch(e){$('bak').innerHTML=`<tr><td colspan="3" class="bad">${esc(e.message)}</td></tr>`}}
+$('bak').addEventListener('click',async e=>{const b=e.target.closest('[data-rest]');if(!b||!confirm(T('confirmRestore')))return;try{await post('/api/weergod/restore',{id:b.dataset.rest});refresh()}catch(err){alert(err.message)}});
+I18N.onchange(()=>{document.title='ModLab · '+T('title');if(CFG){readForm();}renderStatus();if(!STAT)render();loadBackups()});
+(async()=>{try{const c=await api('/api/weergod/config');META={...c,presetOrder:Object.keys(c.presets)};CFG=c.config}catch(e){$('stat').innerHTML=`<span class="bad">${esc(e.message)}</span>`}
+ I18N.apply();document.title='ModLab · '+T('title');render();refresh()})();
+</script>
+</main></body></html>
