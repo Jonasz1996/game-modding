@@ -337,9 +337,13 @@ class Channel:
             y = ingame.build_loop(t, seq, loop_len(rpm, cyc), cyc) if t['use'].sum() >= 4 \
                 else build_loop(sx, so, seq, loop_len(rpm, cyc), cyc)
             rel = idle.get('rel_db')
-            if rel in (None, '') and idle.get('gain') not in (None, ''):
-                # oude betekenis 'gain x2 = standaard' -> relatief t.o.v. de RST-standaard
-                rel = ingame.PROFILE.get(ch, ingame.PROFILE['Exh'])['idle_db'] + 20 * np.log10(float(idle['gain']) / IDLE_GAIN_DEFAULT)
+            rel = None if rel in (None, '') else float(rel)
+            if idle.get('gain') not in (None, ''):
+                # zoals in de klassieke bouw: 'gain' (x2 = standaard) is een extra factor bovenop de verhouding
+                # (rel_db of anders de RST-standaard per kanaal), zodat 'Idle luider/extra' ook hier werkt
+                if rel is None:
+                    rel = ingame.PROFILE.get(ch, ingame.PROFILE['Exh'])['idle_db']
+                rel += 20 * np.log10(max(float(idle['gain']), 1e-3) / IDLE_GAIN_DEFAULT)
             idl = {'y': y - np.mean(y), 'rpm': rpm, 'cycles': cyc, 'rel_db': rel}
         res = ingame.finish(ch, groups, idl, cyl=self.cyl, opts=self.cfg.get('ingame_opts'), log=self.log)
         lines = {}

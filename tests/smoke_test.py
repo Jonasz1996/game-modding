@@ -5,6 +5,7 @@
 Bouwt een synthetische motor met fh6synth, maakt daar een 'methode 22'-kopie van (zoals originele game-zips)
 en controleert dat gewone zips uitgepakt worden en methode 22 een nette melding geeft in plaats van een crash.
 """
+import json
 import os
 import struct
 import subprocess
@@ -69,6 +70,44 @@ check("extract gewone zip", r.returncode == 0 and any((TMP / "ext").glob("*.wav"
 r = run_tool("extract", str(bad), str(TMP / "ext22"), cwd=TMP)
 check("extract methode 22: nette melding, geen traceback",
       r.returncode != 0 and "methode 22" in r.stderr and "Traceback" not in r.stderr, r.stderr[-300:])
+
+# 2b. in-game afwerking (standaard in build): meten met refcompare zoals tegen de RST-motoren
+sys.path.insert(0, str(TOOL))
+import refcompare  # noqa: E402
+import ingame  # noqa: E402
+
+prof = refcompare.zip_profile(str(good))
+sm = prof.get("summary", {})
+acc, dec = sm.get("Acc", {}), sm.get("Dec", {})
+check("ingame: loops zonder herhalingspatroon", max(acc.get("rep_excess_max", 1), dec.get("rep_excess_max", 1)) < 0.15,
+      f"Acc {acc.get('rep_excess_max')} Dec {dec.get('rep_excess_max')}")
+check("ingame: niveau stijgt met toerental", (acc.get("lufs_slope_krpm") or 0) > 0, str(acc.get("lufs_slope_krpm")))
+check("ingame: Dec zachter dan Acc", (sm.get("dec_minus_acc_db") or 0) < -1, str(sm.get("dec_minus_acc_db")))
+check("ingame: idle onder de laagste Acc-loops", (sm.get("idle", {}).get("rel_acc_low_db") or 0) < -5,
+      str(sm.get("idle")))
+check("ingame: sweeps oplopend", all(v.get("ascending_pct") == 100.0 for v in prof.get("sweeps", {}).values()),
+      str({k: v.get("ascending_pct") for k, v in prof.get("sweeps", {}).items()}))
+cfgc = json.loads((work / "config.json").read_text())
+for ch in cfgc["channels"].values():
+    ch["ingame"] = False
+cfgc["out"] = "out_classic"
+(work / "config_classic.json").write_text(json.dumps(cfgc))
+r = run_tool("build", "config_classic.json", cwd=work)
+check("klassieke bouw (ingame: false) werkt nog", r.returncode == 0 and any(work.glob("out_classic/mediapc/Audio/EngineSynth/*.zip")),
+      r.stderr[-300:])
+r = run_tool("ingame", str(good), "--cyl", "8", "--out", str(TMP / "rework"), cwd=TMP)
+check("ingame-commando herwerkt een mod-zip", r.returncode == 0 and any((TMP / "rework").glob("mediapc/Audio/EngineSynth/*.zip")),
+      (r.stdout + r.stderr)[-300:])
+r = run_tool("ingame", str(bad), "--cyl", "8", "--out", str(TMP / "rework22"), cwd=TMP)
+check("ingame-commando methode 22: nette melding", r.returncode != 0 and "Traceback" not in r.stderr
+      and "methode 22" in (r.stdout + r.stderr), (r.stdout + r.stderr)[-300:])
+xml = ('<EngineSynthParameters MasterVolume="1" MinRPM="900" LoopRPMRate="1000" GranularRPMRate="1100" '
+       'MaxXFadeRPMRange="10000"><GranularBalanceMinCurve><Point Key="0" Value="0" /></GranularBalanceMinCurve>'
+       '</EngineSynthParameters>')
+xe = ingame.xml_ingame(xml, dec_sweep_lo=2500, idle_rpm=None, cylinders=8, channel="Exh")
+xg = ingame.xml_ingame(xml, dec_sweep_lo=2500, idle_rpm=None, cylinders=8, channel="Eng")
+check("xml: MasterVolume per cilinders alleen voor Exh", 'MasterVolume="1.69"' in xe and 'MasterVolume="1"' in xg)
+check("xml: MinRPM blijft zonder idle_rpm", 'MinRPM="900"' in xe and 'Key="2500" Value="1"' in xe and 'LoopRPMRate="600"' in xe)
 
 # 3. API: review-bank uit zip
 up = client.post("/api/uploads", files={"file": (good.name, good.read_bytes())}).json()

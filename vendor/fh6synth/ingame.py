@@ -27,24 +27,40 @@ import refcompare as rc
 SR = 48000
 K = 120 * SR
 
-# RST-medianen (refcompare, 20 Exh- en 5 Eng-referenties). Int: geen leesbare RST-referentie -> tussen Exh en Eng.
+# RST-medianen en -spreiding (refcompare, 20 Exh- en 5 Eng-referenties). tilt_range = p10..p90 van de helling
+# (dB/oct, 100 Hz-8 kHz): binnen dat bereik blijft de klank van de bron onaangeroerd. Eng: maar 5 motoren, dus iets
+# ruimer genomen. Int: geen leesbare RST-referentie -> waarden tussen Exh en Eng, bereik = beide samen.
 PROFILE = {
-    'Exh': {'tilt': {'Acc': -2.7, 'Dec': -5.3, 'Idle': -6.9}, 'slope': (0.4, 1.8), 'dec_db': -3.3, 'idle_db': -10.7},
-    'Eng': {'tilt': {'Acc': -2.0, 'Dec': -1.1, 'Idle': -4.4}, 'slope': (1.0, 3.2), 'dec_db': -7.3, 'idle_db': -12.1},
-    'Int': {'tilt': {'Acc': -2.3, 'Dec': -3.0, 'Idle': -5.5}, 'slope': (0.7, 2.5), 'dec_db': -5.0, 'idle_db': -11.0},
+    'Exh': {'tilt': {'Acc': -2.7, 'Dec': -5.3, 'Idle': -6.9},
+            'tilt_range': {'Acc': (-4.6, -0.8), 'Dec': (-7.2, -2.4), 'Idle': (-8.9, -4.9)},
+            'slope': (0.4, 1.8), 'dec_db': -3.3, 'idle_db': -10.7},
+    'Eng': {'tilt': {'Acc': -2.0, 'Dec': -1.1, 'Idle': -4.4},
+            'tilt_range': {'Acc': (-3.0, -1.0), 'Dec': (-3.0, -0.5), 'Idle': (-6.4, -2.4)},
+            'slope': (1.0, 3.2), 'dec_db': -7.3, 'idle_db': -12.1},
+    'Int': {'tilt': {'Acc': -2.3, 'Dec': -3.0, 'Idle': -5.5},
+            'tilt_range': {'Acc': (-4.6, -0.8), 'Dec': (-7.2, -0.5), 'Idle': (-8.9, -2.4)},
+            'slope': (0.7, 2.5), 'dec_db': -5.0, 'idle_db': -11.0},
 }
 TARGET_LUFS = -15.0     # luidste Acc-loop (RST-mediaan Exh -15,5, Eng -13,6)
 CEIL = 32767 * 10 ** (-1.0 / 20)
+# MasterVolume van de RST-uitlaten per cilinderaantal; alleen voor Exh gebruikt (Eng/Int niet nagemeten)
 MASTER_VOLUME = {4: '1', 5: '1', 6: '1.3', 8: '1.69', 10: '1.35', 12: '1.35'}
+
+
+class IngameError(ValueError):
+    """Bronmateriaal onbruikbaar voor de in-game afwerking (melding is bedoeld voor de gebruiker)."""
 
 DEFAULTS = {
     'sweep_step': 0.0025,     # rpm-stap per granule in de nieuwe sweep (0,25 % ~ RST-dichtheid)
     'loop_tol': 0.02,         # granules binnen ±2 % van het loop-toerental (wordt verbreed als er te weinig zijn)
     'cycle_even': 0.7,        # 0 = niveau per cyclus laten, 1 = elke cyclus even luid
-    'tilt_strength': 0.8,     # 0..1 hoe ver de klankhelling naar de RST-mediaan gaat
-    'tilt_max': 4.0,          # maximale correctie in dB/octaaf
+    'tilt_target': 'range',   # 'range': alleen bijsturen als de helling buiten het RST-bereik valt (naar de
+                              # dichtste grens, karakter blijft); 'median': altijd naar de RST-mediaan
+    'tilt_strength': 1.0,     # 0..1 welk deel van de afstand tot dat doel gecorrigeerd wordt
+    'tilt_max': 2.5,          # maximale correctie in dB/octaaf (meer maakt ruis/compressie van YouTube-bronnen hoorbaar)
     'target_lufs': TARGET_LUFS,
     'hp_factor': 0.55,        # hoogdoorlaat op 0,55 x vuurfrequentie van het laagste toerental in de groep
+    'hp_order': 4,            # 4 = 24 dB/oct: brom/wind eronder echt weg (RST-loops: ~0,3 % energie onder 80 Hz)
     'q_min': 0.5,             # granule-kwaliteit (correlatie met buren) waaronder een granule niet gebruikt wordt
 }
 
@@ -57,12 +73,15 @@ def _shape(x, s, e, m=512):
     return y / n if n > 0 else y
 
 
-def granule_table(sources, q_min=0.5):
+def granule_table(sources, q_min=0.5, loop_srcs=()):
     """Granule-pool uit een of meer bronnen [(x, offs), ...] (bv. sweep + bestaande loops).
 
     Per granule: begin/eind in de samengevoegde audio, rpm, gladgestreken rpm, kwaliteit (gelijkenis met
     buren in dezelfde bron) en bruikbaar ja/nee. Een verkeerd geknipte granule (geen hele motorcyclus)
     lijkt na resamplen niet op zijn buren.
+    loop_srcs: indexen van bronnen die bestaande loops zijn; daar tellen (bijna) gelijke cycli maar één keer.
+    Andere bronnen (opnames/sweeps) die te rommelig zijn voor de drempel (bv. Dec met knallen) krijgen hun
+    beste helft, per bron, zodat een goede Acc-sweep een slechte Dec-sweep niet maskeert.
     """
     if isinstance(sources, tuple):
         sources = [sources]
@@ -101,31 +120,39 @@ def granule_table(sources, q_min=0.5):
         dev = np.abs(rpm / rs - 1)
         use = (q >= q_min) & (dev < 0.02) & okp
         use[0] = use[-1] = False  # geen bronmateriaal voor de crossfade
-        # (bijna) dubbele cycli weg: een loop die uit een paar herhaalde granules bestaat telt maar één keer
-        # (alleen in extra bronnen zoals bestaande loops; in een echte opname zijn gelijke cycli gewoon stabiel)
-        for i in range(n if si > 0 else 0):
-            if use[i] and any(float(sh[i] @ sh[j]) > 0.99 for j in range(max(0, i - 16), i) if use[j]):
-                use[i] = False
+        if si in loop_srcs:
+            # (bijna) dubbele cycli weg: een loop die uit een paar herhaalde granules bestaat telt maar één keer
+            # (in een echte opname zijn gelijke cycli gewoon stabiel, daar niet)
+            for i in range(n):
+                if use[i] and any(float(sh[i] @ sh[j]) > 0.99 for j in range(max(0, i - 16), i) if use[j]):
+                    use[i] = False
+        elif use.sum() < max(8, n // 10) and n > 3:
+            use = (q >= np.percentile(q, 50)) & (dev < 0.04) & okp
+            use[0] = use[-1] = False
         SH.append(sh)
         S.append(offs[:-1] + base); E.append(ends + base); RPM.append(rpm); RS.append(rs)
         Q.append(q); U.append(use); SRC.append(np.full(n, si)); OK.append(okp)
         xs.append(np.asarray(x, float)); base += len(x)
+    if not S:
+        raise IngameError('te weinig granules in de bron (minstens 3 nodig): klopt het toerentalbereik en het aantal cilinders?')
     t = {'x': np.concatenate(xs), 's': np.concatenate(S), 'e': np.concatenate(E), 'rpm': np.concatenate(RPM),
          'rpm_s': np.concatenate(RS), 'q': np.concatenate(Q), 'use': np.concatenate(U), 'src': np.concatenate(SRC), 'okp': np.concatenate(OK), 'sh': np.concatenate(SH)}
-    n = len(t['q'])
-    if t['use'].sum() < max(8, n // 10) and n > 3:  # te rommelig voor de drempel: neem de beste helft
-        thr = np.percentile(t['q'], 50)
-        dev = np.abs(t['rpm'] / t['rpm_s'] - 1)
-        edge = np.r_[True, t['src'][1:] != t['src'][:-1]] | np.r_[t['src'][1:] != t['src'][:-1], True]
-        t['use'] = (t['q'] >= thr) & (dev < 0.04) & ~edge & t['okp']
     return t
 
 
-def usable_range(t):
-    r = t['rpm_s'][t['use']]
+def usable_range(t, max_gap=0.06):
+    """Laagste en hoogste bruikbare toerental. Geen percentielen: aan de lage kant van een sweep liggen weinig
+    granules per 100 rpm, daar zou 1 % van de granules al honderden rpm kosten. Alleen een losse granule die
+    meer dan max_gap van de rest ligt valt weg."""
+    r = np.sort(t['rpm_s'][t['use']])
     if len(r) < 4:
-        raise ValueError('te weinig bruikbare granules (opname te rommelig of verkeerde rpm/cilinders?)')
-    return float(np.percentile(r, 1)), float(np.percentile(r, 99))
+        raise IngameError('te weinig bruikbare granules (opname te rommelig of verkeerde rpm/cilinders?)')
+    a, b = 0, len(r) - 1
+    while b - a > 3 and r[a + 1] / r[a] - 1 > max_gap:
+        a += 1
+    while b - a > 3 and r[b] / r[b - 1] - 1 > max_gap:
+        b -= 1
+    return float(r[a]), float(r[b])
 
 
 # ----------------------------------------------------------------------------- stitch
@@ -290,12 +317,15 @@ def _fft_gain(y, gain_fn, circular=True):
     return z[pad:pad + len(y)]
 
 
-def tone_fn(hp_hz, tilt_db_oct):
-    """Nulfase-filter: 2e-orde hoogdoorlaat + helling (dB/oct, scharnier 1 kHz, vlak buiten 60 Hz-12 kHz)."""
+def tone_fn(hp_hz, tilt_db_oct, f_lo=100, f_hi=8000, order=4):
+    """Nulfase-filter: hoogdoorlaat (standaard 4e orde, 24 dB/oct) + helling (dB/oct, scharnier 1 kHz).
+
+    De helling werkt alleen binnen de band waarin tilt_of meet (100 Hz-8 kHz) en is daarbuiten vlak: boven 8 kHz
+    zit in YouTube-bronnen vooral ruis en codec-rommel, onder 100 Hz doet de hoogdoorlaat het werk."""
     def g(f):
         f = np.maximum(f, 1e-3)
-        hp = 1.0 / np.sqrt(1 + (hp_hz / f) ** 4) if hp_hz else 1.0
-        fc = np.clip(f, 60, 12000)
+        hp = 1.0 / np.sqrt(1 + (hp_hz / f) ** (2 * order)) if hp_hz else 1.0
+        fc = np.clip(f, f_lo, f_hi)
         tl = 10 ** (tilt_db_oct * np.log2(fc / 1000) / 20)
         return hp * tl
     return g
@@ -303,6 +333,17 @@ def tone_fn(hp_hz, tilt_db_oct):
 
 def tilt_of(y):
     return rc.spec_feats(y / 32768.0)['tilt_db_oct']
+
+
+def tilt_correction(cur, prof, key, o):
+    """Correctie in dB/oct en het doel. 'range': binnen het RST-bereik niets doen, erbuiten naar de dichtste grens."""
+    if o.get('tilt_target', 'range') == 'median':
+        target = prof['tilt'][key]
+    else:
+        lo, hi = prof['tilt_range'][key]
+        target = min(max(cur, lo), hi)
+    corr = float(np.clip((target - cur) * o['tilt_strength'], -o['tilt_max'], o['tilt_max']))
+    return corr, target
 
 
 # ----------------------------------------------------------------------------- niveau
@@ -344,7 +385,9 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
     for gi, key in enumerate(('Acc', 'Dec')):
         other = 'Dec' if key == 'Acc' else 'Acc'
         own = all_srcs[key]
-        t = granule_table(own + all_srcs[other], o['q_min'])
+        # bron 0 en len(own) zijn de sweeps, de rest bestaande loops / constante opnames
+        loop_srcs = set(range(1, len(own))) | set(range(len(own) + 1, len(own) + len(all_srcs[other])))
+        t = granule_table(own + all_srcs[other], o['q_min'], loop_srcs)
         mine = t['src'] < len(own)
         tm = {**t, 'use': t['use'] & mine}
         # sweep-bereik alleen uit de sweep-bron zelf (extra bronnen vullen aan)
@@ -352,15 +395,15 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
         sweep, dat, trs = rebuild_sweep(tm, lo, hi, step=o['sweep_step'], seed=gi)
         lo, hi = usable_range(tm)
         loops, borrowed = [], []
-        for li, (rpm, cyc) in enumerate(g_loops := groups[key]['loops']):
-            seq, got, tol = pick_loop_granules(tm, rpm, cyc, o['loop_tol'], seed=1000 * gi + li)
+        for li, (rpm, cyc) in enumerate(groups[key]['loops']):
+            seq, got, _ = pick_loop_granules(tm, rpm, cyc, o['loop_tol'], seed=1000 * gi + li)
             if len(set(seq)) < min(cyc, 12):
                 # te weinig eigen materiaal: aanvullen met de andere groep (beter dan hoorbaar herhalen)
-                seq2, got2, tol2 = pick_loop_granules(t, rpm, cyc, o['loop_tol'], seed=1000 * gi + li)
+                seq2, got2, _ = pick_loop_granules(t, rpm, cyc, o['loop_tol'], seed=1000 * gi + li)
                 if len(set(seq2)) > len(set(seq)):
-                    seq, got, tol = seq2, got2, tol2
+                    seq, got = seq2, got2
                     borrowed.append(rpm)
-            n = int(round(cyc * K / rpm / 128)) * 128
+            n = max(128, int(round(cyc * K / rpm / 128)) * 128)
             y = build_loop(t, seq, n, cyc)
             y = even_cycles(y, cyc, o['cycle_even'])
             loops.append([rpm, cyc, y, len(set(seq)), got])
@@ -379,28 +422,48 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
         out_rng = [l[0] for l in loops if not (lo * 0.97 <= l[0] <= hi * 1.03)]
         if out_rng:
             log(f'     ! loop(s) {out_rng} buiten het opgenomen bereik {lo:.0f}-{hi:.0f}: pitch-correctie van een rand-granule')
+        if key == 'Acc' and (hi < 3500 or hi / lo < 1.8):
+            # RST-motoren beslaan ruwweg 900-7000+ rpm; een smal bereik wijst meestal op een verkeerd aantal
+            # cilinders (cyclus 2x te lang/kort gemeten) of een te kort stuk opname
+            msg = (f'Acc-bereik {lo:.0f}-{hi:.0f} rpm is verdacht smal: klopt het aantal cilinders ({cyl}) '
+                   f'en de begin/eind-rpm van de sweep?')
+            rep['waarschuwing'] = msg
+            log(f'     ! {msg}')
 
-    # --- klank: hoogdoorlaat + helling per groep (zelfde filter voor loops en sweep: in-game blenden ze)
+    # --- klank: hoogdoorlaat + helling per groep (zelfde filter voor loops en sweep: in-game blenden ze).
+    # De helling wordt gemeten NA de hoogdoorlaat en alleen bijgestuurd als ze buiten het RST-bereik valt.
     f_fire = lambda r: r / 60 * cyl / 2
     for key in ('Acc', 'Dec'):
         r = res[key]
         lo_rpm = min([l[0] for l in r['loops']] + [float(r['rpms'][0])])
         hp = float(np.clip(o['hp_factor'] * f_fire(lo_rpm), 25, 90))
-        cur = float(np.median([tilt_of(l[2]) for l in r['loops']])) if r['loops'] else tilt_of(r['sweep'])
-        corr = float(np.clip((prof['tilt'][key] - cur) * o['tilt_strength'], -o['tilt_max'], o['tilt_max']))
-        fn = tone_fn(hp, corr)
+        hp_only = tone_fn(hp, 0.0, order=o['hp_order'])
+        if r['loops']:
+            cur = float(np.median([tilt_of(_fft_gain(l[2], hp_only)) for l in r['loops']]))
+        else:
+            cur = tilt_of(_fft_gain(r['sweep'], hp_only, circular=False))
+        corr, target = tilt_correction(cur, prof, key, o)
+        fn = tone_fn(hp, corr, order=o['hp_order'])
         r['sweep'] = _fft_gain(r['sweep'], fn, circular=False)
         for l in r['loops']:
             l[2] = _fft_gain(l[2], fn)
-        rep[key].update({'hoogdoorlaat_hz': round(hp), 'helling_voor': round(cur, 2), 'helling_correctie': round(corr, 2)})
-        log(f'  [{ch} {key}] klank: hoogdoorlaat {hp:.0f} Hz, helling {cur:+.1f} -> {cur + corr:+.1f} dB/oct '
-            f'(RST-mediaan {prof["tilt"][key]:+.1f})')
+        lo_t, hi_t = prof['tilt_range'][key]
+        rep[key].update({'hoogdoorlaat_hz': round(hp), 'helling_voor': round(cur, 2), 'helling_correctie': round(corr, 2),
+                         'helling_rst_bereik': [lo_t, hi_t]})
+        how = 'binnen RST-bereik, ongemoeid' if abs(corr) < 0.05 else f'-> {cur + corr:+.1f}'
+        log(f'  [{ch} {key}] klank: hoogdoorlaat {hp:.0f} Hz, helling {cur:+.1f} dB/oct {how} '
+            f'(RST {lo_t:+.1f}..{hi_t:+.1f})')
+        if abs(target - cur - corr) > 0.5:
+            log(f'     ! {key}: helling blijft {cur + corr:+.1f} dB/oct (max. correctie {o["tilt_max"]}); '
+                f'de bron is erg {"dof" if cur < target else "scherp"}, een betere opname helpt meer dan EQ')
     idle_y = None
     if idle is not None:
-        cur = tilt_of(idle['y'])
-        corr = float(np.clip((prof['tilt']['Idle'] - cur) * o['tilt_strength'], -o['tilt_max'], o['tilt_max']))
         hp = float(np.clip(o['hp_factor'] * f_fire(idle['rpm']), 25, 90))
-        idle_y = _fft_gain(even_cycles(idle['y'], idle['cycles'], o['cycle_even'] * 0.5), tone_fn(hp, corr))
+        y0 = even_cycles(idle['y'], idle['cycles'], o['cycle_even'] * 0.5)
+        cur = tilt_of(_fft_gain(y0, tone_fn(hp, 0.0, order=o['hp_order'])))
+        corr, _ = tilt_correction(cur, prof, 'Idle', o)
+        idle_y = _fft_gain(y0, tone_fn(hp, corr, order=o['hp_order']))
+        rep['idle_klank'] = {'hoogdoorlaat_hz': round(hp), 'helling_voor': round(cur, 2), 'helling_correctie': round(corr, 2)}
 
     # --- niveau: één doelcurve (dB per 1000 rpm), Dec en idle relatief
     acc = res['Acc']['loops']
@@ -460,13 +523,14 @@ def _limit(y):
 
 
 # ----------------------------------------------------------------------------- xml
-def xml_ingame(text, dec_sweep_lo=None, idle_rpm=None, cylinders=None):
-    """EngineSynth-xml zoals RST: blend-snelheden, NormEngineRPM-curve, granular-balans, MinRPM en MasterVolume."""
+def xml_ingame(text, dec_sweep_lo=None, idle_rpm=None, cylinders=None, channel=None):
+    """EngineSynth-xml zoals RST: blend-snelheden, NormEngineRPM-curve, granular-balans, MinRPM en (alleen
+    voor de uitlaat) MasterVolume per cilinderaantal. idle_rpm=None laat MinRPM van de template staan."""
     import re
     t = text
     for attr, val in (('LoopRPMRate', '600'), ('GranularRPMRate', '800'), ('MaxXFadeRPMRange', '2000')):
         t = re.sub(fr'{attr}="[^"]*"', f'{attr}="{val}"', t, count=1)
-    if cylinders and int(cylinders) in MASTER_VOLUME:
+    if channel == 'Exh' and cylinders and int(cylinders) in MASTER_VOLUME:
         t = re.sub(r'MasterVolume="[^"]*"', f'MasterVolume="{MASTER_VOLUME[int(cylinders)]}"', t, count=1)
     if idle_rpm:
         t = re.sub(r'MinRPM="[^"]*"', f'MinRPM="{int(idle_rpm)}"', t, count=1)

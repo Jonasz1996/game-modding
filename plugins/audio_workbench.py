@@ -1309,11 +1309,15 @@ def register(app, C):
             if body.get("ingame") is False:  # standaard aan: in-game afwerking in fh6synth (ingame.py)
                 channel["ingame"] = False
             if channel.get("Idle") and sp["part"] != "Exh":
-                # Motor/inlaat: idle volgt de verhouding van het origineel (bv. -9 dB onder de laagste Acc-loops)
+                # Motor/inlaat: idle volgt de verhouding van het origineel (bv. -9 dB onder de laagste Acc-loops).
+                # Origineel niet leesbaar: klassiek -6 dB; in-game afwerking gebruikt dan de RST-standaard per kanaal.
                 rel = ref_idle_rel_db(meta)
-                channel["Idle"]["rel_db"] = max(-20.0, min(3.0, rel if rel is not None else -6.0))
-                build_notes.append(f"{sp['part']}: idle op {channel['Idle']['rel_db']:+.1f} dB t.o.v. de laagste Acc-loops"
-                                   + (" (verhouding van het origineel)" if rel is not None else " (standaard; origineel niet leesbaar)"))
+                if rel is not None or body.get("ingame") is False:
+                    channel["Idle"]["rel_db"] = max(-20.0, min(3.0, rel if rel is not None else -6.0))
+                    build_notes.append(f"{sp['part']}: idle op {channel['Idle']['rel_db']:+.1f} dB t.o.v. de laagste Acc-loops"
+                                       + (" (verhouding van het origineel)" if rel is not None else " (standaard; origineel niet leesbaar)"))
+                else:
+                    build_notes.append(f"{sp['part']}: idle volgens de RST-standaard voor {sp['part']} (origineel niet leesbaar)")
             hp = body.get("highpass_hz")
             if hp not in (None, "") and sp["part"] != "Exh":
                 channel["eq"] = {"highpass": float(hp)}

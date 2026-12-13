@@ -219,10 +219,12 @@ De maatstaf komt uit `refcompare.py` op 25 leesbare RST-zips (20 Exh, 5 Eng). Wa
 | sweep = ruwe opname (M8: 101 s, 35 % oplopend) | 85-98 % oplopend, jitter 0,1-0,4 % | nieuwe sweep: granules gesorteerd op toerental, elke granule exact op zijn doel-rpm, crossfades, 0,25 % rpm per granule |
 | niveau daalt met toerental en springt op en neer | Exh +1,2, Eng +2,5 dB per 1000 rpm | één vloeiende doelcurve voor loops en sweep; luidste Acc-loop -15 LUFS |
 | Dec luider dan Acc, idle 7-12 dB boven Acc | Dec -3 (Exh) / -7 (Eng) dB, idle -11 dB | vaste verhoudingen per kanaal (`rel_db` bij Idle overschrijft) |
-| veel energie onder 80 Hz (15-57 %) | 0,3 % | hoogdoorlaat op ~0,55 x vuurfrequentie + klankhelling (dB/oct) richting RST per kanaal |
-| xml: GranularBalanceMin altijd 0, NormEngineRPM-boost tot 25 %, trage blend | 0 -> 1 vanaf begin Dec-sweep, boost alleen < 5 % | `xml_ingame`: blend 600/800/2000, NormEngineRPM 1,35 -> 1 bij 5 %, balans-stap op Dec-sweep, MinRPM = idle, MasterVolume per cilinders |
+| veel energie onder 80 Hz (15-57 %), te dof (-6 tot -9,6 dB/oct) | 0,3 %; Exh Acc -4,6..-0,8 dB/oct | hoogdoorlaat 24 dB/oct op ~0,55 x vuurfrequentie; klankhelling alleen bijgestuurd als ze buiten het RST-bereik valt (max. 2,5 dB/oct) |
+| xml: GranularBalanceMin altijd 0, NormEngineRPM-boost tot 25 %, trage blend | 0 -> 1 vanaf begin Dec-sweep, boost alleen < 5 % | `xml_ingame`: blend 600/800/2000, NormEngineRPM 1,35 -> 1 bij 5 %, balans-stap op Dec-sweep, MinRPM = idle, MasterVolume per cilinders (alleen Exh) |
 
 Uitzetten: `"ingame": false` per kanaal in de config (oude bouw), `"xml_ingame": false` om de xml niet aan te raken.
-Bijstellen: `"ingame_opts": {"target_lufs": -14, "tilt_strength": 0.5, "cycle_even": 0.5, "loop_tol": 0.03}`.
+Bijstellen: `"ingame_opts": {"target_lufs": -14, "tilt_max": 1.5, "cycle_even": 0.5, "loop_tol": 0.03}`; `peak_db`
+werkt hier als niveauverschuiving t.o.v. -3. Alle opties en doelwaarden: [INGAME.md](INGAME.md). In ModLab: vinkje
+"In-game afwerking" bij stap 06 en een keuze bij "Herbouwen".
 De build-log noemt loops waar de opname te dun is ("weinig verschillende cycli") of buiten het opgenomen bereik ligt:
 daar helpt alleen een betere/langere opname. Meet na met `refcompare.py --ref <RST-zips> --test <jouw zips>`.
