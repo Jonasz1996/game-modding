@@ -46,6 +46,14 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   versie in `mediapc/`), versleutelde bestanden worden alleen als 'niet leesbaar' getoond. Vóór elke schrijfactie een
   back-up met sha256 in `ModLab-backups/instellingen/<stempel>/`, herstel per back-up. Weigert als de game draait.
   Test: `python tests/test_fh6_settings.py`.
+- **FH6 Addon** (`plugins/fh6_addon.py`, `plugins/fh6_addon_build.py`, `ui/fh6-addon.html`): eigen tab in het
+  pauzemenu en eigen pauzepagina's, bovenop de Season Changer-mod in `mediapc/` (`Stateflow/pause.xml`,
+  `UI/Scenes/Anthem/A_PauseMenu.xaml`, `A_Placeholder.xaml`). Tab: tot 10 tegels met bestaande pauzecommando's
+  (eigen pagina, weer & tijd via fotomodus, instellingen, drone, foto's, garage, claxon, statistieken). Pagina's: tot 5
+  kaarten (seizoen wisselen, live seizoen, snelkoppelingen, subpagina's). Optie: weer en tijd uit fotomodus blijven
+  offline staan. Installeert via de game-bron (SMB of lokaal) vanuit een bewaarde basis, met back-up in
+  `ModLab-backups/addon/`, weigert als de game draait; Verwijderen zet de basis terug. Gebruikt alleen states die al in
+  `pause.xml` staan, niets online. Test: `python tests/test_fh6_addon.py`.
 - **FH6 Paint jobs** (`plugins/fh6_livery.py`, `plugins/fh6_livery_format.py`, `plugins/fh6_livery_planner.py`,
   `ui/fh6-livery.html`): leest via de game-bron de onversleutelde zips in `media/Livery` (Grub-bundles).
   **Bibliotheek**: alle vinyl-vormen (`Vinyls.zip`, 2D-meshes → SVG, per set, eigen kleur) en decals (`Decals.zip`,
@@ -102,6 +110,7 @@ Gewone zip-methodes (Stored, Deflate, Deflate64, BZip2, LZMA, Zstandard) worden 
 │   ├── fh6_handling_overview.py  # per auto: eigen car-zips/motor-xml's in mediapc (alleen lezen)
 │   ├── fh6_tuning.py       # tuning-blad per auto uit de telemetrie (geen game-bestanden)
 │   ├── fh6_settings.py     # game-instellingen: grafisch menu/FOV, weer, tijd, rendering (met back-up)
+│   ├── fh6_addon.py        # eigen pauzetab en pauzepagina's (op de Season Changer), met back-up
 │   ├── fh6_livery*.py      # paint jobs: bibliotheek (Grub-bundles), vinyl-planner, eigen decals
 │   └── reshade.py
 ├── ui/                 # statische frontend (fh6-audio.html is de hoofdpagina voor audio)
