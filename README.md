@@ -129,7 +129,11 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   knippertempo, noodremlicht (afstellen, uit, of op alle remlichten). Eigen kopie in `mediapc/Cars/_library/` vanuit een
   basis, back-ups in `ModLab-backups/lichten/`, weigert als de game draait. Ook "licht-mod uit een zip" (ongewijzigd).
   Lichtkleur per auto staat niet hier maar in de auto-zip (`LightPresets.bin`, modelbins).
-  Test: `python tests/test_fh6_lights.py` (optioneel `FH6_LIGHTCONTROLLERS=<pad>` voor het echte bestand).
+  Deel 2, lichtkleur per auto (`plugins/fh6_lightpresets.py`): kleur/sterkte van koplampen en achterlichten in
+  `LightPresets.bin` (LDFB v3; namen uit `LightPresets.bin_debug`, lampen uit `Lights.bin`) en de gloed van het lampglas
+  (modelbin-materiaal `EmissiveColor_TintColorParam`). Eigen kopie van de auto-zip in `mediapc/Cars/<auto>.zip` +
+  regel in `zipmanifest.user.xml`; Mijn eigen kopieën, soort `lights`. Niet in-game getest.
+  Test: `python tests/test_fh6_lights.py` (optioneel `FH6_LIGHTCONTROLLERS=<pad>` en `FH6_CARZIP=<auto-zip>`).
 - **Bandenrook & spray** (`plugins/fh6_tirefx.py`, `ui/fh6-tirefx.html`): rook, stof, spray, sneeuw, modder
   (`media/Physics/TireEffectsDefinitions.xml`) en brokstukken (`BreakEffects.xml`) meer/minder, langer, groter of in
   een kleur. De opbouw is niet gedocumenteerd: waarden worden herkend aan naam en plek (soort x eigenschap), presets

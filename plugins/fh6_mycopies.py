@@ -30,7 +30,7 @@ ID = "fh6_mycopies"
 NAME = "Mijn eigen kopieën"
 OPS = []
 
-KINDS = ("audio", "texture", "decal", "wheel", "preset", "video", "mod", "sky")
+KINDS = ("audio", "texture", "decal", "wheel", "preset", "video", "mod", "sky", "lights")
 HISTORY_MAX = 10
 REVERTED = "teruggezet naar origineel"
 

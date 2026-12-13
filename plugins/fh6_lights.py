@@ -592,3 +592,265 @@ def register(app, C):
         tfs, root = target()
         tfs.remove(tfs.find(G.join(root, MODSTATE)))
         return {"uninstalled": True, "name": st["name"], **r}
+
+    # ---------------------------------------------------------------- deel 2: lichtkleur per auto
+    register_cars(app, C, game, target, refuse_if_running, write)
+
+
+CAR_RE = re.compile(r"[A-Za-z0-9_]{1,60}")
+MANIFEST = "zipmanifest.user.xml"
+
+
+def register_cars(app, C, game, target, refuse_if_running, write):
+    """Eigen kopie van een auto-zip in mediapc/Cars/<auto>.zip met aangepaste LightPresets.bin (en gloed lampglas)
+    + regel in zipmanifest.user.xml (de ZipLoader laadt alleen zips die daarin staan)."""
+    import threading
+
+    from plugins import fh6_lightpresets as LP
+    from plugins.fh6_parts import zip_entry_line
+
+    STATE = C.DATA / "lights" / "cars.json"
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    lock = threading.Lock()
+    cache = {}
+
+    def load_state():
+        try:
+            return json.loads(STATE.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def save_state(st):
+        STATE.write_text(json.dumps(st, indent=1))
+
+    def check_car(name):
+        name = str(name or "")
+        if not CAR_RE.fullmatch(name):
+            raise err(400, "ongeldige autonaam", "invalid car name")
+        return name
+
+    def media_rel(car):
+        return f"media/Cars/{car}.zip"
+
+    def pc_rel(car):
+        return f"mediapc/Cars/{car}.zip"
+
+    def manifest_tool():
+        tool = str(C.TOOL)
+        import sys
+        if tool not in sys.path:
+            sys.path.insert(0, tool)
+        import zipmanifest
+        return zipmanifest
+
+    def read_zip(g, rel):
+        real = g.find(rel)
+        return (real, g.read_bytes(real)) if real else (None, None)
+
+    def lp_error(e):
+        return err(400, str(e), f"could not be read or built ({e})")
+
+    @app.get("/api/lights/cars")
+    def cars():
+        g = game()
+        key = g.desc
+        with lock:
+            if key in cache and time.time() - cache[key][0] < 300:
+                lst = cache[key][1]
+            else:
+                lst = None
+        if lst is None:
+            d = g.find("media/Cars")
+            if not d:
+                raise err(404, "media/Cars niet gevonden", "media/Cars not found")
+            lst = sorted(e.name[:-4] for e in g.listdir(d)
+                         if not e.is_dir and e.name.lower().endswith(".zip") and CAR_RE.fullmatch(e.name[:-4]))
+            with lock:
+                cache[key] = (time.time(), lst)
+        st = load_state()
+        return {"cars": lst, "installed": sorted(st), "colours": LP.HEAD_COLOURS}
+
+    @app.get("/api/lights/car/{car}")
+    def car_info(car: str):
+        car = check_car(car)
+        g = game()
+        st = load_state().get(car)
+        pc_real, pc = read_zip(g, pc_rel(car))
+        _, md = read_zip(g, media_rel(car))
+        if md is None and pc is None:
+            raise err(404, f"{car}.zip niet gevonden", f"{car}.zip not found")
+        try:
+            ov = LP.overview(pc if pc is not None else md)
+            orig = LP.overview(md) if (md is not None and pc is not None) else None
+        except LP.LightError as e:
+            raise lp_error(e)
+        own = bool(st and pc is not None and sha(pc) == st.get("sha"))
+        return {"car": car, "source": "mediapc" if pc is not None else "media", "own_copy": own,
+                "other_copy": pc is not None and not own, "state": st, **ov,
+                "original": orig and orig["presets"]}
+
+    def plan(car, cfg):
+        g = game()
+        st = load_state().get(car)
+        pc_real, pc = read_zip(g, pc_rel(car))
+        _, md = read_zip(g, media_rel(car))
+        if md is None:
+            raise err(404, f"media/Cars/{car}.zip niet gevonden", f"media/Cars/{car}.zip not found")
+        ours = bool(st and pc is not None and sha(pc) == st.get("sha"))
+        if pc is not None and not ours:
+            if st:
+                raise err(409, f"mediapc/Cars/{car}.zip is na de vorige installatie door iets anders veranderd. "
+                          "Zet eerst terug of verwijder die versie.",
+                          f"mediapc/Cars/{car}.zip was changed by something else since the last install. "
+                          "Restore or remove that version first.")
+            base, origin = pc, "mediapc"          # bv. een andere eigen kopie van deze auto: daarop verder bouwen
+        elif ours and st.get("basis") == "mediapc":
+            tfs, root = target()
+            base = tfs.read_bytes(G.join(root, "autos", car, "basis.zip"))
+            if sha(base) != st.get("basis_sha"):
+                raise err(502, "basis van deze auto is beschadigd (sha256 klopt niet)",
+                          "basis of this car is damaged (sha256 mismatch)")
+            origin = "mediapc"
+        else:
+            base, origin = md, "media"
+        try:
+            new, log = LP.rebuild_car_zip(base, cfg)
+        except LP.LightError as e:
+            raise lp_error(e)
+        return g, st, pc_real, pc, base, origin, new, log
+
+    def checked(body):
+        try:
+            return LP.validate((body or {}).get("config"))
+        except LP.LightError as e:
+            raise lp_error(e)
+
+    @app.post("/api/lights/car/preview")
+    def car_preview(body: dict):
+        car = check_car((body or {}).get("car"))
+        cfg = checked(body)
+        g, st, pc_real, pc, base, origin, new, log = plan(car, cfg)
+        return {"car": car, "basis": origin, "target": pc_rel(car), "exists": pc is not None,
+                "size": len(new), "log": log, "noop": LP.is_noop(cfg), "game_running": G.game_running(g),
+                "after": LP.overview(new)["presets"]}
+
+    def set_manifest(g, entries=None, remove=None):
+        mreal = g.find(MANIFEST)
+        if not mreal:
+            return {"nl": f"{MANIFEST} niet gevonden: de ZipLoader laadt de auto-zip dan waarschijnlijk niet",
+                    "en": f"{MANIFEST} not found: the ZipLoader will probably not load the car zip"}
+        zm = manifest_tool()
+        raw = g.read_bytes(mreal)
+        tfs, root = target()
+        write(tfs, G.join(root, "manifest", time.strftime("%Y%m%d_%H%M%S") + "_" + MANIFEST), raw)
+        if entries:
+            new, _, _ = zm.apply_bytes(raw, entries)
+        else:
+            bom = raw.startswith(b"\xef\xbb\xbf")
+            new = (b"\xef\xbb\xbf" if bom else b"") + zm.remove(raw.decode("utf-8-sig"), remove).encode("utf-8")
+        if new != raw:
+            write(g, mreal, new)
+        return None
+
+    def backup_car(g, car, pc_real, pc, label):
+        tfs, root = target()
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        bid, n = stamp, 1
+        while tfs.find(G.join(root, bid)):
+            n += 1
+            bid = f"{stamp}_{n}"
+        man = {"id": bid, "label": label, "auto": True, "created": time.time(), "files": [], "absent": [],
+               "restores": [], "car": car}
+        rel = pc_real or pc_rel(car)
+        if pc is None:
+            man["absent"].append({"rel": rel})
+        else:
+            write(tfs, G.join(root, bid, "files", rel), pc)
+            man["files"].append({"rel": rel, "size": len(pc), "sha256": sha(pc)})
+        write(tfs, G.join(root, bid, "manifest.json"), json.dumps(man, indent=1).encode("utf-8"))
+        return bid
+
+    def put_zip(g, car, pc_real, data):
+        dest = pc_real or pc_rel(car)
+        write(g, dest, data)
+        if sha(g.read_bytes(dest)) != sha(data):
+            raise err(502, f"controle mislukt: {dest} is anders dan verwacht", f"verification failed: {dest}")
+        path, line = zip_entry_line(data, pc_rel(car))
+        return dest, set_manifest(g, entries=[(path, line)])
+
+    @app.post("/api/lights/car/install")
+    def car_install(body: dict):
+        car = check_car((body or {}).get("car"))
+        cfg = checked(body)
+        g, st, pc_real, pc, base, origin, new, log = plan(car, cfg)
+        refuse_if_running(g)
+        if LP.is_noop(cfg):
+            return car_uninstall({"car": car})
+        bid = backup_car(g, car, pc_real, pc, f"lichten: {car} vóór installeren")
+        rec = dict(st or {})
+        if origin == "mediapc" and not (st and st.get("basis") == "mediapc"):
+            tfs, root = target()
+            write(tfs, G.join(root, "autos", car, "basis.zip"), base)
+            rec.update(basis="mediapc", basis_sha=sha(base))
+        elif origin == "media":
+            rec.update(basis="media", basis_sha=None)
+        dest, warn = put_zip(g, car, pc_real, new)
+        rec.update(sha=sha(new), config=cfg, at=time.time(), backup=bid, file=dest)
+        s = load_state()
+        s[car] = rec
+        save_state(s)
+        if getattr(C, "owncopy_register", None):
+            try:
+                C.owncopy_register("lights", [car], "FH6 Lichten: lichtkleur", car=car)
+            except ValueError:
+                pass
+        return {"installed": True, "car": car, "file": dest, "backup": bid, "log": log,
+                "warnings": [warn] if warn else []}
+
+    @app.post("/api/lights/car/uninstall")
+    def car_uninstall(body: dict):
+        car = check_car((body or {}).get("car"))
+        g = game()
+        refuse_if_running(g)
+        s = load_state()
+        st = s.get(car)
+        pc_real, pc = read_zip(g, pc_rel(car))
+        if not st:
+            return {"uninstalled": False, "car": car, "log": [{"nl": "niets te doen: geen lichtkleur via ModLab",
+                                                              "en": "nothing to do: no light colour via ModLab"}]}
+        if pc is not None and sha(pc) != st.get("sha"):
+            raise err(409, f"mediapc/Cars/{car}.zip is door iets anders veranderd; ModLab laat die staan",
+                      f"mediapc/Cars/{car}.zip was changed by something else; ModLab leaves it alone")
+        bid = backup_car(g, car, pc_real, pc, f"lichten: {car} vóór terugzetten")
+        warn = None
+        if st.get("basis") == "mediapc":
+            tfs, root = target()
+            base = tfs.read_bytes(G.join(root, "autos", car, "basis.zip"))
+            if sha(base) != st.get("basis_sha"):
+                raise err(502, "basis van deze auto is beschadigd (sha256 klopt niet)",
+                          "basis of this car is damaged (sha256 mismatch)")
+            _, warn = put_zip(g, car, pc_real, base)
+        else:
+            if pc_real:
+                g.remove(pc_real)
+            path = ("game:\\" + pc_rel(car).replace("/", "\\")).lower()
+            warn = set_manifest(g, remove=[path])
+        s.pop(car, None)
+        save_state(s)
+        return {"uninstalled": True, "car": car, "backup": bid, "warnings": [warn] if warn else []}
+
+    def oc_list():
+        return [{"id": car, "name": car, "names": [car], "car": car, "files": [pc_rel(car)], "when": v.get("at"),
+                 "actions": ["revert"], "origin": "FH6 Lichten: lichtkleur"} for car, v in sorted(load_state().items())]
+
+    def oc_revert(car, dry_run=True, **_):
+        if dry_run:
+            return {"files": [pc_rel(car)], "log": [f"lichtkleur van {car} terugzetten"]}
+        r = car_uninstall({"car": car})
+        return {"files": [pc_rel(car)], "log": [f"teruggezet (back-up {r.get('backup')})"]}
+
+    if getattr(C, "owncopy_handler", None):
+        try:
+            C.owncopy_handler("lights", list=oc_list, revert=oc_revert)
+        except ValueError:
+            pass
