@@ -794,7 +794,37 @@ def register(app, C, carindex, fsmod):
 
     CHANNEL_NAMES = {"Exh": "uitlaat (Exhaust)", "Eng": "motor (Engine)", "Int": "inlaat (Intake)"}
 
-    def install_effect(jid):
+    PART_CH = {"Exh": "Exhaust", "Eng": "Engine", "Int": "Intake"}
+
+    def own_copy_warnings(cfg, levels, parts, fs):
+        """R4-2: wat er met eigen kopieën (Eigen kopie per auto) gebeurt: inhoud vervangen of niet meer gebruikt."""
+        car = cfg.get("car") or {}
+        code = str(cfg.get("vehicle") or car.get("engine_xml", "")[:-len("-Engine.xml")])
+        is_own = getattr(C, "owncopy_is_own", None)
+        if not (fs and is_own and code):
+            return []
+        try:
+            rel = fs.find(f"mediapc/Audio/ModularCars/{car['engine_xml']}") or fs.find(f"media/Audio/ModularCars/{car['engine_xml']}")
+            cur = carindex.parse_car_xml(fs.read_bytes(rel).decode("utf-8-sig", errors="replace"))["channels"] if rel else {}
+        except Exception:
+            return []
+        out, seen = [], set()
+        for p_ in parts:
+            new = f"{cfg['name']}_{p_}"
+            for lv in levels:
+                old = (cur.get(PART_CH[p_]) or {}).get(lv, "")
+                if not old or not is_own(code, old) or (old, new) in seen:
+                    continue
+                seen.add((old, new))
+                lvs = [x for x in levels if (cur.get(PART_CH[p_]) or {}).get(x, "") == old]
+                if old.lower() == new.lower():
+                    out.append(f"vervangt de inhoud van eigen kopie {old} ({', '.join(lvs)}); de vorige inhoud gaat in de back-up")
+                else:
+                    out.append(f"eigen kopie {old} ({', '.join(lvs)}) wordt vervangen door {new}; {old} blijft in de game "
+                               f"staan maar wordt op die levels niet meer gebruikt")
+        return out
+
+    def install_effect(jid, fs=None):
         """Wat de build in de auto-xml verandert, in gewone woorden (welk kanaal, welke levels, welke motor)."""
         try:
             cfg = json.loads((C.JOBS / jid / "cfg" / "config.json").read_text())
@@ -815,8 +845,12 @@ def register(app, C, carindex, fsmod):
         if any(x in levels for x in ("Sport", "Race")):
             txt += " Ook de Sport- en Race-upgrades in de game krijgen dit geluid." if {"Sport", "Race"} <= set(levels) \
                 else f" Ook de {' en '.join(x for x in ('Sport', 'Race') if x in levels)}-upgrade krijgt dit geluid."
+        warn = own_copy_warnings(cfg, levels, parts, fs)
+        if warn:
+            txt += " Eigen kopie: " + "; ".join(warn) + "."
         return {"text": txt, "levels": levels, "parts": parts, "car_xml": car["engine_xml"],
-                "vehicle": cfg.get("vehicle"), "engine": cfg["name"]}
+                "vehicle": cfg.get("vehicle"), "engine": cfg["name"], "own_copy": bool(cfg.get("own_copy")),
+                "own_copy_warnings": warn}
 
     @app.post("/api/game/install")
     def game_install(body: dict):
@@ -857,7 +891,7 @@ def register(app, C, carindex, fsmod):
             view.append({"rel": MANIFEST, "target": mf["target"], "exists": True, "size": len(mf["new"]),
                          "old_size": len(mf["raw"]),
                          "note": (f"{mf['added']} zip(s) toevoegen, {mf['changed']} bijwerken" if todo else "al correct, ongewijzigd")})
-        effect = install_effect(str(body.get("job_id") or ""))
+        effect = install_effect(str(body.get("job_id") or ""), fs)
         if dry:
             try:
                 running = G.game_running(fs)
@@ -897,6 +931,8 @@ def register(app, C, carindex, fsmod):
             (bdir / "manifest.json").write_text(json.dumps({**manifest, "error": str(e)[:300]}, indent=1))
             raise fs_error(e)
         (bdir / "manifest.json").write_text(json.dumps(manifest, indent=1))
+        if effect and effect.get("own_copy") and getattr(C, "owncopy_register", None):
+            C.owncopy_register([f"{effect['engine']}_{p_}" for p_ in effect["parts"]], body.get("job_id"), effect.get("vehicle"))
         return {"dry_run": False, "backup": stamp, "files": view, "source": fs.desc, "manifest_note": mf_note,
                 "written": len(manifest["written"]) + len(manifest["added"]), "effect": effect}
 
