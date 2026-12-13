@@ -1126,5 +1126,18 @@ I18N.phrases({
 "ReShade.ini overschrijven kan hier niet: kies een presetnaam": "ReShade.ini cannot be overwritten here: choose a preset name",
 "lege of ongeldige preset (geen Techniques=)": "empty or invalid preset (no Techniques=)",
 "SavePath is een absoluut pad": "SavePath is an absolute path",
-"Forza Horizon 6 draait (forzahorizon6.exe is in gebruik). Sluit de game eerst af": "Forza Horizon 6 is running (forzahorizon6.exe is in use). Close the game first"
+"Forza Horizon 6 draait (forzahorizon6.exe is in gebruik). Sluit de game eerst af": "Forza Horizon 6 is running (forzahorizon6.exe is in use). Close the game first",
+"ongeldige velgnaam": "invalid wheel name",
+"bron en doel zijn dezelfde velg": "source and target are the same wheel",
+"is geen geldige zip": "is not a valid zip",
+"bevat geen model (.modelbin)": "contains no model (.modelbin)",
+"ongeldige naam": "invalid name",
+"heeft geen Manifest.xml": "has no Manifest.xml",
+"Manifest.xml is geen geldige XML": "Manifest.xml is not valid XML",
+"gewicht moet tussen # en # kg liggen": "weight must be between # and # kg",
+"gewichtsverdeling voor moet tussen # en #% liggen": "front weight distribution must be between # and #%",
+"aandrijving moet FWD, RWD of AWD zijn": "drivetrain must be FWD, RWD or AWD",
+"onbekend doel": "unknown purpose",
+"velg": "wheel",
+"auto": "car"
 });
