@@ -277,9 +277,225 @@ def test_app():
     r = c.post("/api/lights/modzip/uninstall")
     assert r.status_code == 200 and not own.exists(), r.text
     print("OK   app: voorbeeld, installeren, nieuwe basis, verwijderen, back-ups, zip-mod")
+    (game / "media/Cars").mkdir(exist_ok=True)
+    test_carlights_app(c, game)
+
+
+# ------------------------------------------------------------------------------------------- deel 2: lichtkleur per auto
+def _params(*ps):
+    return [[pid, val] for pid, val in ps]
+
+
+def make_presets():
+    import struct
+    from plugins import fh6_lightpresets as LP
+    v3 = lambda *x: struct.pack("<3f", *x)
+    f = lambda x: struct.pack("<f", x)
+    presets = [
+        {"id": LP.crc("Halogen_Headlight"), "params": _params((0x00, b"\0"), (0x02, v3(1, .7, .4)), (0x0C, b"\1"),
+                                                               (0x10, f(15)), (0x11, v3(1, .7, .4)), (0x1D, v3(1, .7, .4)),
+                                                               (0x28, v3(1, .7, .4)), (0x31, v3(1, .7, .4))), "pad": b""},
+        {"id": LP.crc("Projection_HALOGEN_LEFT"), "params": _params((0x00, b"\1"), (0x01, struct.pack("<I", 1)),
+                                                                     (0x02, v3(1, .7, .4)), (0x03, f(45)), (0x04, f(10000)),
+                                                                     (0x0B, b"tex.swatchpre\0"), (0x48, f(4000))), "pad": b""},
+        {"id": LP.crc("Red_Halogen"), "params": _params((0x0C, b"\1"), (0x10, f(1.5)), (0x11, v3(1, .015, 0)),
+                                                         (0x1D, v3(.935, .036, .027))), "pad": b""},
+    ]
+    return LP.dump_presets({"version": 3, "presets": presets, "tail": b""})
+
+
+def make_debug(names):
+    import struct
+    strings = b"".join(n.encode() + b"\0" for n in names)
+    offs, o = [], 0
+    for n in names:
+        offs.append(o)
+        o += len(n) + 1
+    name_chunk = b"NAME" + struct.pack("<II", 0, len(names)) + struct.pack(f"<{len(names)}I", *offs) + strings
+    prst = b"PRST" + struct.pack("<III", 12, 0, 0)
+    body = b"LDIB" + struct.pack("<II", 0, 2) + b"car:test_car".ljust(256, b"\0") + prst + name_chunk
+    return body
+
+
+def make_lights():
+    import struct
+    from plugins import fh6_lightpresets as LP
+    models = [b"primarylights\\headlightl_a", b"secondarylights\\taillightl_a"]
+    out = struct.pack("<III", 0xDEADBEEF, 1, len(models))
+    for m in models:
+        out += struct.pack("<I", len(m)) + m + struct.pack("<H", 1)
+    lights = [("Halogen_Headlight", 71, 0, 0), ("Projection_HALOGEN_LEFT", 71, 2, 0), ("Red_Halogen", 69, 0, 1)]
+    out += struct.pack("<I", len(lights))
+    for nm, trig, role, mi in lights:
+        out += struct.pack("<IHHI", LP.crc(nm), trig, role, mi) + b"\0" * 64
+    return out + b"\0" * 4
+
+
+def material_record(crc_full, typ, value):
+    import struct
+    return b"\x03\x04" + struct.pack("<I", crc_full) + b"\x01" + struct.pack("<I", 0x1234) + bytes([typ]) + b"G" * 16 + value
+
+
+def make_modelbin(tint, intensity):
+    import struct
+    from plugins import fh6_lightpresets as LP
+    return (b"burG\x01\x01" + b"\0" * 40 + b"RPTM\x03" +
+            material_record(LP.CRC_EMISSIVE_TINT, 1, struct.pack("<4f", *tint)) +
+            material_record(LP.CRC_EMISSIVE_INTENSITY, 2, struct.pack("<f", intensity)) +
+            material_record(LP.CRC_EMISSIVE_TRIGGER, 4, struct.pack("<I", 71)) + b"\0" * 32 +
+            material_record(LP.CRC_EMISSIVE_TINT, 1, struct.pack("<4f", 0, 0, 0, 1)))
+
+
+def make_car_zip():
+    names = ["Halogen_Headlight", "Projection_HALOGEN_LEFT", "Red_Halogen", "Xenon_A", "Colour_HALOGEN"]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("Manifest.xml", "<Manifest/>")
+        z.writestr("LightPresets.bin", make_presets())
+        z.writestr("LightPresets.bin_debug", make_debug(names))
+        z.writestr("Lights.bin", make_lights())
+        z.writestr("Scene/PrimaryLights/headlightL_a.modelbin", make_modelbin((1, .665, .418, 1), 2.0))
+        z.writestr("Scene/SecondaryLights/taillightL_a.modelbin", make_modelbin((.578, .002, .002, 1), 32.0))
+        z.writestr("Scene/body_a.modelbin", b"burG" + b"x" * 500)
+        zi = zipfile.ZipInfo("BuildNumber.txt")
+        z.writestr(zi, "123", compress_type=zipfile.ZIP_STORED)
+    return buf.getvalue()
+
+
+def test_carlights():
+    import struct
+    from plugins import fh6_lightpresets as LP
+    raw = make_presets()
+    doc = LP.parse_presets(raw)
+    assert LP.dump_presets(doc) == raw and len(raw) % 4 == 0, "parse + dump = identiek"
+    assert doc["version"] == 3 and len(doc["presets"]) == 3
+    car = make_car_zip()
+    ov = LP.overview(car)
+    by = {p["name"]: p for p in ov["presets"]}
+    assert set(by) == {"Halogen_Headlight", "Projection_HALOGEN_LEFT", "Red_Halogen"}, by
+    assert by["Halogen_Headlight"]["kind"] == "front" and by["Red_Halogen"]["kind"] == "rear"
+    for nm, models, kind in (("Projection_Reverse", ["secondarylights\\taillightl_a"], "other"),
+                             ("ReverseGlow_Halogen", [], "other"), ("LED_Yellow", ["primarylights\\headlightl_a"], "other"),
+                             ("SoftGlow_WHITE_MEDIUM", ["secondarylights\\taillightl_a"], "other"),
+                             ("SoftGlow_WHITE_MEDIUM", ["primarylights\\headlightl_a"], "front"),
+                             ("LightProjection_TAIL", [], "rear"), ("Projection_Xenon_AILEFT", [], "front"),
+                             ("Interior_Driver_Illuminate", [], "other"), ("Projection_Plate_US", [], "other")):
+        assert LP.classify(nm, models) == kind, (nm, models)
+    assert by["Projection_HALOGEN_LEFT"]["intensity"] == 10000 and by["Projection_HALOGEN_LEFT"]["kelvin"] == 4000
+    assert by["Halogen_Headlight"]["lamps"] == ["primarylights\\headlightl_a"]
+    em = {e["file"]: e for e in ov["emissive"]}
+    assert len(em) == 2 and em["Scene/PrimaryLights/headlightL_a.modelbin"]["front"]
+    # niets veranderen = zelfde LightPresets
+    assert LP.is_noop(LP.validate({}))
+    # xenon voor, achter gelijk; koplampen 2x
+    cfg = {"front_colour": "xenon", "front_intensity": 2}
+    new, log = LP.rebuild_car_zip(car, cfg)
+    z0, z1 = zipfile.ZipFile(io.BytesIO(car)), zipfile.ZipFile(io.BytesIO(new))
+    assert [i.filename for i in z0.infolist()] == [i.filename for i in z1.infolist()], "zelfde entries, zelfde volgorde"
+    assert all(i.compress_type == j.compress_type for i, j in zip(z0.infolist(), z1.infolist()))
+    for n in ("Manifest.xml", "Lights.bin", "Scene/body_a.modelbin", "Scene/SecondaryLights/taillightL_a.modelbin", "BuildNumber.txt"):
+        assert z0.read(n) == z1.read(n), n
+    ov2 = {p["name"]: p for p in LP.overview(new)["presets"]}
+    xen = [round(x, 4) for x in LP.HEAD_COLOURS["xenon"]["rgb"]]
+    assert [round(x, 4) for x in ov2["Halogen_Headlight"]["colour"]] == xen
+    assert [round(x, 4) for x in ov2["Halogen_Headlight"]["glow_colour"]] == xen
+    assert ov2["Halogen_Headlight"]["glow"] == 30 and ov2["Projection_HALOGEN_LEFT"]["intensity"] == 20000
+    assert ov2["Red_Halogen"]["glow_colour"] == by["Red_Halogen"]["glow_colour"], "achterlicht blijft rood"
+    recs = LP.emissive_records(z1.read("Scene/PrimaryLights/headlightL_a.modelbin"))
+    tints = [r["value"] for r in recs if r["what"] == "tint"]
+    assert [round(x, 2) for x in tints[0][:3]] == [round(x, 2) for x in xen] and tints[1] == [0, 0, 0, 1], tints
+    assert [r["value"] for r in recs if r["what"] == "intensity"] == [4.0]
+    assert len(z1.read("Scene/PrimaryLights/headlightL_a.modelbin")) == len(z0.read("Scene/PrimaryLights/headlightL_a.modelbin"))
+    assert any("Halogen_Headlight" in l["nl"] for l in log)
+    # eigen kleur per preset + achterlichtglas
+    pid = f"{LP.crc('Red_Halogen'):08x}"
+    new2, _ = LP.rebuild_car_zip(car, {"presets": {pid: {"colour": "#ff0000"}}, "rear_colour": [1, 0, 0], "rear_glass": True})
+    ov3 = {p["name"]: p for p in LP.overview(new2)["presets"]}
+    assert ov3["Red_Halogen"]["glow_colour"] == [1.0, 0.0, 0.0] and ov3["Halogen_Headlight"]["colour"] == by["Halogen_Headlight"]["colour"]
+    tl = LP.emissive_records(zipfile.ZipFile(io.BytesIO(new2)).read("Scene/SecondaryLights/taillightL_a.modelbin"))
+    assert tl[0]["value"][:3] == [1.0, 0.0, 0.0]
+    for bad in ({"front_colour": "paars"}, {"front_intensity": 99}, {"presets": {"x": 5}}, {"rear_colour": [2, 0, 0]}, None):
+        try:
+            LP.validate(bad)
+            raise AssertionError(f"ongeldig recept geaccepteerd: {bad}")
+        except LP.LightError:
+            pass
+    enc = bytearray(car)
+    i = enc.find(b"PK\x03\x04")
+    struct.pack_into("<H", enc, i + 8, 22)
+    j = enc.find(b"PK\x01\x02")
+    struct.pack_into("<H", enc, j + 10, 22)
+    try:
+        LP.overview(bytes(enc))
+        raise AssertionError("versleutelde zip geaccepteerd")
+    except LP.LightError:
+        pass
+    print("OK   lichtkleur per auto: LightPresets.bin, Lights.bin, namen, gloed lampglas, auto-zip herbouwen")
+    real = os.environ.get("FH6_CARZIP")
+    if real:
+        data = Path(real).read_bytes()
+        print("OK   echte auto:", [(p["name"], p["kind"]) for p in LP.overview(data)["presets"]])
+        LP.rebuild_car_zip(data, {"front_colour": "xenon"})
+
+
+def test_carlights_app(c, game):
+    car = make_car_zip()
+    (game / "media/Cars/TST_Car_20.zip").write_bytes(car)
+    man = game / "zipmanifest.user.xml"
+    man.write_bytes(b'\xef\xbb\xbf<ZipFiles>\r\n  <Zip version="1" path="game:\\mediapc\\x.zip" />\r\n</ZipFiles>\r\n')
+    r = c.get("/api/lights/cars").json()
+    assert "TST_Car_20" in r["cars"] and "xenon" in r["colours"], r
+    info = c.get("/api/lights/car/TST_Car_20").json()
+    assert info["source"] == "media" and not info["own_copy"] and len(info["presets"]) == 3, info
+    assert c.get("/api/lights/car/..%2Fx").status_code in (400, 404)
+    cfg = {"front_colour": "xenon"}
+    pv = c.post("/api/lights/car/preview", json={"car": "TST_Car_20", "config": cfg}).json()
+    assert pv["basis"] == "media" and pv["log"] and not (game / "mediapc/Cars/TST_Car_20.zip").exists(), pv
+    r = c.post("/api/lights/car/install", json={"car": "TST_Car_20", "config": cfg})
+    assert r.status_code == 200, r.text
+    own = game / "mediapc/Cars/TST_Car_20.zip"
+    assert own.is_file() and (game / "media/Cars/TST_Car_20.zip").read_bytes() == car
+    m = man.read_bytes()
+    assert m.startswith(b"\xef\xbb\xbf") and b"game:\\mediapc\\cars\\tst_car_20.zip" in m and b"x.zip" in m, m
+    info = c.get("/api/lights/car/TST_Car_20").json()
+    assert info["own_copy"] and info["source"] == "mediapc" and info["original"], info
+    # opnieuw: bouwt vanaf media, niet gestapeld
+    r = c.post("/api/lights/car/install", json={"car": "TST_Car_20", "config": {"front_colour": "yellow"}})
+    assert r.status_code == 200, r.text
+    from plugins import fh6_lightpresets as LP
+    head = {p["name"]: p for p in LP.overview(own.read_bytes())["presets"]}["Halogen_Headlight"]
+    assert [round(x, 3) for x in head["colour"]] == [round(x, 3) for x in LP.HEAD_COLOURS["yellow"]["rgb"]]
+    mc = c.get("/api/mycopies").json()
+    assert any(x["kind"] == "lights" and x["name"] == "TST_Car_20" for x in mc["items"]), mc
+    # terugzetten: kopie weg, manifestregel weg
+    r = c.post("/api/lights/car/uninstall", json={"car": "TST_Car_20"})
+    assert r.status_code == 200 and not own.exists(), r.text
+    assert b"tst_car_20" not in man.read_bytes() and b"x.zip" in man.read_bytes()
+    # andere eigen kopie van dezelfde auto (bv. textures) blijft de basis
+    other = make_car_zip().replace(b"<Manifest/>", b"<Manifest/>") + b""
+    zbuf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(car)) as zi, zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as zo:
+        for i in zi.infolist():
+            zo.writestr(i.filename, zi.read(i) if i.filename != "Manifest.xml" else b"<Manifest other='1'/>")
+    other = zbuf.getvalue()
+    own.write_bytes(other)
+    r = c.post("/api/lights/car/install", json={"car": "TST_Car_20", "config": cfg})
+    assert r.status_code == 200, r.text
+    assert zipfile.ZipFile(own).read("Manifest.xml") == b"<Manifest other='1'/>"
+    r = c.post("/api/lights/car/uninstall", json={"car": "TST_Car_20"})
+    assert r.status_code == 200 and own.read_bytes() == other, r.text
+    # iets anders verandert onze kopie -> ModLab weigert terugzetten
+    c.post("/api/lights/car/install", json={"car": "TST_Car_20", "config": cfg})
+    own.write_bytes(other + b"")
+    with zipfile.ZipFile(own, "a") as z:
+        z.writestr("extra.txt", "x")
+    assert c.post("/api/lights/car/uninstall", json={"car": "TST_Car_20"}).status_code == 409
+    assert c.post("/api/lights/car/install", json={"car": "TST_Car_20", "config": cfg}).status_code == 409
+    print("OK   app lichtkleur: lijst, preview, installeren, zipmanifest, opnieuw, terugzetten, andere kopie, weigeren")
 
 
 if __name__ == "__main__":
     test_build()
+    test_carlights()
     test_app()
     print("alle FH6 Lichten-tests geslaagd")

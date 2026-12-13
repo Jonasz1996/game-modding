@@ -174,16 +174,27 @@ def parse_lights(data: bytes):
 
 
 # ---------------------------------------------------------------------------------------------------- overzicht
+OTHER_WORDS = ("reverse", "amber", "yellow", "plate", "marker", "interior", "illuminate", "idt", "indicator", "fog",
+               "blue", "green", "orange")
+REAR_WORDS = ("red", "tail", "brake")
+FRONT_WORDS = ("headlight", "halogen", "xenon", "led", "hid", "projection")
+
+
 def classify(name: str, models):
-    """front / rear / other voor een preset, op naam en op de lampen die hem gebruiken."""
+    """front / rear / other voor een preset. Eerst op naam: achteruitrijlicht, amber/geel, kenteken, interieur en
+    mist zijn 'other' (die krijgen nooit de koplamp- of achterlichtkleur), rood/achter/rem is 'rear'. Daarna de
+    lampen die hem gebruiken: alleen op een koplamp = 'front'. Witte gloed op een achterlicht (vaak achteruit) blijft
+    'other'."""
     low = name.lower()
     m = " ".join(models).lower()
-    if any(w in low for w in ("red", "tail", "brake", "amber", "plate", "reverse", "indicator", "marker")):
-        return "other" if any(w in low for w in ("amber", "plate", "marker")) else "rear"
-    if "headlight" in m or "foglight" in m or any(w in low for w in ("headlight", "halogen", "xenon", "led", "hid", "projection")):
-        return "front"
-    if "taillight" in m:
+    if any(w in low for w in OTHER_WORDS):
+        return "other"
+    if any(w in low for w in REAR_WORDS):
         return "rear"
+    if "taillight" in m and "headlight" not in m:
+        return "other"
+    if any(w in low for w in FRONT_WORDS) or "headlight" in m:
+        return "front"
     return "other"
 
 

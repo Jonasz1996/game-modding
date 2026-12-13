@@ -78,6 +78,30 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
 <div id="pv" class="section" style="display:none"></div>
 
 <div class="section">
+ <h2>🎨 <span data-i18n="carT"></span><span class="badge" data-i18n="experiment"></span></h2>
+ <div class="note" data-i18n-html="carHelp"></div>
+ <div class="row"><label><span data-i18n="carPick"></span> <input id="carq" list="carlist" style="width:280px" placeholder="PEE_P50_62"></label><datalist id="carlist"></datalist>
+  <button id="carload" data-i18n="carLoad"></button><small id="carinst"></small></div>
+ <div id="carbox" style="display:none;margin-top:10px">
+  <div id="carstat" class="muted"></div>
+  <div class="grid2" style="margin-top:10px">
+   <div class="special"><h4>🔦 <span data-i18n="front"></span></h4>
+    <div class="row"><select id="fcol"></select><input type="color" id="fcust" value="#dbe8ff" style="padding:0;width:40px;height:30px"></div>
+    <div id="fint"></div>
+    <label class="row"><input type="checkbox" id="fglass" checked> <small data-i18n="glassF"></small></label></div>
+   <div class="special"><h4>🔴 <span data-i18n="rear"></span></h4>
+    <div class="row"><select id="rcol"></select><input type="color" id="rcust" value="#ff1010" style="padding:0;width:40px;height:30px"></div>
+    <div id="rint"></div>
+    <label class="row"><input type="checkbox" id="rglass"> <small data-i18n="glassR"></small></label></div>
+  </div>
+  <h3 data-i18n="presetsCar"></h3>
+  <table><thead><tr><th data-i18n="pName"></th><th data-i18n="pKind"></th><th data-i18n="pColour"></th><th data-i18n="pInt"></th><th data-i18n="pGlow"></th><th data-i18n="pLamps"></th></tr></thead><tbody id="cartab"></tbody></table>
+  <div class="row" style="margin-top:10px"><button id="cprev" data-i18n="preview"></button><button id="cinst" class="pri" data-i18n="carInstall"></button><button id="cun" data-i18n="carUn"></button><span id="cmsg"></span></div>
+  <div id="cpv"></div>
+ </div>
+</div>
+
+<div class="section">
  <h2>📦 <span data-i18n="zipT"></span></h2>
  <small data-i18n-html="zipHelp"></small>
  <div class="row" style="margin-top:8px"><input type="file" id="zfile" accept=".zip"><button id="bzinsp" data-i18n="inspect"></button><button id="bzinst" class="pri" data-i18n="zipInstall" disabled></button><button id="bzun" data-i18n="zipUninstall"></button></div>
@@ -147,6 +171,22 @@ I18N.add({
  zipHelp:{nl:'Een gedownloade licht-mod (bv. van Nexus) ongewijzigd installeren, met back-up. Alleen <code>DefaultLightControllers.xml</code> (in de root of onder <code>(mediapc/)Cars/_library/</code>). Kan niet samen met de eigen lichtregeling (zelfde bestand). Lees de toestemmingen van de maker.',en:'Install a downloaded light mod (e.g. from Nexus) unchanged, with backup. Only <code>DefaultLightControllers.xml</code> (in the root or under <code>(mediapc/)Cars/_library/</code>). Cannot be combined with the custom light setup (same file). Read the author\'s permissions.'},
  inspect:{nl:'Bekijken',en:'Inspect'},zipInstall:{nl:'Installeren',en:'Install'},zipUninstall:{nl:'Verwijderen (back-up terug)',en:'Uninstall (restore backup)'},
  exists:{nl:'bestaat al (wordt eerst geback-upt)',en:'already exists (backed up first)'},isNew:{nl:'nieuw',en:'new'},problems:{nl:'Problemen',en:'Problems'},
+ experiment:{nl:'experiment',en:'experiment'},
+ carT:{nl:'Lichtkleur per auto',en:'Light colour per car'},
+ carHelp:{nl:'De kleur en sterkte van de lampen staan per auto in de auto-zip (<code>LightPresets.bin</code>: de lichtbundel en de gloed; de modelbins: de gloed van het lampglas). ModLab maakt een eigen kopie van de hele auto-zip in <code>mediapc/Cars/</code> met alleen die waarden aangepast, en zet de regel in <code>zipmanifest.user.xml</code>. Niet in-game getest: test eerst één auto. Alles staat ook in Mijn eigen kopieën.',en:'The colour and strength of the lamps are per car in the car zip (<code>LightPresets.bin</code>: the light beam and the glow; the modelbins: the glow of the lamp glass). ModLab makes an own copy of the whole car zip in <code>mediapc/Cars/</code> with only those values changed, and adds the line to <code>zipmanifest.user.xml</code>. Not tested in-game: test one car first. Everything also shows in My own copies.'},
+ carPick:{nl:'Auto',en:'Car'},carLoad:{nl:'Laden',en:'Load'},carInstalled:{nl:'Met eigen lichtkleur: {n}',en:'With own light colour: {n}'},
+ front:{nl:'Koplampen',en:'Headlights'},rear:{nl:'Achter- en remlichten',en:'Tail and brake lights'},
+ c_orig:{nl:'Origineel',en:'Original'},c_custom:{nl:'Eigen kleur →',en:'Custom colour →'},
+ c_halogen:{nl:'Halogeen (warm)',en:'Halogen (warm)'},c_xenon:{nl:'Xenon (koel wit)',en:'Xenon (cool white)'},c_led:{nl:'LED (neutraal wit)',en:'LED (neutral white)'},c_blue:{nl:'Blauwig',en:'Bluish'},c_yellow:{nl:'Geel (retro)',en:'Yellow (retro)'},
+ strength:{nl:'Sterkte',en:'Strength'},strengthH:{nl:'× lichtbundel en gloed',en:'× light beam and glow'},
+ glassF:{nl:'Gloed van het koplampglas ook kleuren',en:'Also colour the glow of the headlight glass'},glassR:{nl:'Gloed van het achterlichtglas ook kleuren',en:'Also colour the glow of the tail light glass'},
+ presetsCar:{nl:'Lichtbronnen van deze auto',en:'Light sources of this car'},
+ pName:{nl:'Naam',en:'Name'},pKind:{nl:'Soort',en:'Kind'},pColour:{nl:'Kleur',en:'Colour'},pInt:{nl:'Intensiteit',en:'Intensity'},pGlow:{nl:'Gloed',en:'Glow'},pLamps:{nl:'Lampen',en:'Lamps'},
+ k_front:{nl:'voor',en:'front'},k_rear:{nl:'achter',en:'rear'},k_other:{nl:'overig',en:'other'},
+ carInstall:{nl:'Installeren voor deze auto',en:'Install for this car'},carUn:{nl:'Terug naar origineel',en:'Back to original'},
+ carFrom:{nl:'Bron: {s}',en:'Source: {s}'},ownCopy:{nl:'eigen lichtkleur van ModLab',en:'own light colour from ModLab'},otherCopy:{nl:'andere eigen kopie in mediapc: ModLab bouwt daarop verder',en:'another own copy in mediapc: ModLab builds on top of it'},
+ carDone:{nl:'Klaar. Back-up: {b}',en:'Done. Backup: {b}'},confirmCar:{nl:'Eigen lichtkleur installeren voor {c}?',en:'Install own light colour for {c}?'},confirmCarUn:{nl:'{c} terug naar de originele lichtkleur?',en:'Put {c} back to the original light colour?'},
+ emissive:{nl:'Lampglas met gloed: {n} modelbins',en:'Lamp glass with glow: {n} modelbins'},
  bakT:{nl:'Back-ups',en:'Backups'},when:{nl:'Wanneer',en:'When'},what:{nl:'Wat',en:'What'},restore:{nl:'Terugzetten',en:'Restore'},confirmRestore:{nl:'Deze back-up terugzetten?',en:'Restore this backup?'},
 });
 const T=(k,v)=>I18N.t(k,v);const $=id=>document.getElementById(id);
@@ -224,8 +264,33 @@ $('bzinst').onclick=async()=>{if(!confirm(T('confirmInst')))return;try{const r=a
 $('bzun').onclick=async()=>{if(!confirm(T('confirmRestore')))return;try{const r=await post('/api/lights/modzip/uninstall');$('zout').innerHTML=`<span class="ok">${esc(T('done',{b:r.auto_backup}))}</span>`;refresh()}catch(e){$('zout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
 async function loadBackups(){try{const l=await api('/api/lights/backups');$('bak').innerHTML=l.map(b=>`<tr><td>${esc(I18N.date(b.created))}</td><td>${esc(b.label)}<br><small>${b.files.concat(b.absent.map(a=>a+' (–)')).map(esc).join(', ')}</small></td><td><button class="mini" data-rest="${esc(b.id)}">${esc(T('restore'))}</button></td></tr>`).join('')||'<tr><td colspan="3" class="muted">—</td></tr>'}catch(e){$('bak').innerHTML=`<tr><td colspan="3" class="bad">${esc(e.message)}</td></tr>`}}
 $('bak').addEventListener('click',async e=>{const b=e.target.closest('[data-rest]');if(!b||!confirm(T('confirmRestore')))return;try{await post('/api/lights/restore',{id:b.dataset.rest});refresh()}catch(err){alert(err.message)}});
-I18N.onchange(()=>{document.title='ModLab · '+T('title');if(CFG){readForm();}renderStatus();if(!STAT)render();loadBackups()});
+
+// ---------------------------------------------------------------- lichtkleur per auto
+let CARS=null,CAR=null;
+const hex=c=>c?'#'+c.map(x=>Math.round(Math.max(0,Math.min(1,x))*255).toString(16).padStart(2,'0')).join(''):'';
+const fromHex=h=>[1,3,5].map(i=>Math.round(parseInt(h.substr(i,2),16)/255*1000)/1000);
+function colSelect(id,withNamed){const o=['original'].concat(withNamed&&CARS?Object.keys(CARS.colours):[]).concat(['custom']);
+ const cur=$(id).value;$(id).innerHTML=o.map(k=>`<option value="${k}">${esc(k==='original'?T('c_orig'):k==='custom'?T('c_custom'):T('c_'+k))}</option>`).join('');if(cur)$(id).value=cur}
+function carCfg(){const pick=(sel,cust)=>{const v=$(sel).value;return v==='original'?null:v==='custom'?fromHex($(cust).value):v};
+ return {front_colour:pick('fcol','fcust'),rear_colour:pick('rcol','rcust'),front_intensity:+$('fi').value,rear_intensity:+$('ri').value,front_glass:$('fglass').checked,rear_glass:$('rglass').checked}}
+function renderCar(){const c=CAR;if(!c)return;$('carbox').style.display='';
+ $('carstat').innerHTML=`${esc(T('carFrom',{s:c.source}))}${c.own_copy?` · <span class="ok">${esc(T('ownCopy'))}</span>`:''}${c.other_copy?` · <span class="warn">${esc(T('otherCopy'))}</span>`:''} · ${esc(T('emissive',{n:(c.emissive||[]).length}))}`;
+ $('cartab').innerHTML=c.presets.map(p=>`<tr><td><code>${esc(p.name)}</code></td><td>${esc(T('k_'+p.kind))}</td><td>${[p.colour,p.glow_colour].filter(Boolean).map(x=>`<span title="${esc(x.map(v=>v.toFixed(2)).join(', '))}" style="display:inline-block;width:18px;height:18px;border-radius:4px;border:1px solid var(--line);background:${hex(x)};vertical-align:middle;margin-right:3px"></span>`).join('')||'—'}${p.kelvin?` <small>${fmt(p.kelvin)} K</small>`:''}</td><td>${p.intensity!=null?fmt(p.intensity):'—'}</td><td>${p.glow!=null?fmt(p.glow):'—'}</td><td><small>${esc((p.lamps||[]).join(', '))}</small></td></tr>`).join('')}
+function renderCarCtl(){colSelect('fcol',true);colSelect('rcol',false);
+ if(!$('fi'))$('fint').innerHTML=ctl('fi',T('strength'),T('strengthH'),1,0.25,4,0.05);
+ if(!$('ri'))$('rint').innerHTML=ctl('ri',T('strength'),T('strengthH'),1,0.25,4,0.05)}
+async function loadCars(){try{CARS=await api('/api/lights/cars');$('carlist').innerHTML=CARS.cars.map(n=>`<option value="${esc(n)}">`).join('');
+ $('carinst').textContent=CARS.installed.length?T('carInstalled',{n:CARS.installed.join(', ')}):'';renderCarCtl()}catch(e){$('carinst').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+$('carload').onclick=async()=>{const n=$('carq').value.trim();if(!n)return;$('cmsg').textContent=T('working');$('cpv').innerHTML='';
+ try{CAR=await api('/api/lights/car/'+encodeURIComponent(n));renderCarCtl();renderCar();$('cmsg').textContent=''}catch(e){$('cmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`;$('carbox').style.display=''}};
+$('cprev').onclick=async()=>{if(!CAR)return;$('cmsg').textContent=T('working');try{const r=await post('/api/lights/car/preview',{car:CAR.car,config:carCfg()});
+ $('cpv').innerHTML=`<h3>${esc(T('preview'))}</h3><div><code>${esc(r.target)}</code>: ${esc(T(r.exists?'a_write':'a_create'))} (${fmt(r.size/1e6)} MB)</div>${r.game_running?`<div class="warn">${esc(T('running'))}</div>`:''}<pre>${esc((r.log||[]).map(x=>I18N.pick(x.nl,x.en)).join('\n')||'—')}</pre>`;$('cmsg').textContent=''}catch(e){$('cmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('cinst').onclick=async()=>{if(!CAR||!confirm(T('confirmCar',{c:CAR.car})))return;$('cmsg').textContent=T('working');try{const r=await post('/api/lights/car/install',{car:CAR.car,config:carCfg()});
+ $('cmsg').innerHTML=`<span class="ok">${esc(T('carDone',{b:r.backup||'—'}))}</span>${(r.warnings||[]).map(w=>`<div class="warn">${esc(I18N.pick(w.nl,w.en))}</div>`).join('')}`;CAR=await api('/api/lights/car/'+encodeURIComponent(CAR.car));renderCar();loadCars()}catch(e){$('cmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('cun').onclick=async()=>{if(!CAR||!confirm(T('confirmCarUn',{c:CAR.car})))return;$('cmsg').textContent=T('working');try{const r=await post('/api/lights/car/uninstall',{car:CAR.car});
+ $('cmsg').innerHTML=`<span class="ok">${esc(r.uninstalled?T('carDone',{b:r.backup}):I18N.pick(r.log[0].nl,r.log[0].en))}</span>`;CAR=await api('/api/lights/car/'+encodeURIComponent(CAR.car));renderCar();loadCars()}catch(e){$('cmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+I18N.onchange(()=>{document.title='ModLab · '+T('title');if(CFG){readForm();}renderStatus();if(!STAT)render();loadBackups();renderCarCtl();renderCar()});
 (async()=>{try{const c=await api('/api/lights/config');META={...c,presetOrder:Object.keys(c.presets)};CFG=c.config}catch(e){$('stat').innerHTML=`<span class="bad">${esc(e.message)}</span>`}
- I18N.apply();document.title='ModLab · '+T('title');render();refresh()})();
+ I18N.apply();document.title='ModLab · '+T('title');render();refresh();loadCars()})();
 </script>
 </main></body></html>
