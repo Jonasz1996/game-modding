@@ -335,8 +335,14 @@ def cloud_health(provider: dict, key: str):
     return {"ok": r.status_code == 200, "reachable": True, "configured": True, "status": r.status_code}
 
 
+def worker_headers():
+    """Optionele sleutel voor een worker die met AI_WORKER_TOKEN draait (publieke image). Alleen naar de worker."""
+    t = os.environ.get("MODLAB_AI_WORKER_TOKEN", "").strip()
+    return {"Authorization": "Bearer " + t} if t else {}
+
+
 def worker_health(url):
-    r = http_json("GET", url.rstrip("/") + "/health", timeout=5)
+    r = http_json("GET", url.rstrip("/") + "/health", timeout=5, headers=worker_headers())
     info = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     return {"ok": r.status_code == 200 and bool(info.get("ok", True)), "reachable": True, "info": info}
 
