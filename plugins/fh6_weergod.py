@@ -75,8 +75,10 @@ def build_file(rel, basis: bytes, cfg) -> bytes:
         if new == text:
             return basis
         return (b"\xef\xbb\xbf" if bom else b"") + new.encode("utf-8")
-    except (B.BuildError, PprError) as e:
-        raise err(400, f"{rel}: {e}", f"{rel}: could not be built ({e})")
+    except B.BuildError as e:
+        raise err(400, f"{rel}: {e}", f"{rel}: {e.en}")
+    except PprError as e:
+        raise err(400, f"{rel}: {e}", f"{rel}: could not be read ({e})")
 
 
 def restorable(rel):
@@ -176,6 +178,11 @@ def register(app, C):
         real = g.find("mediapc/" + rel)
         return real or f"{g.find(folder) or folder}/{name}"
 
+    def vortex_managed(g, rel):
+        """True als de map in mediapc door Vortex beheerd wordt en het bestand er al stond (bv. een weer-mod)."""
+        folder = "mediapc/" + rel.rpartition("/")[0]
+        return bool(g.find("mediapc/" + rel) and g.find(folder + "/__folder_managed_by_vortex"))
+
     def read_current(g):
         """{rel: {'pc': (pad, bytes|None), 'media': bytes|None}}"""
         out = {}
@@ -183,7 +190,7 @@ def register(app, C):
             pc = g.find("mediapc/" + rel)
             md = g.find("media/" + rel)
             out[rel] = {"pc_path": pc or mediapc_path(g, rel), "pc": read(g, pc) if pc else None,
-                        "media": read(g, md) if md else None}
+                        "media": read(g, md) if md else None, "vortex": vortex_managed(g, rel)}
         return out
 
     # ---------------------------------------------------------------- basis
@@ -342,7 +349,8 @@ def register(app, C):
                 h = sha(c["pc"])
                 out["files"][rel] = {"mediapc": c["pc"] is not None, "media": c["media"] is not None,
                                      "path": c["pc_path"], "size": len(c["pc"] or c["media"] or b""),
-                                     "is_installed": bool(st and h and h == st.get("installed", {}).get(rel))}
+                                     "is_installed": bool(st and h and h == st.get("installed", {}).get(rel)),
+                                     "vortex": c["vortex"]}
             used = {rel: cur[rel]["pc"] if cur[rel]["pc"] is not None else cur[rel]["media"] for rel in FILES}
             out["current"] = summary(used)
             out["basis"] = bool(st)
@@ -364,7 +372,7 @@ def register(app, C):
         try:
             return B.validate((body or {}).get("config"))
         except B.BuildError as e:
-            raise err(400, str(e), f"invalid recipe: {e}")
+            raise err(400, str(e), e.en)
 
     @app.post("/api/weergod/config")
     def set_config(body: dict):
@@ -383,6 +391,20 @@ def register(app, C):
                           "action": "keep" if out[rel] == now else ("remove" if out[rel] is None else
                                                                      ("create" if now is None else "write")),
                           "size": len(out[rel]) if out[rel] is not None else 0}
+        for rel in FILES:
+            if cur[rel]["vortex"] and origins[rel] == "mediapc":
+                if rel.endswith("StormEffects.xml") and cfg.get("storm_mode") != "add":
+                    extra_nl = " Kies 'stormen alleen toevoegen' om de effecten van die mod te houden."
+                    extra_en = " Choose 'only add storms' to keep that mod's effects."
+                else:
+                    extra_nl = extra_en = ""
+                warn.append({"nl": f"{cur[rel]['pc_path']} komt van een Vortex-mod. Weergod bewaart hem als basis, maar "
+                                   f"Vortex kan hem bij 'Deploy' of 'Purge' terugzetten of verwijderen; installeer Weergod "
+                                   f"daarna opnieuw (of kies 'huidige versie als nieuwe basis').{extra_nl}",
+                             "en": f"{cur[rel]['pc_path']} comes from a Vortex mod. Weather God keeps it as basis, but "
+                                   f"Vortex may restore or remove it on 'Deploy' or 'Purge'; install Weather God again "
+                                   f"afterwards (or choose 'use current version as new basis').{extra_en}",
+                             "vortex": True})
         storm = None
         if out["Weather/StormEffects.xml"] is not None and out["Weather/StormEffects.xml"] != base["Weather/StormEffects.xml"]:
             storm = out["Weather/StormEffects.xml"].decode("utf-8-sig")
