@@ -14,6 +14,7 @@ h1{font-size:1.5rem;margin:0}a{color:var(--ac)}
 .plugin-card p{margin:0;color:#b9b3c6;font-size:.9rem}
 .new{font-size:.7rem;background:var(--ac);color:#1a1010;border-radius:9px;padding:1px 7px;margin-left:6px;vertical-align:middle;font-weight:700}
 button{font:inherit;padding:.3rem .6rem;background:#26222f;color:#eee;border:1px solid var(--ln);border-radius:5px;cursor:pointer}
+h2.more{font-size:1.1rem;color:var(--ac);margin:1.8rem 0 .3rem}.plugin-card.old{opacity:.9}
 </style>
 <div class="top"><h1>🏁 Forza Horizon 6 modding tool</h1><div style="display:flex;gap:1rem;align-items:center"><a href="/" data-i18n="back"></a><span id="langsw"></span></div></div>
 <p class="sub" data-i18n="sub"></p>
@@ -45,6 +46,15 @@ button{font:inherit;padding:.3rem .6rem;background:#26222f;color:#eee;border:1px
  <a class="plugin-card" href="/fh6-mycopies.html"><h3>🗂️ <span data-i18n="copiesT"></span><span class="new" data-i18n="new"></span></h3><p data-i18n="copiesD"></p></a>
  <a class="plugin-card" href="/fh6-backup.html"><h3>💾 <span data-i18n="backupT"></span></h3><p data-i18n="backupD"></p></a>
 </div>
+<!-- webronde 3 punt 14: oudere audiotools ook vanaf de hub -->
+<h2 class="more" data-i18n="moreT"></h2>
+<p class="sub" data-i18n="moreD"></p>
+<div class="plugin-grid">
+ <a class="plugin-card old" href="/engine-workbench.html"><h3>🛠️ <span data-i18n="ewT"></span></h3><p data-i18n="ewD"></p></a>
+ <a class="plugin-card old" href="/review.html"><h3>🔍 <span data-i18n="revT"></span></h3><p data-i18n="revD"></p></a>
+ <a class="plugin-card old" href="/automod.html"><h3>✂️ <span data-i18n="amT"></span></h3><p data-i18n="amD"></p></a>
+ <a class="plugin-card old" href="/audio-library.html"><h3>🎧 <span data-i18n="libT"></span></h3><p data-i18n="libD"></p></a>
+</div>
 <script>
 I18N.add({
  back:{nl:'← ModLab',en:'← ModLab'},new:{nl:'nieuw',en:'new'},
@@ -74,6 +84,12 @@ I18N.add({
  quickT:{nl:'Snelstart',en:'Quick start'},quickD:{nl:'De logo-video\'s bij het opstarten overslaan door ze te vervangen door een leeg filmpje, met één knop terug',en:'Skip the logo videos at start-up by replacing them with an empty clip, back with one click'},
  hudT:{nl:'HUD- en knop-iconen',en:'HUD and button icons'},hudD:{nl:'PlayStation-knoppen in plaats van Xbox, en tellers en HUD in een andere kleur of minder fel',en:'PlayStation buttons instead of Xbox, and gauges and HUD in another colour or less bright'},
  copiesT:{nl:'Mijn eigen kopieën',en:'My own copies'},copiesD:{nl:'Alle eigen kopieën van ModLab (geluid, texturen, decals, velgen, instellingen, video\'s) per auto: grootte, datum, terug naar origineel of verwijderen',en:'All ModLab own copies (audio, textures, decals, wheels, settings, videos) per car: size, date, back to original or delete'},
+ moreT:{nl:'Meer audiotools (ouder)',en:'More audio tools (older)'},
+ moreD:{nl:'De voorlopers van FH6 Audio. Ze werken nog en zijn handig om banken te vergelijken, loops na te kijken of bestanden te bewaren; voor een nieuwe mod is FH6 Audio de snelste weg.',en:'The predecessors of FH6 Audio. They still work and are handy to compare banks, check loops or keep files; for a new mod FH6 Audio is the quickest route.'},
+ ewT:{nl:'Motorgeluid-werkbank',en:'Engine audio workbench'},ewD:{nl:'EngineSynth-banken importeren, vergelijken en A/B beluisteren, opnames analyseren en een build starten. Ook: dubbele banken opruimen',en:'Import EngineSynth banks, compare them and listen A/B, analyse recordings and start a build. Also: clean up duplicate banks'},
+ revT:{nl:'Bank nakijken',en:'Bank review'},revD:{nl:'Alle loops van een bank: golfvorm, loop-klikken en stilte, buren vergelijken, en fixes (declick, loop-fix, inkorten) als aparte versie naast het origineel',en:'All loops of a bank: waveform, loop clicks and silence, compare neighbours, and fixes (declick, loop fix, trim) as a separate version next to the original'},
+ amT:{nl:'Auto-mod',en:'Auto-mod'},amD:{nl:'Freesound doorzoeken, één opname knippen in idle, Acc en Dec op basis van het toerental, en een mod bouwen',en:'Search Freesound, cut one recording into idle, Acc and Dec based on rpm, and build a mod'},
+ libT:{nl:'Audiobibliotheek',en:'Audio library'},libD:{nl:'Originele en gemodde bestanden per auto of motor bewaren op de server, beluisteren en vergelijken (ook XML-verschillen)',en:'Keep original and modded files per car or engine on the server, listen and compare (including XML differences)'},
  backupT:{nl:'FH6 Back-up alles',en:'FH6 Backup all'},backupD:{nl:'Volledige back-up van EngineSynth, ModularCars en zipmanifest op de game-pc, met sha256 en herstel',en:'Full backup of EngineSynth, ModularCars and zipmanifest on the game PC, with sha256 and restore'},
 });
 document.getElementById('langsw').innerHTML=I18N.switcher();
