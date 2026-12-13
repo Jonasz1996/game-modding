@@ -27,7 +27,7 @@ HEALTH_TTL = 10.0
 DEFAULT_OLLAMA = os.environ.get("MODLAB_OLLAMA_URL", "http://192.168.10.151:11434")
 DEFAULT_WORKER = os.environ.get("MODLAB_AI_WORKER_URL", "") or os.environ.get("MODLAB_UPSCALE_URL", "")
 
-PLUGINS = ("reshade", "audio", "textures")
+PLUGINS = ("reshade", "audio", "textures", "audio_clean")
 URL_RE = re.compile(r"https?://[A-Za-z0-9._:\[\]-]+(/[A-Za-z0-9._/-]*)?")
 
 

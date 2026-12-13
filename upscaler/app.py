@@ -8,6 +8,9 @@ Contract met ModLab (plugins/fh6_textures.py):
   GET  /models                       -> {"models": [bestanden in /models], "current": ...}
   POST /model   {"name": ...}        -> ander model kiezen (wordt bij de volgende taak geladen)
   POST /unload                       -> model uit het videogeheugen halen (VRAM vrij voor gamen of Ollama)
+  POST /audio/clean (multipart)      -> WAV (zelfde lengte/samplerate/kanalen)
+       audio: WAV/FLAC; voice: 1/0 (stemmen eruit, Demucs); denoise: 0..1 (ruis, spectrale gating die motortonen spaart)
+       header X-Steps: JSON-lijst met wat er gedaan is (zie audio_clean.py)
 Het model (standaard Real-ESRGAN x4plus) wordt met spandrel geladen; bij scale 2 wordt het x4-resultaat met Lanczos
 gehalveerd. Grote texturen gaan in tegels door de GPU zodat 8-12 GB VRAM genoeg is.
 NIET GETEST in deze vorm: eerst proberen met één texture.
@@ -25,6 +28,8 @@ from fastapi.responses import Response
 from PIL import Image
 from spandrel import ModelLoader
 
+import audio_clean as AC
+
 MODEL_DIR = os.environ.get("UPSCALE_MODEL_DIR", "/models")
 MODEL_PATH = os.environ.get("UPSCALE_MODEL", os.path.join(MODEL_DIR, "RealESRGAN_x4plus.pth"))
 MODEL_EXT = (".pth", ".safetensors", ".pt", ".ckpt")
@@ -36,6 +41,7 @@ app = FastAPI(title="ModLab upscaler")
 _model = None
 _lock = threading.Lock()   # één taak tegelijk op de GPU
 _busy = False
+_demucs = AC.Demucs(DEVICE, os.environ.get("DEMUCS_MODEL", "htdemucs"))
 
 
 def model():
@@ -74,6 +80,7 @@ def run(img: Image.Image) -> Image.Image:
 def unload():
     global _model
     _model = None
+    _demucs.unload()
     if DEVICE == "cuda":
         torch.cuda.empty_cache()
 
@@ -82,11 +89,55 @@ def unload():
 def health():
     ok = os.path.isfile(MODEL_PATH)
     out = {"ok": ok, "model": os.path.relpath(MODEL_PATH, MODEL_DIR), "device": DEVICE, "loaded": _model is not None,
-           "busy": _busy, "gpu": torch.cuda.get_device_name(0) if DEVICE == "cuda" else None}
+           "busy": _busy, "gpu": torch.cuda.get_device_name(0) if DEVICE == "cuda" else None,
+           "audio": _has_audio(), "audio_loaded": _demucs.model is not None}
     if DEVICE == "cuda":
         free, total = torch.cuda.mem_get_info()
         out.update({"vram_free_mb": free // 2**20, "vram_total_mb": total // 2**20})
     return out
+
+
+def _has_audio():
+    try:
+        import demucs  # noqa: F401
+        import soundfile  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+@app.post("/audio/clean")
+def audio_clean(audio: UploadFile = File(...), voice: int = Form(1), denoise: float = Form(0.5)):
+    """Opname opschonen (sync: draait in een thread, /health blijft vrij)."""
+    global _busy, _model
+    import json
+    import soundfile as sf
+    try:
+        data, sr = sf.read(io.BytesIO(audio.file.read()), dtype="float32", always_2d=False)
+    except Exception:
+        raise HTTPException(400, "geen leesbaar audiobestand (wav/flac)")
+    if len(data) > sr * 900:
+        raise HTTPException(400, "maximaal 15 minuten per opname")
+    if not 0 <= denoise <= 1:
+        raise HTTPException(400, "denoise tussen 0 en 1")
+    with _lock:
+        _busy = True
+        try:
+            if voice and _model is not None:  # één model tegelijk in het VRAM
+                _model = None
+                if DEVICE == "cuda":
+                    torch.cuda.empty_cache()
+            out, steps = AC.clean(data, sr, bool(voice), denoise, _demucs if voice else None)
+        except torch.cuda.OutOfMemoryError:
+            unload()
+            raise HTTPException(503, "CUDA out of memory: te weinig vrij VRAM (andere processen op de GPU?)")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        finally:
+            _busy = False
+    buf = io.BytesIO()
+    sf.write(buf, out, sr, subtype="PCM_16", format="WAV")
+    return Response(buf.getvalue(), media_type="audio/wav", headers={"X-Steps": json.dumps(steps, ensure_ascii=True)})
 
 
 @app.get("/models")
@@ -133,6 +184,10 @@ def upscale(image: UploadFile = File(...), scale: int = Form(2)):  # sync: draai
     with _lock:
         _busy = True
         try:
+            if _demucs.model is not None:  # één model tegelijk in het VRAM
+                _demucs.unload()
+                if DEVICE == "cuda":
+                    torch.cuda.empty_cache()
             out = run(img)
         except torch.cuda.OutOfMemoryError:
             unload()  # VRAM vrijgeven; ModLab zet de taak terug in de wachtrij
