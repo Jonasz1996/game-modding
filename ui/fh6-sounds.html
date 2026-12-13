@@ -76,6 +76,30 @@ pre .a{color:var(--ok)}pre .d{color:var(--bad)}pre .h{color:var(--muted)}
  <div id="diffs"></div>
 </div>
 
+<div class="section" id="owncopy">
+ <h2>Eigen kopie per auto</h2>
+ <p class="muted">Kopieert elke geluidsbank waar de auto naar verwijst (Engine, Exhaust en Intake, alle levels) naar een eigen naam in
+  <code>mediapc/Audio/EngineSynth</code> en laat de auto-xml naar die kopieën wijzen. De originele bestanden (media/ en bestaande banken)
+  worden nooit gewijzigd. Naam: <code>&lt;autocode&gt;_Eng</code> (Stock/Street), <code>…S_Eng</code> (Sport), <code>…R_Eng</code> (Race), idem _Exh/_Int.
+  Bestaat een naam al als originele bank, dan wordt die auto overgeslagen. Opnieuw uitvoeren maakt niets dubbel.</p>
+ <div class="tip warn">Versleutelde banken (alleen in media/, de meeste originele game-banken) kunnen alleen 1-op-1 gekopieerd worden; of de game zo'n
+  kopie onder een andere naam laadt, is nog niet bewezen. Daarom staan ze standaard uit. Backfire, TurboBOV, GearCrack en Limiter zijn geen EngineSynth-banken
+  en worden niet gekopieerd.</div>
+ <div class="row">
+  <select id="ocScope" onchange="ocScopeUi()"><option value="codes">1 of meer auto's</option><option value="make">per merk</option><option value="all">alle auto's</option></select>
+  <input id="ocCodes" placeholder="autocode(s), bv. BMW_M3_21, AUD_R8_20" style="min-width:300px">
+  <select id="ocMake" style="display:none"></select>
+  <label class="chk"><input type="checkbox" id="ocEnc">ook versleutelde banken (experimenteel)</label>
+ </div>
+ <div class="row" style="margin-top:6px"><button onclick="ocPreview()">Preview (hoeveel GB)</button><button onclick="ocApply(true)">Dry-run</button>
+  <button class="pri" onclick="ocApply(false)">Kopiëren…</button><button onclick="ocCancel()">Stop</button></div>
+ <div id="ocOut" class="status"></div>
+ <div id="ocList" class="tbl"></div>
+ <h3>Back-ups van eigen kopieën</h3>
+ <table><thead><tr><th>id</th><th>omschrijving</th><th>overschreven</th><th>nieuw</th><th>status</th><th></th></tr></thead><tbody id="ocBak"></tbody></table>
+ <small>Terugzetten verwijdert de kopieën en zet de auto-xml's en zipmanifest.user.xml terug. Daarna wordt de autolijst opnieuw gescand.</small>
+</div>
+
 <div class="section">
  <h2>CSV export / import</h2>
  <p class="muted">Bewaar je toewijzing als CSV (puntkomma's, opent in Excel). Na een game-update importeer je hem opnieuw; namen die niet meer in de game
@@ -185,4 +209,37 @@ async function rescan(prefix){
  catch(e){msg('applyOut',esc(prefix)+' scan: '+esc(e.message),'bad')}
  await load()}
 load();backups();
+
+// ---------------------------------------------------------------- eigen kopie per auto
+function ocBody(){const scope=$('ocScope').value;return {scope,codes:$('ocCodes').value.split(/[\s,;]+/).filter(Boolean),make:$('ocMake').value,include_encrypted:$('ocEnc').checked}}
+function ocScopeUi(){const s=$('ocScope').value;$('ocCodes').style.display=s==='codes'?'':'none';$('ocMake').style.display=s==='make'?'':'none'}
+const gb=b=>(b/1e9).toFixed(2)+' GB';
+function ocSummary(s){return `<b>${s.cars} auto's</b> · <span class="ok">${s.todo} te doen</span> · ${s.done} al eigen kopie · ${s.skipped?`<span class="bad">${s.skipped} overgeslagen (naambotsing)</span>`:'0 overgeslagen'} · ${s.nothing} niets kopieerbaar<br>`+
+ `${s.copies} kopieën (${s.encrypted} versleuteld, 1-op-1) · ${s.reuse} hergebruikt · ${s.not_copyable} niet kopieerbaar · <b>${gb(s.bytes)}</b> nieuw in de game`+
+ (s.conflicts.length?`<br><span class="bad">${s.conflicts.slice(0,8).map(esc).join('<br>')}${s.conflicts.length>8?'<br>…':''}</span>`:'')}
+async function ocPreview(){
+ try{msg('ocOut','Preview berekenen…');const r=await api('/api/owncopy/preview',{...ocBody(),limit:200});
+  if($('ocMake').length<2){r.makes.forEach(m=>$('ocMake').add(new Option(m,m)))}
+  msg('ocOut',ocSummary(r.summary));
+  $('ocList').innerHTML='<table><thead><tr><th>auto</th><th>status</th><th>kanaal</th><th>levels</th><th>nu</th><th>wordt</th><th>actie</th><th>grootte</th></tr></thead><tbody>'+
+   r.items.flatMap(p=>p.banks.map((b,i)=>`<tr><td>${i?'':esc(p.code)}</td><td>${i?'':esc(p.status)}</td><td>${esc(b.channel)}</td><td>${esc(b.levels.join('/'))}</td><td>${esc(b.bank)}</td><td>${esc(b.target)}</td>`+
+   `<td class="${b.copyable?'ok':'warn'}">${esc(b.action)}${b.note?`<br><small>${esc(b.note)}</small>`:''}</td><td>${b.bytes?Math.round(b.bytes/1024)+' KB':''}</td></tr>`)).join('')+'</tbody></table>'+
+   (r.items.length<r.summary.cars?`<small>eerste ${r.items.length} van ${r.summary.cars} auto's getoond</small>`:'');
+ }catch(e){msg('ocOut',esc(e.message),'bad')}}
+async function ocApply(dry){
+ try{const b=ocBody();const d=await api('/api/owncopy/apply',{...b,dry_run:true});
+  if(dry){msg('ocOut','Dry-run (er wordt niets geschreven): '+ocSummary(d.summary)+(d.game_running?'<br><span class="bad">De game draait: sluit hem eerst.</span>':''));return}
+  if(!confirm(`Eigen kopieën maken voor ${d.summary.todo} auto's: ${d.summary.copies} banken, ${gb(d.summary.bytes)}.\nSluit eerst de game. Alles wordt eerst bewaard zodat je kunt terugzetten.\n\nTip: maak vooraf een volledige back-up (Back-up alles).`))return;
+  const r=await api('/api/owncopy/apply',{...b,dry_run:false});msg('ocOut',`Gestart (back-up ${esc(r.backup)})…`);ocPoll()}catch(e){msg('ocOut',esc(e.message),'bad')}}
+async function ocPoll(){try{const s=await api('/api/owncopy/status');
+  if(s.state==='running'){msg('ocOut',`Bezig: ${s.done||0}/${s.total||'?'} auto's · ${gb(s.bytes_done||0)} · nu ${esc(s.current||'')}`);setTimeout(ocPoll,1500);return}
+  msg('ocOut',s.state==='done'?`<span class="ok">Klaar: ${s.cars_done} auto's · back-up ${esc(s.backup)}</span>`:`<span class="bad">Gestopt: ${esc(s.error||s.state)}</span> · ${s.cars_done||0} auto's klaar · back-up ${esc(s.backup||'')}`);
+  ocBackups();load()}catch(e){msg('ocOut',esc(e.message),'bad')}}
+async function ocCancel(){try{await api('/api/owncopy/cancel',{})}catch(e){}}
+async function ocBackups(){try{const l=(await api('/api/game/backups')).filter(b=>String(b.label||'').startsWith('eigen kopie'));
+  $('ocBak').innerHTML=l.map(b=>`<tr><td>${esc(b.id)}</td><td>${esc(b.label)}</td><td>${b.overwritten}</td><td>${b.added}</td><td>${b.error?`<span class="bad">${esc(b.error)}</span>`:b.restored?'<span class="muted">teruggezet</span>':'<span class="ok">ok</span>'}</td><td><button onclick="ocRestore('${b.id}')">Terugzetten</button></td></tr>`).join('')||'<tr><td colspan="6" class="muted">nog geen eigen kopieën gemaakt</td></tr>'}
+ catch(e){$('ocBak').innerHTML=`<tr><td colspan="6" class="bad">${esc(e.message)}</td></tr>`}}
+async function ocRestore(id){if(!confirm(`Eigen kopieën van ${id} verwijderen en de auto-xml's terugzetten?`))return;
+ try{const r=await api('/api/game/restore',{id});await rescan(`Teruggezet: ${r.summary}.`);ocBackups()}catch(e){alert(e.message)}}
+api('/api/owncopy/status').then(s=>{if(s.state==='running')ocPoll()}).catch(()=>{});ocBackups();
 </script></body></html>
