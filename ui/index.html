@@ -1,5 +1,6 @@
 <!doctype html><html lang="nl"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>ModLab</title>
+<script src="/i18n.js"></script>
 <style>
 :root{--bg:#14121a;--pnl:#1d1a26;--ln:#332f40;--ac:#ff7a3c;--ok:#6cc24a;--bad:#ff5d5d}
 body{font:15px system-ui,sans-serif;background:var(--bg);color:#eee;margin:0;padding:1.5rem;max-width:1400px}
@@ -21,64 +22,67 @@ th{color:#9d96ad}pre{background:#0d0b12;padding:.8rem;border-radius:6px;overflow
 a{color:var(--ac)}.s-done{color:var(--ok)}.s-failed{color:var(--bad)}.s-running{color:#ffc04d}.s-queued{color:#9d96ad}
 .chk{display:flex;align-items:center;gap:.4rem}
 small{color:#8d869c}
+.plugin-card.big{grid-column:span 2}@media(max-width:700px){.plugin-card.big{grid-column:auto}}
+.feat{margin:.6rem 0 0;padding-left:1.2rem;color:#b9b3c6;font-size:.88rem;columns:2;column-gap:2rem}@media(max-width:700px){.feat{columns:1}}
+.feat li{margin:.15rem 0;break-inside:avoid}
 </style>
-<h1>ModLab — Universele Mod Server</h1>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+<h1 data-i18n="title"></h1><span id="langsw"></span></div>
 <div class="plugin-grid">
- <div class="plugin-card" onclick="location.href='/fh6-audio.html'">
-  <h3>🎵 FH6 Audio</h3>
-  <p>Complete audiomod-werkplaats: bestaande EngineSynth-bank, Freesound, Python RPM-analyse, WAV-generatie, XML en export</p>
- </div>
- <div class="plugin-card" onclick="location.href='/fh6-handling.html'">
-  <h3>🏎️ FH6 Handling</h3>
-  <p>Live telemetrie (Data Out) met tuning-advies, grip per ondergrond en force feedback</p>
- </div>
- <div class="plugin-card" onclick="location.href='/fh6-settings.html'">
-  <h3>⚙️ FH6 Game-instellingen</h3>
-  <p>Grafisch menu en verborgen waarden (FOV, spiegels), weer, tijd en rendering aanpassen, met back-up op de game-pc</p>
- </div>
- <div class="plugin-card" onclick="location.href='/fh6-sounds.html'">
-  <h3>🔊 FH6 Geluid per auto</h3>
-  <p>Per auto het motorgeluid zien en aanpassen, elke auto een unieke combinatie geven, CSV export/import</p>
- </div>
- <div class="plugin-card" onclick="location.href='/fh6-livery.html'">
-  <h3>🖌️ FH6 Paint jobs</h3>
-  <p>Vinyl- en decal-bibliotheek bekijken, afbeelding omzetten naar vinyl-vormen, eigen decals (experimenteel)</p>
- </div>
- <div class="plugin-card" onclick="location.href='/fh6-backup.html'">
-  <h3>💾 FH6 Back-up alles</h3>
-  <p>Volledige back-up van EngineSynth, ModularCars en zipmanifest op de game-pc, met sha256 en herstel</p>
+ <div class="plugin-card big" onclick="location.href='/fh6.html'">
+  <h3>🏁 Forza Horizon 6 modding tool</h3>
+  <p data-i18n="fh6Desc"></p>
+  <ul class="feat">
+   <li data-i18n="fAudio"></li><li data-i18n="fSounds"></li><li data-i18n="fHandling"></li><li data-i18n="fSettings"></li>
+   <li data-i18n="fTextures"></li><li data-i18n="fLivery"></li><li data-i18n="fBackup"></li>
+  </ul>
  </div>
  <div class="plugin-card" onclick="location.href='/reshade.html'">
   <h3>🎨 ReShade</h3>
-  <p>Preset builder, INI editor, file explorer, live preview</p>
+  <p data-i18n="reshadeDesc"></p>
  </div>
 </div>
 
-<h2>Recente Jobs</h2>
+<h2 data-i18n="jobs"></h2>
 <div class="panel">
- <div class="row"><button onclick="loadJobs()">Ververs</button><small>klik een job voor details</small></div>
+ <div class="row"><button onclick="loadJobs()" data-i18n="refresh"></button><small data-i18n="jobHint"></small></div>
  <table><thead><tr><th>id</th><th>plugin</th><th>op</th><th>status</th><th>exit</th><th>created</th></tr></thead><tbody id="jobs"></tbody></table>
 </div>
 <div class="panel" id="detail" style="display:none">
- <div class="row"><strong id="djid"></strong><span id="dstatus"></span><button onclick="loadDetail(cur)">Ververs</button></div>
+ <div class="row"><strong id="djid"></strong><span id="dstatus"></span><button onclick="loadDetail(cur)" data-i18n="refresh"></button></div>
  <h2>Log</h2><pre id="dlog"></pre>
  <h2>Artifacts</h2><div id="dfiles"></div>
 </div>
 
 <script>
+I18N.add({
+ title:{nl:'ModLab — Universele Mod Server',en:'ModLab — Universal Mod Server'},
+ fh6Desc:{nl:'Alles voor Forza Horizon 6 op één plek:',en:'Everything for Forza Horizon 6 in one place:'},
+ fAudio:{nl:'Motorgeluid-werkplaats: EngineSynth-bank, Freesound, RPM-analyse, mod bouwen',en:'Engine sound workshop: EngineSynth bank, Freesound, RPM analysis, build mods'},
+ fSounds:{nl:'Geluid per auto: elke auto een eigen motorgeluid, CSV export/import',en:'Sound per car: a unique engine sound per car, CSV export/import'},
+ fHandling:{nl:'Handling: live telemetrie, tuning-advies, grip en force feedback',en:'Handling: live telemetry, tuning advice, grip and force feedback'},
+ fSettings:{nl:'Game-instellingen: grafisch menu, verborgen waarden, weer, tijd en rendering',en:'Game settings: graphics menu, hidden values, weather, time and rendering'},
+ fTextures:{nl:'Textures: auto-texturen bekijken, vervangen en opschalen (Lanczos of AI)',en:'Textures: view, replace and upscale car textures (Lanczos or AI)'},
+ fLivery:{nl:'Paint jobs: vinyl- en decal-bibliotheek, afbeelding naar vinyl-vormen, eigen decals',en:'Paint jobs: vinyl and decal library, image to vinyl shapes, custom decals'},
+ fBackup:{nl:'Back-up alles: volledige back-up op de game-pc met sha256 en herstel',en:'Backup all: full backup on the game PC with sha256 and restore'},
+ reshadeDesc:{nl:'Preset builder, INI editor, file explorer, live preview',en:'Preset builder, INI editor, file explorer, live preview'},
+ jobs:{nl:'Recente jobs',en:'Recent jobs'},refresh:{nl:'Ververs',en:'Refresh'},jobHint:{nl:'klik een job voor details',en:'click a job for details'},
+ noJobs:{nl:'geen jobs',en:'no jobs'},empty:{nl:'(leeg)',en:'(empty)'},none:{nl:'geen',en:'none'},
+});
+document.getElementById('langsw').innerHTML=I18N.switcher();
 let cur=null,timer=null;const $=i=>document.getElementById(i);
 async function loadJobs(){
  const rows=await (await fetch('/api/jobs')).json();
  $('jobs').innerHTML=rows.map(r=>`<tr style="cursor:pointer" onclick="loadDetail('${r.id}')">
   <td>${r.id}</td><td>${r.plugin}</td><td>${r.op}</td>
   <td class="s-${r.status}">${r.status}</td><td>${r.exit_code??''}</td>
-  <td>${new Date(r.created*1000).toLocaleString()}</td></tr>`).join('')||'<tr><td colspan="6">geen jobs</td></tr>'}
+  <td>${new Date(r.created*1000).toLocaleString()}</td></tr>`).join('')||`<tr><td colspan="6">${I18N.t('noJobs')}</td></tr>`}
 async function loadDetail(id){
  cur=id;const j=await (await fetch('/api/jobs/'+id)).json();
  $('detail').style.display='block';$('djid').textContent=id;
  $('dstatus').textContent=j.status+' (exit '+j.exit_code+')';$('dstatus').className='s-'+j.status;
- $('dlog').textContent=j.log||'(leeg)';
- $('dfiles').innerHTML=j.artifacts.map(a=>`<div><a href="/api/jobs/${id}/file?path=${encodeURIComponent(a)}">${a}</a></div>`).join('')||'<small>geen</small>';
+ $('dlog').textContent=j.log||I18N.t('empty');
+ $('dfiles').innerHTML=j.artifacts.map(a=>`<div><a href="/api/jobs/${id}/file?path=${encodeURIComponent(a)}">${a}</a></div>`).join('')||`<small>${I18N.t('none')}</small>`;
  clearTimeout(timer);if(j.status==='queued'||j.status==='running')timer=setTimeout(()=>{loadDetail(id);loadJobs()},1500)}
 loadJobs();setInterval(loadJobs,5000);
 </script></html>

@@ -1,0 +1,42 @@
+<!doctype html><html lang="nl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ModLab · Forza Horizon 6</title>
+<script src="/i18n.js"></script>
+<style>
+:root{--bg:#14121a;--pnl:#1d1a26;--ln:#332f40;--ac:#ff7a3c}
+body{font:15px system-ui,sans-serif;background:var(--bg);color:#eee;margin:0;padding:1.5rem;max-width:1400px}
+h1{font-size:1.5rem;margin:0}a{color:var(--ac)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.4rem}
+.sub{color:#b9b3c6;margin:0 0 1.2rem}
+.plugin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1rem}
+.plugin-card{background:var(--pnl);border:1px solid var(--ln);border-radius:8px;padding:1.2rem;cursor:pointer;transition:border-color .2s;text-decoration:none;color:inherit;display:block}
+.plugin-card:hover{border-color:var(--ac)}
+.plugin-card h3{margin:0 0 .5rem;font-size:1.1rem}
+.plugin-card p{margin:0;color:#b9b3c6;font-size:.9rem}
+.new{font-size:.7rem;background:var(--ac);color:#1a1010;border-radius:9px;padding:1px 7px;margin-left:6px;vertical-align:middle;font-weight:700}
+button{font:inherit;padding:.3rem .6rem;background:#26222f;color:#eee;border:1px solid var(--ln);border-radius:5px;cursor:pointer}
+</style>
+<div class="top"><h1>🏁 Forza Horizon 6 modding tool</h1><div style="display:flex;gap:1rem;align-items:center"><a href="/" data-i18n="back"></a><span id="langsw"></span></div></div>
+<p class="sub" data-i18n="sub"></p>
+<div class="plugin-grid">
+ <a class="plugin-card" href="/fh6-audio.html"><h3>🎵 <span data-i18n="audioT"></span></h3><p data-i18n="audioD"></p></a>
+ <a class="plugin-card" href="/fh6-sounds.html"><h3>🔊 <span data-i18n="soundsT"></span></h3><p data-i18n="soundsD"></p></a>
+ <a class="plugin-card" href="/fh6-handling.html"><h3>🏎️ <span data-i18n="handlingT"></span></h3><p data-i18n="handlingD"></p></a>
+ <a class="plugin-card" href="/fh6-settings.html"><h3>⚙️ <span data-i18n="settingsT"></span></h3><p data-i18n="settingsD"></p></a>
+ <a class="plugin-card" href="/fh6-textures.html"><h3>🖼️ <span data-i18n="texT"></span><span class="new" data-i18n="new"></span></h3><p data-i18n="texD"></p></a>
+ <a class="plugin-card" href="/fh6-livery.html"><h3>🖌️ <span data-i18n="liveryT"></span></h3><p data-i18n="liveryD"></p></a>
+ <a class="plugin-card" href="/fh6-backup.html"><h3>💾 <span data-i18n="backupT"></span></h3><p data-i18n="backupD"></p></a>
+</div>
+<script>
+I18N.add({
+ back:{nl:'← ModLab',en:'← ModLab'},new:{nl:'nieuw',en:'new'},
+ sub:{nl:'Alle Forza Horizon 6-tools. Ze delen dezelfde game-bron (ingesteld bij FH6 Audio → Bron) en maken een back-up op de game-pc voordat ze iets schrijven.',en:'All Forza Horizon 6 tools. They share the same game source (set in FH6 Audio → Source) and make a backup on the game PC before writing anything.'},
+ audioT:{nl:'FH6 Audio',en:'FH6 Audio'},audioD:{nl:'Complete audiomod-werkplaats: bestaande EngineSynth-bank, Freesound, Python RPM-analyse, WAV-generatie, XML en export',en:'Complete audio mod workshop: existing EngineSynth bank, Freesound, Python RPM analysis, WAV generation, XML and export'},
+ soundsT:{nl:'FH6 Geluid per auto',en:'FH6 Sound per car'},soundsD:{nl:'Per auto het motorgeluid zien en aanpassen, elke auto een unieke combinatie geven, CSV export/import',en:'See and change the engine sound per car, give every car a unique combination, CSV export/import'},
+ handlingT:{nl:'FH6 Handling',en:'FH6 Handling'},handlingD:{nl:'Live telemetrie (Data Out) met tuning-advies, grip per ondergrond en force feedback',en:'Live telemetry (Data Out) with tuning advice, grip per surface and force feedback'},
+ settingsT:{nl:'FH6 Game-instellingen',en:'FH6 Game settings'},settingsD:{nl:'Grafisch menu en verborgen waarden (FOV, spiegels), weer, tijd en rendering aanpassen, met back-up op de game-pc',en:'Graphics menu and hidden values (FOV, mirrors), weather, time and rendering, with backup on the game PC'},
+ texT:{nl:'FH6 Textures',en:'FH6 Textures'},texD:{nl:'Texturen van auto\'s bekijken, als PNG exporteren, vervangen door een eigen PNG of 2x/4x opschalen (Lanczos, of AI via een GPU-container), en in mediapc zetten',en:'View car textures, export as PNG, replace with your own PNG or upscale 2x/4x (Lanczos, or AI via a GPU container), and put them in mediapc'},
+ liveryT:{nl:'FH6 Paint jobs',en:'FH6 Paint jobs'},liveryD:{nl:'Vinyl- en decal-bibliotheek bekijken, afbeelding omzetten naar vinyl-vormen, eigen decals (experimenteel)',en:'Browse the vinyl and decal library, turn an image into vinyl shapes, custom decals (experimental)'},
+ backupT:{nl:'FH6 Back-up alles',en:'FH6 Backup all'},backupD:{nl:'Volledige back-up van EngineSynth, ModularCars en zipmanifest op de game-pc, met sha256 en herstel',en:'Full backup of EngineSynth, ModularCars and zipmanifest on the game PC, with sha256 and restore'},
+});
+document.getElementById('langsw').innerHTML=I18N.switcher();
+</script></html>
