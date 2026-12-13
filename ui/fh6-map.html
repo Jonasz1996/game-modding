@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · FH6 Kaart</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1300px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}button:disabled{opacity:.5;cursor:default}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0}
+label.inl{display:flex;gap:6px;align-items:center}
+.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
+.cmp{display:flex;gap:14px;flex-wrap:wrap}.cmp figure{margin:0}.cmp img{width:380px;max-width:100%;border:1px solid var(--line);border-radius:8px;display:block}
+.cmp figcaption{font-size:12px;color:var(--muted);margin-top:4px}
+.chk{background-image:linear-gradient(45deg,#2a2735 25%,transparent 25%,transparent 75%,#2a2735 75%),linear-gradient(45deg,#2a2735 25%,transparent 25%,transparent 75%,#2a2735 75%);background-size:16px 16px;background-position:0 0,8px 8px}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px}
+progress{width:260px}
+</style></head><body><main>
+<div class="top"><div><h1>🗺️ <span data-i18n="title"></span></h1><div class="muted" data-i18n="sub"></div></div>
+<div class="row"><a href="/fh6-mycopies.html">🗂️ <span data-i18n="copies"></span></a><a href="/fh6-backup.html">💾 Back-up</a><a href="/fh6.html">← Forza Horizon 6</a><span id="langsw"></span></div></div>
+<div id="status" class="muted"></div>
+<details class="section"><summary><b data-i18n="howT"></b></summary><div data-i18n-html="howB" style="margin-top:8px"></div></details>
+
+<div class="section">
+ <h2 data-i18n="mapT"></h2>
+ <div class="tip" data-i18n="mapTip"></div>
+ <div class="row"><b data-i18n="seasons"></b><span id="seasons"></span></div>
+ <div class="row">
+  <label class="inl"><span data-i18n="preset"></span><select id="preset"></select></label>
+  <label class="inl"><span data-i18n="sat"></span><input type="range" id="saturation" min="0" max="2" step="0.02"><span id="v_saturation"></span></label>
+  <label class="inl"><span data-i18n="con"></span><input type="range" id="contrast" min="0.5" max="2" step="0.02"><span id="v_contrast"></span></label>
+  <label class="inl"><span data-i18n="bri"></span><input type="range" id="brightness" min="0.3" max="1.7" step="0.02"><span id="v_brightness"></span></label>
+  <label class="inl"><span data-i18n="warm"></span><input type="range" id="warmth" min="-40" max="40" step="1"><span id="v_warmth"></span></label>
+  <label class="inl"><span data-i18n="sharp"></span><input type="range" id="sharpen" min="0" max="2" step="0.1"><span id="v_sharpen"></span></label>
+ </div>
+ <div class="row">
+  <label class="inl"><span data-i18n="ref"></span><input type="file" id="reffile" accept="image/*"></label>
+  <label class="inl"><span data-i18n="refStr"></span><input type="range" id="ref_strength" min="0" max="1" step="0.05" value="0.6"><span id="v_ref_strength"></span></label>
+  <small data-i18n="refTip"></small>
+ </div>
+ <details><summary data-i18n="ownT"></summary>
+  <div class="tip warn" data-i18n="ownTip"></div>
+  <div class="row"><input type="file" id="bigfile" accept="image/*"><label class="inl"><input type="checkbox" id="usebig"><span data-i18n="useBig"></span></label></div>
+ </details>
+ <div class="row">
+  <label class="inl"><span data-i18n="zoom"></span><select id="ztile"></select></label>
+  <button id="preview" data-i18n="previewBtn"></button>
+ </div>
+ <div class="cmp">
+  <figure><img id="pOrig" alt=""><figcaption data-i18n="orig"></figcaption></figure>
+  <figure><img id="pNew" alt=""><figcaption data-i18n="styled"></figcaption></figure>
+ </div>
+ <div class="row">
+  <button class="pri" id="stageMap" data-i18n="stageBtn"></button><progress id="prog" max="1" value="0" hidden></progress><span id="jobmsg" class="muted"></span>
+ </div>
+ <div class="row"><button id="instMap" data-i18n="installBtn"></button><button id="unMap" data-i18n="revertBtn"></button></div>
+</div>
+
+<div class="section">
+ <h2 data-i18n="carT"></h2>
+ <div class="tip" data-i18n="carTip"></div>
+ <div class="row">
+  <label class="inl"><input type="radio" name="csrc" value="demo" checked><span data-i18n="cDemo"></span><input type="color" id="ccolor" value="#dc2828" style="padding:0;width:38px;height:30px"></label>
+  <label class="inl"><input type="radio" name="csrc" value="upload"><span data-i18n="cUpload"></span><input type="file" id="cfile" accept="image/*"></label>
+  <label class="inl"><input type="radio" name="csrc" value="lib"><span data-i18n="cLib"></span><input id="clib" placeholder="id" style="width:170px"></label>
+ </div>
+ <div class="row">
+  <label class="inl"><input type="checkbox" id="ckey"><span data-i18n="cKey"></span></label>
+  <label class="inl"><span data-i18n="cScale"></span><input type="range" id="cscale" min="0.3" max="1" step="0.05" value="0.9"></label>
+  <label class="inl"><span data-i18n="cRot"></span><select id="crot"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="-90">-90°</option></select></label>
+  <label class="inl"><span data-i18n="cCell"></span><input type="number" id="ccell" min="0" max="19" value="0" style="width:64px"></label>
+  <button class="pri" id="stageCar" data-i18n="stageCarBtn"></button>
+ </div>
+ <div class="cmp">
+  <figure><img id="sOrig" class="chk" alt="" style="width:256px"><figcaption data-i18n="sheetOrig"></figcaption></figure>
+  <figure><img id="sNew" class="chk" alt="" style="width:256px"><figcaption data-i18n="sheetNew"></figcaption></figure>
+ </div>
+ <div class="row"><button id="instCar" data-i18n="installBtn"></button><button id="unCar" data-i18n="revertBtn"></button></div>
+</div>
+<div class="section" id="logbox" style="display:none"><h2 data-i18n="log"></h2><pre id="log"></pre></div>
+</main>
+<script>
+I18N.add({
+ title:{nl:'FH6 Kaart',en:'FH6 Map'},
+ sub:{nl:'Wereldkaart een andere look geven en het spelersicoon op de minimap vervangen door een auto',en:'Give the world map a different look and replace the player icon on the minimap with a car'},
+ copies:{nl:'Mijn eigen kopieën',en:'My own copies'},
+ howT:{nl:'Wat kan wel en wat niet?',en:'What is and is not possible?'},
+ howB:{nl:'<ul><li><b>De kaart</b> staat per seizoen in <code>media/UI/Textures/Data_Bound/Map_Brio_*.zip</code>: 85 tegels van 1024×1024 (BC1), samen 8192×8192. ModLab zet aangepaste tegels als losse bestanden in <code>mediapc/</code>; het origineel blijft staan.</li><li><b>Een echte satellietfoto van Japan past niet 1-op-1</b>: de FH6-wereld is een verkleinde, fictieve versie van Japan. Kust, steden en wegen liggen anders, dus wegen en iconen zouden naast de foto vallen. Daarom maakt ModLab de bestaande kaart echter van kleur (satelliet-stijl), eventueel afgestemd op een vrij satellietbeeld (Copernicus Sentinel-2, Landsat/USGS of GSI Japan, met bronvermelding). Beelden van Google, Bing of Esri mag je niet gebruiken.</li><li><b>Het spelersicoon</b> is één icoon voor alle auto\'s (niet per auto), in een sheet met minimap-iconen. ModLab vervangt dat vak door een auto van bovenaf (neus naar boven).</li><li>Alleen lokaal zichtbaar, niet online. Niet in-game getest: kijk na installeren of de game de losse bestanden laadt. Terugzetten kan hier of in Mijn eigen kopieën.</li></ul>',
+     en:'<ul><li><b>The map</b> is stored per season in <code>media/UI/Textures/Data_Bound/Map_Brio_*.zip</code>: 85 tiles of 1024×1024 (BC1), 8192×8192 together. ModLab puts changed tiles as loose files in <code>mediapc/</code>; the original stays.</li><li><b>A real satellite photo of Japan does not fit 1:1</b>: the FH6 world is a scaled-down, fictional version of Japan. Coast, cities and roads are elsewhere, so roads and icons would not line up. ModLab therefore makes the existing map more realistic in colour (satellite style), optionally matched to a free satellite image (Copernicus Sentinel-2, Landsat/USGS or GSI Japan, with attribution). Do not use Google, Bing or Esri imagery.</li><li><b>The player icon</b> is one icon for all cars (not per car), in a sheet of minimap icons. ModLab replaces that cell with a top-down car (nose up).</li><li>Only visible locally, not online. Not tested in-game: check after installing whether the game loads the loose files. Restore here or in My own copies.</li></ul>'},
+ mapT:{nl:'Wereldkaart',en:'World map'},
+ mapTip:{nl:'Kies een stijl, bekijk het voorbeeld, zet de tegels klaar (op de server) en installeer daarna. De kaart van alle seizoenen samen is ongeveer 180 MB.',en:'Pick a style, check the preview, stage the tiles (on the server) and then install. All seasons together are about 180 MB.'},
+ seasons:{nl:'Seizoenen:',en:'Seasons:'},Spring:{nl:'lente',en:'spring'},Summer:{nl:'zomer',en:'summer'},Autumn:{nl:'herfst',en:'autumn'},Winter:{nl:'winter',en:'winter'},
+ preset:{nl:'Stijl',en:'Style'},sat:{nl:'verzadiging',en:'saturation'},con:{nl:'contrast',en:'contrast'},bri:{nl:'helderheid',en:'brightness'},warm:{nl:'warmte',en:'warmth'},sharp:{nl:'scherpte',en:'sharpness'},
+ p_satelliet:{nl:'satelliet (echt)',en:'satellite (realistic)'},'p_zomer-helder':{nl:'zomer helder',en:'bright summer'},p_nacht:{nl:'nacht',en:'night'},p_origineel:{nl:'origineel',en:'original'},
+ ref:{nl:'Kleur afstemmen op',en:'Match colours to'},refStr:{nl:'sterkte',en:'strength'},
+ refTip:{nl:'bv. een Sentinel-2 true-colour uitsnede van Japan (Copernicus, vrij te gebruiken met bronvermelding)',en:'e.g. a Sentinel-2 true-colour crop of Japan (Copernicus, free to use with attribution)'},
+ ownT:{nl:'Eigen kaartbeeld gebruiken (gevorderd)',en:'Use your own map image (advanced)'},
+ ownTip:{nl:'Een vierkant beeld (best 8192×8192) wordt in de 85 tegels gesneden. Let op: een echte satellietfoto van Japan ligt niet onder de wegen en iconen van de game.',en:'A square image (ideally 8192×8192) is cut into the 85 tiles. Note: a real satellite photo of Japan does not line up with the roads and icons of the game.'},
+ useBig:{nl:'dit beeld gebruiken in plaats van de spelkaart',en:'use this image instead of the game map'},
+ zoom:{nl:'Inzoomen op tegel',en:'Zoom into tile'},previewBtn:{nl:'Voorbeeld',en:'Preview'},
+ orig:{nl:'origineel',en:'original'},styled:{nl:'met de stijl',en:'with the style'},
+ stageBtn:{nl:'Klaarzetten',en:'Stage'},installBtn:{nl:'Installeren in de game…',en:'Install in the game…'},revertBtn:{nl:'Terug naar origineel…',en:'Back to original…'},
+ carT:{nl:'Spelersicoon → auto',en:'Player icon → car'},
+ carTip:{nl:'Vak 0 (linksboven) van de minimap-sheet is het spelersicoon. Gebruik een afbeelding van een auto van bovenaf met de neus naar boven, liefst met transparante achtergrond. Vrije afbeeldingen vind je via Logo\'s & laadschermen (Wikimedia Commons/Openverse); het id uit de bibliotheek kun je hier invullen.',en:'Cell 0 (top left) of the minimap sheet is the player icon. Use a top-down image of a car with the nose up, preferably with a transparent background. Free images can be found via Logos & loading screens (Wikimedia Commons/Openverse); you can enter the library id here.'},
+ cDemo:{nl:'getekende auto',en:'drawn car'},cUpload:{nl:'eigen afbeelding',en:'own image'},cLib:{nl:'uit de bibliotheek',en:'from the library'},
+ cKey:{nl:'achtergrond (linksboven) transparant',en:'background (top left) transparent'},cScale:{nl:'grootte',en:'size'},cRot:{nl:'draaien',en:'rotate'},cCell:{nl:'vak',en:'cell'},
+ stageCarBtn:{nl:'Klaarzetten',en:'Stage'},sheetOrig:{nl:'minimap-iconen nu',en:'minimap icons now'},sheetNew:{nl:'klaargezet',en:'staged'},
+ log:{nl:'Verslag',en:'Report'},running:{nl:'Let op: de game draait. Sluit hem eerst af.',en:'Note: the game is running. Close it first.'},
+ src:{nl:'bron: {s} · game draait: {r}',en:'source: {s} · game running: {r}'},yes:{nl:'ja',en:'yes'},no:{nl:'nee',en:'no'},
+ inst:{nl:'geïnstalleerd: {l}',en:'installed: {l}'},
+ cInstall:{nl:'{n} bestand(en) ({mb} MB) in mediapc zetten, met back-up?',en:'Write {n} file(s) ({mb} MB) to mediapc, with a backup?'},
+ cRevert:{nl:'{n} bestand(en) terugzetten naar het origineel, met back-up?',en:'Restore {n} file(s) to the original, with a backup?'},
+ nothing:{nl:'Niets te doen.',en:'Nothing to do.'},jobRun:{nl:'{d}/{t} tegels…',en:'{d}/{t} tiles…'},jobDone:{nl:'Klaargezet: {t} tegels.',en:'Staged: {t} tiles.'},
+ jobErr:{nl:'Fout: {e}',en:'Error: {e}'},carDone:{nl:'Klaargezet.',en:'Staged.'},
+});
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const t=(k,v)=>I18N.t(k,v);
+const tr=s=>(I18N.lang==='en'&&I18N.err)?I18N.err(s):s;
+async function api(url,body){const o=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+ const r=await fetch(url,o);const j=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(tr(j.detail||r.statusText));return j}
+async function upload(file){const fd=new FormData();fd.append('file',file);const r=await fetch('/api/uploads',{method:'POST',body:fd});if(!r.ok)throw new Error('upload');return (await r.json()).path}
+const SLIDERS=['saturation','contrast','brightness','warmth','sharpen','ref_strength'];
+let INFO=null,REF=null,BIG=null;
+function log(lines){$('logbox').style.display='';$('log').textContent=lines.map(x=>tr(String(x))).join('\n')}
+function seasonsSel(){return [...document.querySelectorAll('#seasons input:checked')].map(x=>x.value)}
+function style(){const o={preset:$('preset').value};SLIDERS.forEach(k=>o[k]=+$(k).value);if(REF)o.ref=REF;return o}
+function setPreset(){const p=INFO.presets[$('preset').value];for(const k in p)if($(k))$(k).value=p[k];vals()}
+function vals(){SLIDERS.forEach(k=>$('v_'+k).textContent=$(k).value)}
+async function load(){
+ try{INFO=await api('/api/map/info')}catch(e){$('status').innerHTML=`<span class="bad">${esc(e.message)}</span>`;return}
+ const s=$('seasons');if(!s.children.length)s.innerHTML=INFO.seasons.map(x=>`<label class="inl"><input type="checkbox" value="${x.season}" ${x.season==='Summer'?'checked':''} ${x.found?'':'disabled'}><span data-s="${x.season}">${esc(t(x.season))}</span></label>`).join(' ');
+ s.querySelectorAll('[data-s]').forEach(x=>x.textContent=t(x.dataset.s));
+ const cur=$('preset').value;$('preset').innerHTML=Object.keys(INFO.presets).map(k=>`<option value="${k}">${esc(t('p_'+k))}</option>`).join('');
+ if(cur)$('preset').value=cur;else setPreset();
+ if(!$('ztile').children.length){let h='';for(let r=0;r<8;r++)for(let c=0;c<8;c++)h+=`<option value="3-${r}-${c}">3-${r}-${c}</option>`;$('ztile').innerHTML='<option value="0-0-0">0-0-0 (hele kaart)</option>'+h;$('ztile').value='3-3-3'}
+ const inst=Object.entries(INFO.installed||{}).map(([k,n])=>k.split('/').pop()+' ('+n+')');
+ $('status').textContent=t('src',{s:'smb',r:INFO.game_running?t('yes'):t('no')})+(inst.length?' · '+t('inst',{l:inst.join(', ')}):'');
+ $('sOrig').src='/api/map/sheet.png?max=512';
+ if(INFO.state&&INFO.state.marker)$('sNew').src='/api/map/sheet.png?staged=true&t='+Date.now();
+}
+function preview(){const sea=seasonsSel()[0]||'Summer',z=$('ztile').value,st=encodeURIComponent(JSON.stringify(style()));
+ $('pOrig').src=`/api/map/tile.png?season=${sea}&tile=${z}&max=768`;$('pNew').src=`/api/map/tile.png?season=${sea}&tile=${z}&max=768&style=${st}`}
+async function poll(){const j=await api('/api/map/job');$('prog').hidden=false;$('prog').max=j.total||1;$('prog').value=j.done||0;
+ if(j.running){$('jobmsg').textContent=t('jobRun',{d:j.done||0,t:j.total||'?'});setTimeout(poll,1500);return}
+ $('stageMap').disabled=false;$('jobmsg').innerHTML=j.state==='fout'?`<span class="bad">${esc(t('jobErr',{e:tr(j.error)}))}</span>`:`<span class="ok">${esc(t('jobDone',{t:j.total}))}</span>`;load()}
+async function doInstall(what,un){
+ const base={what,seasons:what==='map'?seasonsSel():undefined};
+ try{const plan=await api(un?'/api/map/uninstall':'/api/map/install',{...base,dry_run:true});
+  const files=un?plan.results.flatMap(r=>r.files.filter(f=>f.action!=='none')):plan.results.flatMap(r=>r.files);
+  if(!files.length)return log([t('nothing')]);
+  const mb=(files.reduce((a,f)=>a+(f.size||0),0)/1e6).toFixed(1);
+  const run=(plan.game_running||plan.results.some(r=>r.game_running))?'\n\n'+t('running'):'';
+  if(!confirm((un?t('cRevert',{n:files.length}):t('cInstall',{n:files.length,mb}))+run+'\n\n'+files.slice(0,8).map(f=>'- '+f.target).join('\n')+(files.length>8?'\n…':'')))return;
+  const r=await api(un?'/api/map/uninstall':'/api/map/install',{...base,dry_run:false});
+  log(r.results.flatMap(x=>x.log||[]));load()}catch(e){log([e.message])}}
+$('preset').onchange=()=>{setPreset();preview()};SLIDERS.forEach(k=>$(k).oninput=vals);
+$('preview').onclick=preview;$('ztile').onchange=preview;
+$('reffile').onchange=async()=>{const f=$('reffile').files[0];REF=f?await upload(f):null;preview()};
+$('bigfile').onchange=async()=>{const f=$('bigfile').files[0];BIG=f?await upload(f):null};
+$('stageMap').onclick=async()=>{const body={...style(),seasons:seasonsSel()};if($('usebig').checked&&BIG)body.image=BIG;
+ try{$('stageMap').disabled=true;await api('/api/map/stage',body);poll()}catch(e){$('stageMap').disabled=false;$('jobmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('instMap').onclick=()=>doInstall('map');$('unMap').onclick=()=>doInstall('map',true);
+$('instCar').onclick=()=>doInstall('marker');$('unCar').onclick=()=>doInstall('marker',true);
+$('stageCar').onclick=async()=>{const src=document.querySelector('input[name=csrc]:checked').value;
+ const body={cell:+$('ccell').value,scale:+$('cscale').value,rotate:+$('crot').value,key_bg:$('ckey').checked};
+ try{if(src==='demo')body.color=$('ccolor').value;else if(src==='lib')body.lib=$('clib').value.trim();
+  else{const f=$('cfile').files[0];if(!f)throw new Error(t('cUpload')+'?');body.upload=await upload(f)}
+  await api('/api/map/marker/stage',body);$('sNew').src='/api/map/sheet.png?staged=true&t='+Date.now();log([t('carDone')])}catch(e){log([e.message])}};
+$('langsw').innerHTML=I18N.switcher();I18N.apply();I18N.onchange(load);
+load().then(preview);
+</script>
+</body></html>
