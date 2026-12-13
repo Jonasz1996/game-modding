@@ -82,7 +82,10 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   geheugen-injectie). **Eigen decals** (experimenteel, niet in-game getest): eigen afbeelding in plaats van een
   decal-textuur, als BC3 in een kopie van `Decals.zip` naar `mediapc/Livery/Decals.zip` plus regel in
   `zipmanifest.user.xml`; eerst back-up op de game-pc (en kopie van het manifest op de server), weigert als de game
-  draait, ook weer te verwijderen. Eigen vinyl groups en liveries staan in de save/online en zijn geen bestand.
+  draait, ook weer te verwijderen. **Decal-test**: zet een opvallend testbeeld op een decal om te zien of de game de
+  override laadt. Planner op maat: zijde van de auto, laaglimiet per zijde (3000 = aanname), gespiegelde kopie voor de
+  andere kant, overzicht en zip-export per zijde, checklistmodus (stap voor stap afvinken, voorbeeld tot de huidige laag).
+  Eigen vinyl groups en liveries staan in de versleutelde save/online en zijn geen bestand; dat legt de pagina ook uit.
   Test: `python tests/test_fh6_livery.py`.
 - **FH6 Onderdelen & tuning** (`plugins/fh6_parts.py`, `ui/fh6-parts.html`). **Velgen-wisselaar** (experimenteel,
   niet in-game getest): velg X krijgt het model van velg Y. Kopie van `media/Cars/_library/scene/wheels/<Y>.zip` met
