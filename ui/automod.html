@@ -168,7 +168,7 @@ async function search(){
     <td><button onclick="prev('${x.preview}')">▶</button></td>
     <td><button class="pri" onclick='useFreesound(${JSON.stringify(x).replace(/'/g,"&#39;")})'>→ bron</button></td></tr>`).join('')+'</tbody></table>';
 }
-function prev(u){au.pause();au.src=u;au.play()}
+function prev(u){au.pause();au.src=u;au.play().catch(()=>{})}
 async function useFreesound(x){
   say('preview ophalen…');
   const r=await fetch('/api/freesound/fetch',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -333,7 +333,7 @@ function playAt(t){
   au.pause();
   au.src=`/api/audio/stream?path=${encodeURIComponent(SRC)}`;
   au.currentTime=t;
-  au.play();
+  au.play().catch(()=>{});
 }
 function playSeg(s){
   CUR_SEG=s;
@@ -343,13 +343,13 @@ function playSeg(s){
   au.pause();
   au.src=`/api/audio/stream?path=${encodeURIComponent(SRC)}&start=${a}&end=${b}`;
   au.loop=$('loopChk').checked;
-  au.play();
+  au.play().catch(()=>{});
   updateTime();
 }
 function playFull(){
   CUR_SEG='full';
   au.pause();au.src=`/api/audio/stream?path=${encodeURIComponent(SRC)}`;
-  au.loop=false;au.play();
+  au.loop=false;au.play().catch(()=>{});
 }
 function stopAudio(){au.pause();au.currentTime=0}
 au.addEventListener('timeupdate',()=>{

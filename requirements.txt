@@ -6,3 +6,4 @@ scipy
 requests
 smbprotocol
 yt-dlp
+pillow

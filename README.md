@@ -44,6 +44,16 @@ ModLab bundelt Jonas' modding-tools achter één webpagina:
   versie in `mediapc/`), versleutelde bestanden worden alleen als 'niet leesbaar' getoond. Vóór elke schrijfactie een
   back-up met sha256 in `ModLab-backups/instellingen/<stempel>/`, herstel per back-up. Weigert als de game draait.
   Test: `python tests/test_fh6_settings.py`.
+- **FH6 Paint jobs** (`plugins/fh6_livery.py`, `plugins/fh6_livery_format.py`, `plugins/fh6_livery_planner.py`,
+  `ui/fh6-livery.html`): leest via de game-bron de onversleutelde zips in `media/Livery` (Grub-bundles).
+  **Bibliotheek**: alle vinyl-vormen (`Vinyls.zip`, 2D-meshes → SVG, per set, eigen kleur) en decals (`Decals.zip`,
+  BC7-texturen → PNG), te downloaden. **Vinyl-planner**: afbeelding → ellipsen/rechthoeken (zoals geometrize), met
+  voorbeeld, CSV-stappenlijst om in de editor na te bouwen en geometrize-JSON; zet niets in de draaiende game (geen
+  geheugen-injectie). **Eigen decals** (experimenteel, niet in-game getest): eigen afbeelding in plaats van een
+  decal-textuur, als BC3 in een kopie van `Decals.zip` naar `mediapc/Livery/Decals.zip` plus regel in
+  `zipmanifest.user.xml`; eerst back-up op de game-pc (en kopie van het manifest op de server), weigert als de game
+  draait, ook weer te verwijderen. Eigen vinyl groups en liveries staan in de save/online en zijn geen bestand.
+  Test: `python tests/test_fh6_livery.py`.
 - **ReShade** (`plugins/reshade.py`): preset-builder met INI-editor en bestandsbeheer.
 - **Audio-bibliotheek**: originele en gemodde bestanden naast elkaar bewaren en vergelijken.
 
@@ -78,6 +88,7 @@ Gewone zip-methodes (Stored, Deflate, Deflate64, BZip2, LZMA, Zstandard) worden 
 │   ├── fh6_handling_overview.py  # per auto: eigen car-zips/motor-xml's in mediapc (alleen lezen)
 │   ├── fh6_tuning.py       # tuning-blad per auto uit de telemetrie (geen game-bestanden)
 │   ├── fh6_settings.py     # game-instellingen: grafisch menu/FOV, weer, tijd, rendering (met back-up)
+│   ├── fh6_livery*.py      # paint jobs: bibliotheek (Grub-bundles), vinyl-planner, eigen decals
 │   └── reshade.py
 ├── ui/                 # statische frontend (fh6-audio.html is de hoofdpagina voor audio)
 ├── vendor/fh6synth/    # CLI-tool, in de container gekopieerd naar /app/tools/fh6synth

@@ -176,7 +176,7 @@ async function backups(){
  catch(e){$('bak').innerHTML=`<tr><td colspan="6" class="bad">${esc(e.message)}</td></tr>`}}
 async function restoreBak(id){
  if(!confirm(`De auto-xml's van back-up ${id} terugzetten in de game?`))return;
- try{const r=await api('/api/game/restore',{id});await rescan(`Teruggezet: ${r.actions.length} acties.`);backups()}catch(e){alert(e.message)}}
+ try{const r=await api('/api/game/restore',{id});await rescan(`Teruggezet: ${r.summary||r.actions.length+' acties'}.`);backups()}catch(e){alert(e.message)}}
 async function rescan(prefix){
  // na terugzetten klopt de autolijst niet meer: opnieuw scannen zodat 'nu' weer de game-stand is
  msg('applyOut',esc(prefix)+' Autolijst opnieuw scannen…');

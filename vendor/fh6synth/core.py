@@ -247,16 +247,43 @@ class Channel:
         self.txt = {}
 
     # -- analyse van een sweep
-    def _sweep(self, key):
-        c = self.cfg[key]
+    def _segment_src(self, c, label):
+        """Audio + granulegrenzen van een sweep-bron. c: {'sweep', 'rpm_start', 'rpm_end', optioneel 'start_s',
+        'end_s', 'guide' ({'t', 'r'}: curve uit de webinterface), 'segment' ('auto' | 'old' | 'curve')}.
+        'auto' (standaard): cycli langs de toerentalcurve (meegestuurd of opnieuw met curve2) en de oude methode
+        allebei proberen, de beste houden (rpmtrack.segment_auto). 'old' = alleen de oude analysis.segment."""
         x = load_audio(c['sweep'], c.get('start_s'), c.get('end_s'))
         r0, r1 = c['rpm_start'], c['rpm_end']
-        self.log(f'  [{self.ch} {key}] sweep {len(x)/SR:.1f}s, cyclusdetectie {r0}->{r1} rpm, {self.cyl} cil.')
-        offs, sc = an.segment(x, r0, r1, cylinders=self.cyl, verbose=c.get('verbose', False))
+        how = c.get('segment', 'auto')
+        g = c.get('guide')
+        self.log(f'  [{self.ch} {label}] sweep {len(x)/SR:.1f}s, cyclusdetectie {r0}->{r1} rpm, {self.cyl} cil.'
+                 + (', met curve uit de webinterface' if g and how != 'old' else ''))
+        if how == 'old':
+            offs, sc = an.segment(x, r0, r1, cylinders=self.cyl, verbose=c.get('verbose', False))
+            weak, mode, note = an.segment.weak, an.segment.mode, ''
+        else:
+            import rpmtrack
+            guide = (g['t'], g['r']) if isinstance(g, dict) and g.get('t') else None
+            offs, sc, inf = rpmtrack.segment_auto(x, self.cyl, r0, r1, guide=guide, compare=(how != 'curve'))
+            weak, mode = inf['weak'], inf['mode']
+            alt = [f"{d['mode']} ncc {d['ncc']:.2f}" for d in inf['candidates'] if d['mode'] != mode]
+            note = (f', vergeleken met {", ".join(alt)}' if alt else '') + (f' ({inf["note"]})' if inf.get('note') else '')
+            if inf.get('scale', 1.0) != 1.0:
+                note += f', curve x{inf["scale"]:g} geschaald naar de opgegeven rpm'
         L = np.diff(offs)
         self.log(f'     {len(L)} granules, {an.len_to_rpm(L[0]):.0f}->{an.len_to_rpm(L[-1]):.0f} rpm, '
-                 f'NCC gem. {np.mean(sc):.2f}, onzeker {an.segment.weak}, methode {an.segment.mode}')
+                 f'NCC gem. {np.mean(sc):.2f}, onzeker {weak}, methode {mode}{note}')
+        try:
+            import rpmtrack
+            for w in rpmtrack.audio_quality(x).get('warnings', []):
+                if 'clipt' in w:  # de andere waarschuwingen gaan over de herkenning, die staat hierboven al
+                    self.log(f'     ! {w}')
+        except Exception:
+            pass
         return x, offs
+
+    def _sweep(self, key):
+        return self._segment_src(self.cfg[key], key)
 
     def _steady(self, path, rpm, start=None, end=None):
         x = load_audio(path, start, end)
@@ -320,8 +347,16 @@ class Channel:
             for r, path in c.get('loops_from', {}).items():  # constante opnames vullen de pool aan
                 sx, so, _ = self._steady(path, int(r))
                 extra.append((sx - np.mean(sx), so))
+            for i, e in enumerate(c.get('extra_sweeps') or [], 1):  # andere Acc/Dec-stukken: meer verschillende cycli
+                try:
+                    sx, so = self._segment_src(e, f'{key} extra {i}')
+                except Exception as err:
+                    self.log(f'     ! extra {key}-stuk {i} overgeslagen: {err}')
+                    continue
+                extra.append((sx - np.mean(sx), so))
             groups[key] = {'x': x - np.mean(x), 'offs': offs, 'extra': extra,
-                           'loops': [(r, int(cyc_over.get(r) or default_cycles(r, lo, hi))) for r in rpms]}
+                           'loops': [(r, int(cyc_over.get(r) or default_cycles(r, lo, hi))) for r in rpms],
+                           'decl': (c.get('rpm_start'), c.get('rpm_end'))}
         idle = self.cfg.get('Idle')
         idl = None
         if idle:

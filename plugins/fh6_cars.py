@@ -179,7 +179,11 @@ class SmbFS(GameFS):
                 continue
             try:
                 d = e.is_dir()
-                out.append(Entry(e.name, d, 0 if d else e.stat().st_size))
+                # grootte staat al in het mapoverzicht (end_of_file); e.stat() kost per bestand een extra
+                # SMB-rondreis: bij mediapc/Cars met 700+ zips was dat ruim 10 s
+                info = getattr(e, "smb_info", None)
+                size = 0 if d else (int(info.end_of_file) if info is not None else e.stat().st_size)
+                out.append(Entry(e.name, d, size))
             except OSError:
                 continue
         return sorted(out, key=lambda e: e.name.lower())
@@ -758,6 +762,32 @@ def register(app, C, carindex, fsmod):
     C.share_fs = share_fs
     C.game_path = lambda: "/".join(_parts(load_cfg().get("game_path", "")))
 
+    CHANNEL_NAMES = {"Exh": "uitlaat (Exhaust)", "Eng": "motor (Engine)", "Int": "inlaat (Intake)"}
+
+    def install_effect(jid):
+        """Wat de build in de auto-xml verandert, in gewone woorden (welk kanaal, welke levels, welke motor)."""
+        try:
+            cfg = json.loads((C.JOBS / jid / "cfg" / "config.json").read_text())
+        except (OSError, ValueError):
+            return None
+        car = cfg.get("car") or {}
+        if not car.get("engine_xml") or not cfg.get("name"):
+            return None
+        levels = [lv for lv in (car.get("levels") or ["Stock", "Street", "Sport", "Race"])
+                  if lv in ("Stock", "Street", "Sport", "Race")]
+        parts = [p for p in (cfg.get("channels") or {}) if p in CHANNEL_NAMES]
+        if not parts or not levels:
+            return None
+        lv = (f"alle {len(levels)} levels ({', '.join(levels)})" if len(levels) == 4
+              else ("level " if len(levels) == 1 else "levels ") + ", ".join(levels))
+        what = "; ".join(f"{CHANNEL_NAMES[p]} -> {cfg['name']}_{p}" for p in parts)
+        txt = f"{car['engine_xml']}: {what}, op {lv}."
+        if any(x in levels for x in ("Sport", "Race")):
+            txt += " Ook de Sport- en Race-upgrades in de game krijgen dit geluid." if {"Sport", "Race"} <= set(levels) \
+                else f" Ook de {' en '.join(x for x in ('Sport', 'Race') if x in levels)}-upgrade krijgt dit geluid."
+        return {"text": txt, "levels": levels, "parts": parts, "car_xml": car["engine_xml"],
+                "vehicle": cfg.get("vehicle"), "engine": cfg["name"]}
+
     @app.post("/api/game/install")
     def game_install(body: dict):
         """Schrijf de bestanden van een build naar <game>/mediapc/Audio/{EngineSynth,ModularCars}.
@@ -797,8 +827,9 @@ def register(app, C, carindex, fsmod):
             view.append({"rel": MANIFEST, "target": mf["target"], "exists": True, "size": len(mf["new"]),
                          "old_size": len(mf["raw"]),
                          "note": (f"{mf['added']} zip(s) toevoegen, {mf['changed']} bijwerken" if todo else "al correct, ongewijzigd")})
+        effect = install_effect(str(body.get("job_id") or ""))
         if dry:
-            return {"dry_run": True, "source": fs.desc, "files": view, "manifest_note": mf_note}
+            return {"dry_run": True, "source": fs.desc, "files": view, "manifest_note": mf_note, "effect": effect}
         stamp = time.strftime("%Y%m%d_%H%M%S")
         bdir = BACKUPS / stamp
         (bdir / "files").mkdir(parents=True, exist_ok=True)
@@ -831,7 +862,7 @@ def register(app, C, carindex, fsmod):
             raise fs_error(e)
         (bdir / "manifest.json").write_text(json.dumps(manifest, indent=1))
         return {"dry_run": False, "backup": stamp, "files": view, "source": fs.desc, "manifest_note": mf_note,
-                "written": len(manifest["written"]) + len(manifest["added"])}
+                "written": len(manifest["written"]) + len(manifest["added"]), "effect": effect}
 
     def read_manifest(bid):
         if not re.fullmatch(r"\d{8}_\d{6}", bid or ""):
@@ -876,7 +907,27 @@ def register(app, C, carindex, fsmod):
             raise fs_error(e)
         man["restored"] = time.time()
         (bdir / "manifest.json").write_text(json.dumps(man, indent=1))
-        return {"restored": True, "actions": done}
+        back = [a[len("terug: "):] for a in done if a.startswith("terug: ")]
+        gone = [a[len("verwijderd: "):] for a in done if a.startswith("verwijderd: ")]
+        baks = [g for g in gone if g.lower().endswith(".bak")]
+        return {"restored": True, "actions": done, "files_restored": len(back),
+                "files_removed": len(gone) - len(baks), "bak_removed": len(baks), "summary": restore_summary(back, gone)}
+
+    def restore_summary(back, gone):
+        """'1 bestand teruggezet (…-Engine.xml), .bak opgeruimd' i.p.v. '2 acties'."""
+        baks = [g for g in gone if g.lower().endswith(".bak")]
+        new = [g for g in gone if not g.lower().endswith(".bak")]
+        name = lambda p: p.rsplit("/", 1)[-1]
+        parts = []
+        if back:
+            parts.append(f"{len(back)} bestand{'en' if len(back) != 1 else ''} teruggezet naar de vorige versie"
+                         + (f" ({', '.join(name(b) for b in back[:3])}{', …' if len(back) > 3 else ''})" if back else ""))
+        if new:
+            parts.append(f"{len(new)} toegevoegd bestand{'en' if len(new) != 1 else ''} verwijderd"
+                         + f" ({', '.join(name(n) for n in new[:3])}{', …' if len(new) > 3 else ''})")
+        if baks:
+            parts.append(f"{len(baks)} .bak-kopie{'ën' if len(baks) != 1 else ''} opgeruimd")
+        return "; ".join(parts) or "niets te doen (alles stond al terug)"
 
     def ALLOWED_REAL(man):
         # mappen in de back-up kunnen met andere hoofdletters zijn opgeslagen: vergelijk hoofdletterongevoelig

@@ -123,12 +123,12 @@ async function wave(i){const r=R[i];try{
  await one(aud(r,'orig'),'#ff7a3c',r.has_patch?0:9);
  if(r.has_patch)await one(aud(r,'patch'),'#6cc24a',18);ac.close()}catch(e){}}
 function stopAll(){if(cur){cur.pause();cur=null}}
-function play(i){stopAll();cur=new Audio(aud(R[i]));cur.loop=$('loop').checked;cur.play()}
+function play(i){stopAll();cur=new Audio(aud(R[i]));cur.loop=$('loop').checked;cur.play().catch(()=>{})}
 async function ab(i){stopAll();for(const s of['orig','patch']){
- await new Promise(res=>{const a=new Audio(aud(R[i],s));cur=a;a.onended=res;a.onerror=res;a.play()});
+ await new Promise(res=>{const a=new Audio(aud(R[i],s));cur=a;a.onended=res;a.onerror=res;a.play().catch(()=>res())});
  await new Promise(r=>setTimeout(r,220))}}
 async function ramp(g){stopAll();const s=R.filter(r=>r.group===g&&r.rpm&&r.playable).sort((a,b)=>a.rpm-b.rpm);
- for(const r of s){say(`${g} ${r.rpm} rpm`);await new Promise(res=>{const a=new Audio(aud(r));cur=a;a.onended=res;a.onerror=res;a.play()})}say('klaar')}
+ for(const r of s){say(`${g} ${r.rpm} rpm`);await new Promise(res=>{const a=new Audio(aud(r));cur=a;a.onended=res;a.onerror=res;a.play().catch(()=>res())})}say('klaar')}
 async function fx(i,ops){const r=R[i];
  const res=await fetch(`/api/banks/${B.id}/fix`,{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({name:r.name,src:r.has_patch?'patch':'orig',ops})});
@@ -159,10 +159,10 @@ function spec(g,i){const c=$(`sp_${g}_${i}`);if(!c)return;const x=c.getContext('
   r.bands.forEach((v,k)=>{const px=k/(r.bands.length-1)*198+1,py=45-Math.min(44,v*70);k?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()};
  line(rs[i-1],'#6a6480',1);line(rs[i+1],'#6cc24a',1);line(rs[i],'#ff7a3c',2)}
 function playIdx(g,i){const rs=R.filter(r=>r.group===g&&r.rpm).sort((a,b)=>a.rpm-b.rpm);stopAll();
- cur=new Audio(aud(rs[i]));cur.loop=$('loop').checked;cur.play()}
+ cur=new Audio(aud(rs[i]));cur.loop=$('loop').checked;cur.play().catch(()=>{})}
 async function trio(g,i){const rs=R.filter(r=>r.group===g&&r.rpm).sort((a,b)=>a.rpm-b.rpm);stopAll();
  for(const j of[i-1,i,i+1]){const r=rs[j];if(!r)continue;say(`${r.rpm} rpm — ${r.name}`);
-  await new Promise(res=>{const a=new Audio(aud(r));cur=a;a.onended=res;a.onerror=res;a.play()});
+  await new Promise(res=>{const a=new Audio(aud(r));cur=a;a.onended=res;a.onerror=res;a.play().catch(()=>res())});
   await new Promise(r=>setTimeout(r,220))}say('klaar')}
 banks();
 </script></html>
