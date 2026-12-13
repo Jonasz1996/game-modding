@@ -124,6 +124,12 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   (`POST /api/branding/library/upload {"upload": pad}`) werkt alleen een pad **in de container onder `/data`**, zoals
   `POST /api/uploads` het teruggeeft; een pad op de host of de game-pc wordt geweigerd met die uitleg.
   Test: `python tests/test_fh6_branding.py`.
+- **FH6 Lichten** (`plugins/fh6_lights.py`, `fh6_lights_build.py`, `ui/fh6-lights.html`): lichtregeling voor alle
+  auto's via `Cars/_library/DefaultLightControllers.xml` (plat XML): helderheid per lampgroep, LED/gloeilamp (slew),
+  knippertempo, noodremlicht (afstellen, uit, of op alle remlichten). Eigen kopie in `mediapc/Cars/_library/` vanuit een
+  basis, back-ups in `ModLab-backups/lichten/`, weigert als de game draait. Ook "licht-mod uit een zip" (ongewijzigd).
+  Lichtkleur per auto staat niet hier maar in de auto-zip (`LightPresets.bin`, modelbins).
+  Test: `python tests/test_fh6_lights.py` (optioneel `FH6_LIGHTCONTROLLERS=<pad>` voor het echte bestand).
 - **Weergod** (`plugins/fh6_weergod.py`, `fh6_weergod_build.py`, `fh6_ppr.py`, `ui/fh6-weergod.html`): FH6-weer
   aanpassen via `mediapc/Weather/WeatherManager.ppr` (binair, niet versleuteld; lezer/schrijver in `fh6_ppr.py`) en
   `StormEffects.xml`: zichtbare bliksemschichten, onweer/regen/wind, weertype-kansen per seizoen en speciale stormen
