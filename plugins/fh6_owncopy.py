@@ -59,6 +59,35 @@ def copy_name(code, channel, first_level):
     return f"{code}{LETTER[first_level]}_{SFX[channel]}"
 
 
+def own_base(code, levels):
+    """Basisnaam (zonder kanaal) voor 'Bouw naar eigen kopie': autocode + letter van het eerste gekozen level.
+    BMW_M3_21 + [Sport, Race] -> BMW_M3_21S; [Stock, ...] -> BMW_M3_21."""
+    lv = [x for x in LEVELS if x in (levels or LEVELS)]
+    if not lv:
+        raise ValueError("geen geldig level")
+    return copy_name(code, "Exhaust", lv[0])[:-len("_Exh")]
+
+
+def is_own_name(code, name):
+    """Hoort deze banknaam bij de eigen-kopie-naamgeving van deze auto? (<code>[T|S|R]_<Eng|Exh|Int>)"""
+    return bool(re.fullmatch(re.escape(code) + r"[TSR]?_(Eng|Exh|Int)", name or "", re.I))
+
+
+def rebuild_parts(car):
+    """Zelfde 'parts'-lijst als fh6_cars.build_record, uit de kanaalvelden (na het omzetten naar eigen kopieën)."""
+    parts = {}
+    for ch in CHANNELS:
+        for lv in LEVELS:
+            eng = car.get(f"{ch}_{lv}") or ""
+            if eng:
+                e = parts.setdefault(eng, {"name": eng, "channels": [], "levels": []})
+                if ch not in e["channels"]:
+                    e["channels"].append(ch)
+                if lv not in e["levels"]:
+                    e["levels"].append(lv)
+    return list(parts.values())
+
+
 def bank_groups(car):
     """[(kanaal, bank, [levels])] in vaste volgorde; lege waarden overgeslagen."""
     out = []
@@ -240,6 +269,21 @@ def register(app, C):
         inc = bool(body.get("include_encrypted"))
         return d, [plan_car(c, d.get("engsynth") or {}, created.keys(), inc) for c in sel]
 
+    C.owncopy_created = lambda: {k.lower() for k in load_created()}
+
+    def register_build(names, job, car):
+        """Een build die naar eigen-kopienamen schrijft (Bouw naar eigen kopie): die namen tellen voortaan als
+        door ModLab gemaakt, zodat Eigen kopie per auto ze herkent en niet als 'naam bestaat al' weigert."""
+        with lock:
+            c = load_created()
+            for n in names:
+                c[n.lower()] = {"from": f"build {job}", "method": "build", "car": car, "when": time.time()}
+            save_created(c)
+
+    C.owncopy_register = register_build
+    C.owncopy_base = own_base
+    C.owncopy_is_own = is_own_name
+
     @app.post("/api/owncopy/preview")
     def preview(body: dict):
         d, plans = make_plans(body)
@@ -390,6 +434,7 @@ def register(app, C):
                 if r:
                     r.update(p["changes"])
                     r["source"], r["xml_rel"] = "mediapc", dst
+                    r["parts"] = rebuild_parts(r)   # FH6 Audio (auto kiezen) leest 'parts': anders oude bank tot rescan
                 for b in p["banks"]:
                     if b["action"] in ("kloon", "kopie"):
                         size = (created.get(b["target"].lower()) or {}).get("size", 0)

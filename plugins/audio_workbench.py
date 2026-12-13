@@ -720,12 +720,42 @@ def register(app, C):
         tail = re.sub(r"[^A-Za-z0-9]+", "_", str(vehicle or "")).strip("_") or "Auto"
         return f"{prefix}_{tail}_Mod_1"[:60]
 
-    def check_name(name, cyl=None, avoid=(), code="Exh"):
-        """Controleer een motornaam (zonder kanaalsuffix). -> (problems, warnings, parsed)."""
+    def own_name_problems(name, vehicle, levels):
+        """'Bouw naar eigen kopie': de naam moet <autocode>[T|S|R] zijn (eerste gekozen level) en mag geen originele
+        game-bank zijn die niet door ModLab gemaakt is. -> (expected, problems, notes)"""
+        base = getattr(C, "owncopy_base", None)
+        if not base:
+            return None, ["Eigen kopie per auto is niet geladen."], []
+        try:
+            expected = base(str(vehicle or ""), levels)
+        except ValueError as e:
+            return None, [f"Bouw naar eigen kopie: {e}"], []
+        problems, notes = [], []
+        if name != expected:
+            problems.append(f"Bij 'Bouw naar eigen kopie' is de naam {expected} (autocode + letter van het eerste level: "
+                            "Stock/Street geen letter, Sport S, Race R).")
+        exists = getattr(C, "engine_exists", None)
+        created = C.owncopy_created() if getattr(C, "owncopy_created", None) else set()
+        for p_ in PART_CODES:
+            n_ = f"{expected}_{p_}"
+            if exists and exists(n_):
+                if n_.lower() in created:
+                    notes.append(f"vervangt de inhoud van eigen kopie {n_} (met back-up)")
+                else:
+                    problems.append(f"{n_} bestaat al in de game en is niet door ModLab gemaakt: kies andere levels.")
+        return expected, problems, notes
+
+    def check_name(name, cyl=None, avoid=(), code="Exh", own=False):
+        """Controleer een motornaam (zonder kanaalsuffix). -> (problems, warnings, parsed).
+        own=True: naam volgens Eigen kopie per auto (<autocode>[T|S|R]); de G_<indeling>-vorm is dan niet nodig."""
         name, problems, warnings = str(name or "").strip(), [], []
         parsed = {}
         if not name:
             return ["Vul een naam in."], warnings, parsed
+        if own:
+            if not re.fullmatch(r"[A-Za-z0-9_]{1,60}", name):
+                problems.append("Alleen letters, cijfers en _ (max. 60 tekens).")
+            return problems, warnings, parsed
         if CHANNEL_SUFFIX.search(name):
             problems.append("Laat het kanaal weg (_Exh/_Eng/_Int): dat wordt automatisch toegevoegd.")
         if re.search(r"\s", name):
@@ -757,7 +787,7 @@ def register(app, C):
 
     @app.get("/api/workbench/name-check")
     def wb_name_check(name: str = "", vehicle: str = "", bank_id: str = "", cyl: int = 0, part: str = "",
-                      parts: str = ""):
+                      parts: str = "", own: int = 0, levels: str = ""):
         """parts: alle aangevinkte onderdelen (komma's), zodat 'Maakt:' ook de Eng/Int-bestanden noemt."""
         exhaust, avoid, rcyl, code = "", [], cyl or None, part if part in PART_CODES else ""
         if re.fullmatch(r"[0-9a-f]{12}", bank_id or "") and (BANKS / bank_id / "meta.json").is_file():
@@ -773,15 +803,23 @@ def register(app, C):
         exists = getattr(C, "engine_exists", None)
         if exists and name and exists(name):
             avoid.append(name)
-        problems, warnings, parsed = check_name(name, rcyl, avoid, code)
+        lv = [x for x in str(levels or "").split(",") if x in ("Stock", "Street", "Sport", "Race")] or None
+        own_name, own_notes = None, []
+        if own:
+            problems, warnings, parsed = check_name(name, rcyl, avoid, code, own=True)
+            own_name, p2, own_notes = own_name_problems((name or "").strip(), vehicle, lv)
+            problems += p2
+            warnings += own_notes
+        else:
+            problems, warnings, parsed = check_name(name, rcyl, avoid, code)
         base = (name or "").strip()
         all_parts = [code] + [p_ for p_ in PART_CODES if p_ != code and p_ in str(parts or "").split(",")]
         # hoort de naam bij deze auto? (de webinterface vervangt een naam van een vorige auto door het voorstel)
         tail = re.sub(r"[^A-Za-z0-9]+", "_", str(vehicle or "")).strip("_").lower()
         for_vehicle = (tail in base.lower()) if (tail and base) else None
         return {"valid": not problems, "problems": problems, "warnings": warnings, "parsed": parsed,
-                "for_vehicle": for_vehicle,
-                "suggestion": suggest_engine_name(vehicle, exhaust),
+                "for_vehicle": True if own else for_vehicle,
+                "suggestion": own_name or suggest_engine_name(vehicle, exhaust), "own": bool(own), "own_name": own_name,
                 "part": code, "parts": all_parts,
                 "files": [f"{base}_{p_}.{ext}" for p_ in all_parts for ext in ("zip", "xml")] if not problems else [],
                 "car_xml": (re.sub(r"[^A-Za-z0-9._-]+", "_", vehicle) + "-Engine.xml") if vehicle else None}
@@ -1342,7 +1380,12 @@ def register(app, C):
     @app.post("/api/workbench/build")
     async def wb_build(body: dict):
         name = (body.get("name") or "").strip()
-        problems, _w, _p = check_name(name, code=str(body.get("part") or "Exh") if body.get("part") in PART_CODES else "Exh")
+        own = bool(body.get("own_copy"))
+        problems, _w, _p = check_name(name, code=str(body.get("part") or "Exh") if body.get("part") in PART_CODES else "Exh",
+                                      own=own)
+        if own and not problems:
+            _e, p2, _n = own_name_problems(name, body.get("vehicle"), body.get("levels"))
+            problems += p2
         if problems:
             raise HTTPException(400, "Motornaam: " + " ".join(problems))
         reference_id = body.get("reference_id")
@@ -1512,6 +1555,8 @@ def register(app, C):
         channel["min_rpm"] = None
         config = {"name": name, "cylinders": cyl, "peak_db": float(body.get("peak_db", -3)),
                   "out": "out", "channels": channels_cfg, "main_part": part}
+        if own:
+            config["own_copy"] = True   # naam volgens Eigen kopie per auto: installeren meldt dat en registreert de namen
         engine_template = asset_root / "engine_xml.xml"
         car_template = asset_root / "car_xml.xml"
         if not engine_template.is_file() or not car_template.is_file():
