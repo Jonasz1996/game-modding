@@ -164,6 +164,24 @@ with C.db() as c:
         exit_code INTEGER, created REAL)""")
 
 
+def mark_orphaned_jobs():
+    """Jobs die bij het starten nog op 'queued' of 'running' staan, draaien niet meer (de taak zat in het geheugen van
+    het vorige proces, bv. vóór een herstart of docker compose up). Zet ze op 'interrupted' i.p.v. eeuwig 'queued'."""
+    with closing(C.db()) as c, c:
+        rows = [r["id"] for r in c.execute("SELECT id FROM jobs WHERE status IN ('queued','running')")]
+        c.execute("UPDATE jobs SET status='interrupted', exit_code=-2 WHERE status IN ('queued','running')")
+    for jid in rows:
+        try:
+            with (JOBS / jid / "log.txt").open("a") as f:
+                f.write("\n[modlab] onderbroken: de server is herstart terwijl deze job nog niet klaar was. Start hem opnieuw.\n")
+        except OSError:
+            pass
+    return rows
+
+
+mark_orphaned_jobs()
+
+
 @app.get("/favicon.ico")
 def favicon():
     return Response(status_code=204)

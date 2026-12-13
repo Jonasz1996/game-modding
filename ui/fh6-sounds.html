@@ -127,7 +127,7 @@ const msg=(id,t,cls='muted')=>{$(id).className='status '+cls;$(id).innerHTML=t};
 async function load(){
  try{S=await api('/api/sounds/state')}catch(e){$('info').innerHTML=`<span class="bad">${esc(e.message)}</span>`;$('rows').innerHTML='';return}
  const types=Object.entries(S.types).map(([t,n])=>`<span class="pill">${esc(t)}: ${n}</span>`).join(' ');
- $('info').innerHTML=`<b>${S.cars.length} auto's</b> · ${S.changed_cars} met een wijziging t.o.v. de game · bron ${esc(S.source||'')} · gescand ${S.scanned?new Date(S.scanned*1000).toLocaleString():'?'} · ${S.extra_xmls} extra xml's uit uploads/cars<div class="row" style="margin-top:6px">${types}</div>`;
+ $('info').innerHTML=`<b>${S.cars.length} auto's</b> · ${S.changed_cars} met een wijziging t.o.v. de game · bron ${esc(S.source||'')} · gescand ${S.scanned?I18N.date(S.scanned):'?'} · ${S.extra_xmls} extra xml's uit uploads/cars<div class="row" style="margin-top:6px">${types}</div>`;
  $('seed').value=S.seed;document.querySelectorAll('.lv').forEach(x=>x.checked=S.levels.includes(x.value));$('allSynth').checked=S.all_synth;
  for(const sel of [$('onlyType'),$('fType')]){const v=sel.value;sel.length=1;Object.keys(S.types).forEach(t=>sel.add(new Option(t,t)));sel.value=v}
  render();if(cur)edit(cur)}

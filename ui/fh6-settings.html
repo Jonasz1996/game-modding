@@ -337,7 +337,7 @@ function renderFile(k){
 let BAK=null;
 async function loadBackups(cached){
  try{if(!cached||!BAK)BAK=await api('/api/settings/backups');
-  $('bakBody').innerHTML=BAK.map(b=>`<tr><td>${new Date(b.created*1000).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE')}</td><td>${esc(b.label)}${b.restores.length?` <small>(${T('restored',{n:b.restores.length})})</small>`:''}</td>
+  $('bakBody').innerHTML=BAK.map(b=>`<tr><td>${I18N.date(b.created)}</td><td>${esc(b.label)}${b.restores.length?` <small>(${T('restored',{n:b.restores.length})})</small>`:''}</td>
    <td><small>${b.files.map(esc).join('<br>')}${b.absent.length?'<br>'+T('newFile')+': '+b.absent.map(esc).join('<br>'):''}</small></td><td><button onclick="restore('${esc(b.id)}')">${T('restore')}</button></td></tr>`).join('')||`<tr><td colspan="4" class="muted">${T('noBackups')}</td></tr>`;
  }catch(e){alertMsg('bakMsg',e)}
 }
