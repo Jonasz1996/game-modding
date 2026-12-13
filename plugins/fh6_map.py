@@ -478,10 +478,19 @@ def register(app, C):
             done = set(st.get("orig_backup_srcs", []))
             todo = [s for s in srcs if s not in done]
             if todo:
-                if not getattr(C, "backup_to_game", None):
-                    raise HTTPException(503, "Back-up alles is niet geladen: ModLab installeert niets zonder back-up")
-                real = [f.find(s) or s for s in todo]
-                orig_backup = C.backup_to_game(real, "kaart: originele bestanden vóór FH6 Kaart")["id"]
+                # media/ wordt nooit aangepast, maar Jonas wil de originele kaart apart bewaard: kopie op de server
+                # (de back-up op de game-pc neemt alleen mediapc-bestanden)
+                orig_backup = time.strftime("%Y%m%d_%H%M%S")
+                for src in todo:
+                    real = f.find(src)
+                    if not real:
+                        raise HTTPException(404, f"{src} niet gevonden in de game-map")
+                    dst = root / "originals" / orig_backup / src
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    data = f.read_bytes(real)
+                    if len(data) != f.size(real):
+                        raise HTTPException(502, f"back-up van {src} onvolledig")
+                    dst.write_bytes(data)
                 st["orig_backup_srcs"] = sorted(done | set(todo))
                 st.setdefault("orig_backups", []).append({"id": orig_backup, "srcs": todo, "when": time.time()})
                 save_state(st)

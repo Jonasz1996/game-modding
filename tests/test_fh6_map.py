@@ -155,6 +155,8 @@ def main():
 
         @staticmethod
         def backup_to_game(rels, label):
+            if any(not str(r).startswith("mediapc/") for r in rels):     # zoals de echte Back-up alles
+                raise AssertionError(f"gerichte back-up alleen voor mediapc: {rels}")
             backups.append({"label": label, "rels": list(rels)})
             return {"id": f"2026_{len(backups)}", "where": "game-pc"}
 
@@ -209,8 +211,8 @@ def main():
     r = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"], "dry_run": False}).json()
     out = game / "mediapc/UI/Textures/Data_Bound/Map_Brio_Summer"
     check(len(list(out.glob("*.swatchbin"))) == 85 and r["backups"], "85 tegels in mediapc, met back-up")
-    check(r["orig_backup"] and any("originele" in b["label"] and any("Map_Brio_Summer.zip" in x for x in b["rels"])
-                                   for b in backups), "eerst back-up van de originele kaart-zip")
+    ob = data / "map" / "originals" / r["orig_backup"] / "media/UI/Textures/Data_Bound/Map_Brio_Summer.zip"
+    check(ob.is_file() and ob.read_bytes() == orig_zip, "eerst back-up van de originele kaart-zip (op de server)")
     st = cl.get("/api/map/info").json()["parts"]
     check(st["map"] == {"staged": ["Summer"], "installed": ["Summer"]}, "status: kaart klaargezet en geïnstalleerd")
     t = T.parse((out / "2-1-3.swatchbin").read_bytes())
@@ -254,7 +256,7 @@ def main():
     n = len(backups)
     r = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"], "dry_run": False}).json()
     check(len(list(out.glob("*.swatchbin"))) == 85 and not r["orig_backup"], "met één klik weer aan, zonder opnieuw te bouwen")
-    check(len(backups) == n + 1, "originelen maar één keer geback-upt")
+    check(len(list((data / "map" / "originals").iterdir())) == 1, "originelen maar één keer geback-upt")
     print("\nalle FH6 Kaart-tests geslaagd")
 
 
