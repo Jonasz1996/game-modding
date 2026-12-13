@@ -26,6 +26,7 @@ import re
 import threading
 import time
 import zipfile
+from contextlib import nullcontext
 
 from fastapi import HTTPException
 from fastapi.responses import Response
@@ -104,6 +105,8 @@ def register(app, C):
     # ------------------------------------------------------------------ AI-opschaling (aparte container)
     def ai_url():
         u = (load_json(cfg_file, {}).get("upscale_url") or os.environ.get("MODLAB_UPSCALE_URL", "")).strip()
+        if not u and getattr(C, "ai", None):  # anders de worker van de AI-assistent (beheer op /ai.html)
+            u = C.ai.worker_url()
         return u.rstrip("/")
 
     def ai_health(url):
@@ -127,9 +130,13 @@ def register(app, C):
         import requests
         buf = io.BytesIO()
         img.convert("RGB").save(buf, "PNG")
+        gate = C.ai.gpu_gate("textures") if getattr(C, "ai", None) else nullcontext()
         try:
-            r = requests.post(url + "/upscale", files={"image": ("in.png", buf.getvalue(), "image/png")},
-                              data={"scale": str(scale)}, timeout=900)
+            with gate:  # zelfde GPU-venster en wachtrij-slot als de AI-assistent
+                r = requests.post(url + "/upscale", files={"image": ("in.png", buf.getvalue(), "image/png")},
+                                  data={"scale": str(scale)}, timeout=900)
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(502, f"GPU-container niet bereikbaar: {type(e).__name__}: {str(e)[:160]}")
         if r.status_code != 200:

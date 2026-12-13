@@ -197,7 +197,7 @@ check("detect_regions2: idle, Acc en Dec gevonden",
       rg["idle"] and rg["acc"] and rg["dec"] and 2.0 <= rg["acc"]["start"] <= 4.0 and 6.0 <= rg["dec"]["start"] <= 8.0, str(rg)[:300])
 blip = np.concatenate([np.full(SRr, 800.0), seg(800, 5500, 0.45), seg(5500, 800, 1.3, 0.5), np.full(SRr, 800.0)])
 xb = engine_like(blip, 4, seed=2, var=0.15)
-cb = rpmtrack.curve2(xb, 4, "petrol")
+cb = rpmtrack.curve2(xb, 4, "petrol", dechirp=2, refine=0, B=4.0)  # instelling "snel gas geven" (method blip)
 a_, b_ = 1.45, 2.75  # terugval na de tik (1,3 s): de oude cyclusdetectie volgt dit niet
 mm = (cb["times"] >= a_ - 0.2) & (cb["times"] <= b_ + 0.2)
 offs, sc_, inf = rpmtrack.segment_auto(xb[int(a_ * SRr):int(b_ * SRr)], 4, float(np.interp(a_, cb["times"], cb["rpms"])),
