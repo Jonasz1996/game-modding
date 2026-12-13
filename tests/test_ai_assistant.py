@@ -79,6 +79,8 @@ class H(BaseHTTPRequestHandler):
         FAKE["seen"].append(("POST", self.path, dict(self.headers)))
         if self.path == "/api/chat":
             FAKE["last_chat"] = json.loads(body)
+            if FAKE.get("delay"):
+                time.sleep(FAKE["delay"])
             if FAKE.get("thinking"):  # denkmodel dat het antwoord in 'thinking' zet
                 return self._send(200, {"message": {"role": "assistant", "content": "", "thinking": FAKE["chat"]}})
             return self._send(200, {"message": {"role": "assistant", "content": FAKE["chat"]}})
@@ -113,6 +115,7 @@ class H(BaseHTTPRequestHandler):
 
 
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+srv.handle_error = lambda *a: None  # afgebroken verbinding bij de time-outtest
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BOX = f"http://127.0.0.1:{srv.server_address[1]}"
 s = socket.socket()
@@ -143,6 +146,10 @@ C = Ctx()
 app = FastAPI()
 ai_assistant.register(app, C)
 c = TestClient(app)
+check("standaard GPU-venster: minuten 15-20,35-45 (gedeelde GPU)",
+      c.get("/api/ai/config").json()["window"] == {"mode": "minutes", "start": "01:00", "end": "17:00",
+                                                     "minutes": "15-20,35-45", "paused": False})
+c.put("/api/ai/config", json={"window": {"mode": "always"}})
 
 
 def wait_job(jid, until=("done", "failed", "cancelled"), t=10):
@@ -223,6 +230,7 @@ check("ReShade: vaste instructie + catalogus in prompt",
 check("ReShade: eerste Ollama-model als er geen gekozen is", FAKE["last_chat"]["model"] == "llama3.1:8b")
 check("AI-1: num_ctx 8192 meegestuurd", FAKE["last_chat"]["options"]["num_ctx"] == 8192)
 check("AI-2: think=false meegestuurd", FAKE["last_chat"]["think"] is False)
+check("R2-2: num_predict-limiet meegestuurd", FAKE["last_chat"]["options"]["num_predict"] == 1500)
 check("AI-6: kleurregels in de prompt", "NEVER give the three RGB channels the same value"
       in FAKE["last_chat"]["messages"][0]["content"])
 info = c.get("/api/ai/ollama").json()
@@ -237,6 +245,41 @@ s2 = c.post("/api/ai/reshade/save", json={"job": j["id"]}).json()
 check("opslaan als kopie in presets/AI", s1["path"] == "presets/AI/Warm_Sunset.ini")
 check("tweede keer opslaan overschrijft niet", s2["path"] == "presets/AI/Warm_Sunset_2.ini"
       and (tmp / "reshade" / s1["path"]).read_bytes() == ini.encode())
+
+# ---------------------------------------------------------------- R2-5: GPU bezet door een andere dienst
+c.put("/api/ai/config", json={"plugins": {"reshade": {"model": "qwen2.5:7b"}}})  # niet geladen; aiverslag wel
+r = c.post("/api/ai/reshade/generate", json={"description": "warmer"}).json()
+j = wait_job(r["job"]["id"], until=("waiting", "done", "failed"))
+check("R2-5: Ollama-taak wacht als een andere dienst de GPU gebruikt", j["status"] == "waiting"
+      and j["reason"] == "GPU in gebruik door een andere dienst (aiverslag-model:7b)", j)
+check("R2-5: niets van de andere dienst uitgeladen", "aiverslag-model:7b" not in FAKE.get("unloaded", []))
+c.put("/api/ai/config", json={"ollama": {"share": "allow"}})
+j = wait_job(j["id"], t=12)
+check("R2-5: met 'verdringen toegestaan' draait hij", j["status"] == "done", j)
+c.put("/api/ai/config", json={"ollama": {"share": "wait"}})
+# ---------------------------------------------------------------- R2-3: modellen niet vergeten
+c.put("/api/ai/config", json={"plugins": {"reshade": {"model": "qwen3.5:9b"}}})
+c.put("/api/ai/config", json={"plugins": {"reshade": {"model": ""}}})
+used = json.loads((tmp / "ai" / "used_models.json").read_text())
+check("R2-3: eerder ingesteld model blijft 'eigen'", "qwen3.5:9b" in used and "qwen2.5:7b" in used and "llama3.1:8b" in used, used)
+# ---------------------------------------------------------------- R2-2: time-out zichtbaar, niet stil herhalen
+FAKE["delay"] = 2
+try:
+    A.chat({"type": "ollama", "url": BOX, "timeout_s": 1}, "llama3.1:8b", "s", "u")
+    check("R2-2: time-out geeft AITimeout", False)
+except A.AITimeout as e:
+    check("R2-2: time-out geeft AITimeout met uitleg", "antwoordde niet binnen 1 s" in str(e), str(e))
+except A.AIUnavailable:
+    check("R2-2: time-out geeft AITimeout (niet 'niet bereikbaar')", False)
+FAKE["delay"] = 0
+check("time-out instelbaar en begrensd", c.put("/api/ai/config", json={"ollama": {"timeout_s": 5}}).status_code == 400
+      and c.put("/api/ai/config", json={"ollama": {"timeout_s": 240, "num_predict": 800}}).json()["ollama"]["timeout_s"] == 240)
+q3 = A.Queue(tmp / "q3.json", lambda: (True, ""), lambda j: (True, ""),
+             {"x": lambda j: (_ for _ in ()).throw(A.AITimeout("Ollama (m) antwoordde niet binnen 9 s"))})
+q3.add("x", "x", {})
+jj = q3.run_one()
+check("R2-2: taak met time-out wordt 'mislukt' met melding, niet stil opnieuw", jj["status"] == "failed"
+      and "antwoordde niet binnen" in jj["error"], jj)
 
 # ---------------------------------------------------------------- 5. ReShade bestaande preset aanpassen
 bases = c.get("/api/ai/reshade/bases").json()["bases"]
@@ -264,6 +307,37 @@ check("bewerken: diff toont - en +", "-Vibrance=" in res["diff"] and "+Vibrance=
 check("bewerken: kopregel met bron", ini.startswith("; ModLab AI-kopie van fh6/FH6_Jonas_Clean.ini"))
 check("origineel onaangeroerd", hashlib.sha256(orig.read_bytes()).hexdigest() == h0)
 check("basis buiten de map geweigerd", c.get("/api/ai/reshade/base", params={"id": "builtin:../app.py"}).status_code in (400, 404))
+
+# ---------------------------------------------------------------- R2-6: ReShade-kwaliteit
+FAKE["chat"] = json.dumps({"name": "warmer", "effects": [
+    {"technique": "AdaptiveFog", "params": {"FogColor": [0.9, 0.9, 0.9], "MaxFogFactor": 0.8}},
+    {"technique": "Lightroom", "params": {"LIGHTROOM_GLOBAL_TEMPERATURE": 0.2, "LIGHTROOM_GLOBAL_EXPOSURE": 0.0}},
+    {"technique": "prod80_01B_RT_Correct_Color@PD80_01B_RT_Correct_Color.fx", "params": {}},
+    {"technique": None, "params": {}}],
+    "remove": ["Deband", "CMAA_2", "Vignette", "DPX", "Clarity2", "Colors", "AdaptiveSharpen", "ImageSharpening",
+               "Colourfulness", "MXAO"]})
+r = c.post("/api/ai/reshade/generate", json={"description": "iets warmer", "base": base_id}).json()
+j = wait_job(r["job"]["id"])
+res = j.get("result") or {}
+g = ai_reshade.RI.ini_sections(res.get("ini", ""))
+tl = ai_reshade.RI.split_list(g.get("", {}).get("Techniques", ""))
+check("R2-6: klaar", j["status"] == "done", j.get("error"))
+check("R2-6: 'warmer' laat de mist ongemoeid", g["AdaptiveFog.fx"]["MaxFogFactor"] == "0.220000"
+      and g["AdaptiveFog.fx"]["FogColor"] == "0.780000,0.820000,0.870000", g.get("AdaptiveFog.fx"))
+check("R2-6: temperatuur wel aangepast", g["qUINT_lightroom.fx"]["LIGHTROOM_GLOBAL_TEMPERATURE"] == "0.200000")
+check("R2-6: geen 'onbekend effect' voor effecten uit de basis of None",
+      not any("onbekend effect" in w for w in res["warnings"]), res["warnings"])
+check("R2-6: ongevraagd schrappen tegengehouden met waarschuwing", len(tl) == 17
+      and any("uitzetten zonder dat de beschrijving" in w for w in res["warnings"]), (len(tl), res["warnings"]))
+FAKE["chat"] = json.dumps({"name": "zacht", "effects": [{"technique": "Curves", "params": {"Contrast": 0.5}},
+                                                         {"technique": "CAS", "params": {"Sharpening": 0.2}}]})
+r = c.post("/api/ai/reshade/generate", json={"description": "zachter beeld", "base": base_id}).json()
+j = wait_job(r["job"]["id"])
+res = j.get("result") or {}
+g = ai_reshade.RI.ini_sections(res.get("ini", ""))
+check("R2-6: 'zachter' verhoogt het contrast niet", g["Curves.fx"]["Contrast"] == "0.200000"
+      and any("zachter" in w for w in res["warnings"]), (g.get("Curves.fx"), res.get("warnings")))
+check("R2-6: 'zachter' mag wel minder scherpte", g["CAS.fx"]["Sharpening"] == "0.200000", g.get("CAS.fx"))
 
 # ---------------------------------------------------------------- 6. GPU-venster en wachtrij
 c.post("/api/ai/window/pause", json={"paused": True})
@@ -340,6 +414,32 @@ check("audio: voorstel als kopie bewaard", c.get(f"/api/ai/audio/plans/{j['id']}
       and c.get("/api/ai/audio/plans").json()[0]["id"] == j["id"])
 check("audio: werksessie onaangeroerd",
       hashlib.sha256((tmp / "audio-workbench" / "session.json").read_bytes()).hexdigest() == sess_hash)
+
+# ---------------------------------------------------------------- R2-1: audio volgt de gekozen auto
+session2 = {"saved": 2, "data": {"recs": [
+    {"path": str(tmp / "uploads/c/c63.wav"), "label": "C63 AMG onboard", "origin": {"kind": "youtube"}, "vehicle": "MER_C63AMG_12"},
+    {"path": str(tmp / "uploads/d/458.wav"), "label": "458 Speciale flyby", "origin": {"kind": "youtube"}, "vehicle": "FER_458Speciale_15"}]}}
+(tmp / "audio-workbench" / "session.json").write_text(json.dumps(session2))
+FAKE["chat"] = json.dumps({"queries": {"youtube": ["mercedes c63 amg v8 exhaust", "ferrari 458 speciale onboard"]},
+                           "assign": [{"part": "Exh", "role": "Acc", "rec": 1}, {"part": "Exh", "role": "Dec", "rec": 2}],
+                           "mix": {}, "notes_nl": "Gas loslaten knettert.", "notes_en": "Lift-off crackles."})
+r = c.post("/api/ai/audio/plan", json={"description": "schreeuwende V8, knetters bij gas loslaten",
+                                       "vehicle": "FER_458Speciale_15"}).json()
+j = wait_job(r["job"]["id"])
+res = j.get("result") or {}
+prompt = FAKE["last_chat"]["messages"][1]["content"]
+check("R2-1: autonaam in de prompt", "Ferrari 458 Speciale 2015" in prompt, prompt[:200])
+check("R2-1: opname van een andere auto gemarkeerd", '"other_car": true' in prompt)
+check("R2-1: opname van de C63 niet toegewezen", [a["label"] for a in res["assign"]] == ["458 Speciale flyby"]
+      and any("MER_C63AMG_12" in w for w in res["warnings"]), (res.get("assign"), res.get("warnings")))
+check("R2-1: zoekopdracht over een andere auto weggelaten", res["queries"]["youtube"] == ["ferrari 458 speciale onboard"],
+      res["queries"])
+check("R2-1: woordenlijst gas loslaten = lift-off in de prompt", "gas loslaten" in FAKE["last_chat"]["messages"][0]["content"])
+FAKE["chat"] = json.dumps({"queries": {"youtube": ["bmw m3 e46"]}, "assign": [], "mix": {}})
+j = wait_job(c.post("/api/ai/audio/plan", json={"description": "rauw", "vehicle": "FER_458Speciale_15"}).json()["job"]["id"])
+check("R2-1: zonder passende zoekopdracht een standaardzoekopdracht voor de auto",
+      j["result"]["queries"]["youtube"][0] == "Ferrari 458 Speciale exhaust sound onboard", j["result"]["queries"])
+(tmp / "audio-workbench" / "session.json").write_text(json.dumps(session))
 
 # ---------------------------------------------------------------- 8. opschalen via de worker
 b = io.BytesIO()

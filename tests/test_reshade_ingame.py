@@ -78,6 +78,8 @@ game = tmp / "game"
 (game / "forzahorizon6.exe").write_bytes(b"MZ")
 (game / "ReShade.ini").write_bytes(INI.encode())
 (game / "Mijn.ini").write_text(PRESET)
+(game / "steam_emu.ini").write_text("[Settings]\nAppId=123\n")      # geen preset (testronde AI-2 punt 7)
+(game / "Overig.ini").write_text("; geen preset\n[Iets]\nx=1\n")
 sh = game / "reshade-shaders" / "Shaders" / "qUINT"
 sh.mkdir(parents=True)
 (sh / "qUINT_mxao.fx").write_text("technique MXAO {}")
@@ -101,6 +103,8 @@ cl = TestClient(app)
 st = cl.get("/api/reshade/game/status").json()
 check("status: ReShade.ini gevonden", st["reshade_ini"] == "ReShade.ini")
 check("status: actieve preset en presets", st["preset_path"] == "Mijn.ini" and st["presets"] == ["Mijn.ini"])
+check("status: steam_emu.ini en andere ini's zonder Techniques niet in de presetlijst",
+      "steam_emu.ini" not in st["presets"] and "Overig.ini" not in st["presets"])
 check("status: screenshotpaar nog uit", st["screenshot"]["SaveBeforeShot"] is None)
 check("status: toetsen gelezen", st["keys"]["KeyScreenshot"] == "44,0,0,0" and st["skip_disabled"] is True)
 check("status: lokale bron -> running onbekend", st["running"] is None)
@@ -184,6 +188,15 @@ check("config: '..' gefilterd", cl.get("/api/reshade/game/config").json()["dir"]
 st = cl.get("/api/reshade/game/status").json()
 check("status: andere map zonder ReShade.ini", st["reshade_ini"] is None)
 cl.post("/api/reshade/game/config", json={"dir": ""})
+# PresetPath absoluut (zo schrijft ReShade het soms) -> toch de actieve preset tonen
+ini_now = (game / "ReShade.ini").read_text()
+(game / "ReShade.ini").write_text(R.ini_set(ini_now, "GENERAL", {"PresetPath": "C:\\Games\\Forza Horizon 6\\Mijn.ini"}))
+st = cl.get("/api/reshade/game/status").json()
+check("status: absoluut PresetPath -> actieve preset", st["preset_path"] == "Mijn.ini", st.get("preset_path"))
+(game / "ReShade.ini").write_text(R.ini_set(ini_now, "GENERAL", {"PresetPath": "D:\\Elders\\Ander.ini"}))
+st = cl.get("/api/reshade/game/status").json()
+check("status: preset buiten de map -> pad getoond", st["preset_path"] is None and st["preset_external"] == "D:\\Elders\\Ander.ini")
+(game / "ReShade.ini").write_text(ini_now)
 
 print()
 print("ALLES OK" if not fails else f"{len(fails)} FOUT(EN): {fails}")
