@@ -374,6 +374,13 @@ def test_carlights():
     by = {p["name"]: p for p in ov["presets"]}
     assert set(by) == {"Halogen_Headlight", "Projection_HALOGEN_LEFT", "Red_Halogen"}, by
     assert by["Halogen_Headlight"]["kind"] == "front" and by["Red_Halogen"]["kind"] == "rear"
+    for nm, models, kind in (("Projection_Reverse", ["secondarylights\\taillightl_a"], "other"),
+                             ("ReverseGlow_Halogen", [], "other"), ("LED_Yellow", ["primarylights\\headlightl_a"], "other"),
+                             ("SoftGlow_WHITE_MEDIUM", ["secondarylights\\taillightl_a"], "other"),
+                             ("SoftGlow_WHITE_MEDIUM", ["primarylights\\headlightl_a"], "front"),
+                             ("LightProjection_TAIL", [], "rear"), ("Projection_Xenon_AILEFT", [], "front"),
+                             ("Interior_Driver_Illuminate", [], "other"), ("Projection_Plate_US", [], "other")):
+        assert LP.classify(nm, models) == kind, (nm, models)
     assert by["Projection_HALOGEN_LEFT"]["intensity"] == 10000 and by["Projection_HALOGEN_LEFT"]["kelvin"] == 4000
     assert by["Halogen_Headlight"]["lamps"] == ["primarylights\\headlightl_a"]
     em = {e["file"]: e for e in ov["emissive"]}
