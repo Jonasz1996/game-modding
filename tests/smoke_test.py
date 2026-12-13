@@ -105,8 +105,13 @@ xml = ('<EngineSynthParameters MasterVolume="1" MinRPM="900" LoopRPMRate="1000" 
        'MaxXFadeRPMRange="10000"><GranularBalanceMinCurve><Point Key="0" Value="0" /></GranularBalanceMinCurve>'
        '</EngineSynthParameters>')
 xe = ingame.xml_ingame(xml, dec_sweep_lo=2500, idle_rpm=None, cylinders=8, channel="Exh")
-xg = ingame.xml_ingame(xml, dec_sweep_lo=2500, idle_rpm=None, cylinders=8, channel="Eng")
-check("xml: MasterVolume per cilinders alleen voor Exh", 'MasterVolume="1.69"' in xe and 'MasterVolume="1"' in xg)
+xg = ingame.xml_ingame(xml, dec_sweep_lo=2500, idle_rpm=None, cylinders=8, channel="Eng", layout=ingame.layout_of("G_V8TTM_X"))
+xi = ingame.xml_ingame(xml, dec_sweep_lo=2500, idle_rpm=None, cylinders=8, channel="Int")
+x6 = ingame.xml_ingame(xml, dec_sweep_lo=2500, idle_rpm=None, cylinders=6, channel="Exh")
+x6i = ingame.xml_ingame(xml, dec_sweep_lo=2500, idle_rpm=None, cylinders=6, channel="Exh", layout=ingame.layout_of("G_I6TM_X"))
+check("xml: MasterVolume per motortype voor Exh/Eng, Int ongemoeid",
+      'MasterVolume="1.69"' in xe and 'MasterVolume="1.69"' in xg and 'MasterVolume="1"' in xi
+      and 'MasterVolume="1"' in x6 and 'MasterVolume="1.3"' in x6i)
 check("xml: MinRPM blijft zonder idle_rpm", 'MinRPM="900"' in xe and 'Key="2500" Value="1"' in xe and 'LoopRPMRate="600"' in xe)
 
 # 3. API: review-bank uit zip

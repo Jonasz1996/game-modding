@@ -8,7 +8,7 @@ RST-zips (20 Exh, 5 Eng, Revolusound pack 2.0). Er zitten geen RST-bestanden of 
 
 | | Exh | Eng | Int* |
 |---|---|---|---|
-| niveau-helling Acc (dB per 1000 rpm, geklemd) | +0,4 .. +1,8 (RST-mediaan +1,2) | +1,0 .. +3,2 (+2,5) | +0,7 .. +2,5 |
+| niveau-helling Acc (dB per 1000 rpm): bron binnen dit bereik blijft, erbuiten de mediaan | +0,4 .. +1,8 (mediaan +1,15) | +1,0 .. +3,2 (+2,5) | +0,7 .. +2,5 (+1,8) |
 | luidste Acc-loop | -15 LUFS (RST -15,5) | -15 LUFS (RST -13,6) | -15 LUFS |
 | Dec t.o.v. Acc | -3,3 dB | -7,3 dB | -5,0 dB |
 | idle t.o.v. laagste Acc-loop | -10,7 dB | -12,1 dB | -11,0 dB |
@@ -18,14 +18,19 @@ RST-zips (20 Exh, 5 Eng, Revolusound pack 2.0). Er zitten geen RST-bestanden of 
 \* Int: geen leesbare RST-referentie, waarden tussen Exh en Eng gekozen.
 
 Verder (alle kanalen):
-- hoogdoorlaat (4e orde, 24 dB/oct) op 0,55 x vuurfrequentie van het laagste toerental in de groep (25-90 Hz);
-  RST heeft mediaan 0,3 % energie onder 80 Hz;
+- hoogdoorlaat (4e orde, 24 dB/oct) op 0,45 x vuurfrequentie van het laagste toerental in de groep, tussen 25 en
+  50 Hz. Nagemeten op 642 Exh- en 164 Eng-loops van RST: een vaste bodem (-12 dB rond 45-50 Hz, steil eronder) en
+  daarboven gaat de grondtoon gewoon door (idles hebben 70-90 % energie onder 80 Hz). Dat het gemiddelde zo laag is
+  (0,3 % onder 80 Hz) komt doordat de vuurfrequentie van de meeste loops boven 80 Hz ligt;
+- niveau-helling: als de helling van de opname buiten het RST-bereik ligt, is dat bijna altijd een opname-effect
+  (automatische versterking van telefoon/camera, auto die wegrijdt) en wordt de RST-mediaan gebruikt;
 - klankhelling wordt na de hoogdoorlaat gemeten en alleen bijgestuurd als ze buiten het RST-bereik valt, naar de
   dichtstbijzijnde grens, maximaal 2,5 dB/oct en alleen tussen 100 Hz en 8 kHz. Zo blijft het karakter van de opname
   en wordt ruis/codec-rommel van YouTube-bronnen niet opgeblazen. Blijft het daarna nog ver buiten het bereik, dan
   meldt de build-log dat een betere opname meer helpt dan EQ;
 - sweep: strikt oplopend, 0,25 % rpm per granule (RST: 85-98 % oplopend, jitter 0,1-0,4 %);
-- loops: zoveel mogelijk verschillende cycli binnen ±2 % (verbreed tot 8 %), geordend als vloeiende keten;
+- loops: zoveel mogelijk verschillende cycli binnen ±2 % (verbreed tot 8 %, en tot 15 % als er anders minder dan
+  4 verschillende zijn: een loop uit 1-3 cycli klinkt statisch), geordend als vloeiende keten;
   granules met een andere echte periode (NCC, ±6 %) of zonder gelijkenis met hun buren vallen af
   (RST: herhaling 'extra' 0,005-0,02, pitchfout ~1 cent);
 - niveau per cyclus voor 70 % gladgestreken.
@@ -38,7 +43,7 @@ Verder (alle kanalen):
 | VolumeCurve NormEngineRPM | 0 -> 1,35, 0,05 -> 1, 1 -> 1 |
 | GranularBalanceMinCurve | 0 tot (begin Dec-sweep - 1), daarna 1 (boven dat toerental speelt vooral de sweep) |
 | MinRPM | idle-toerental (staat `min_rpm: null` in de config, zoals bij de ModLab-werkbank, dan blijft die van de template) |
-| MasterVolume | alleen uitlaat (Exh), per cilinders: 4/5 -> 1, 6 -> 1,3, 8 -> 1,69, 10/12 -> 1,35 (een `master_volume` in de config wint); Eng/Int houden de waarde van de template |
+| MasterVolume | per motortype uit de motornaam, voor Exh en Eng (RST gebruikt voor beide dezelfde waarde): F4 1, I4 1,22, I5 1, I6 1,3, V6 1, V8 1,69, V10 1,35, V12 1,35. Zonder motortype alleen op cilinderaantal waar dat eenduidig is (5, 8, 10, 12). Int houdt de waarde van de template (geen RST-Int om na te meten). Een `master_volume` in de config wint |
 
 ## Uitzetten of bijstellen
 
@@ -50,8 +55,9 @@ Verder (alle kanalen):
   (bv. -1,5 = alles 1,5 dB luider), want er wordt niet meer op piek genormaliseerd.
 - `"ingame_opts"` per kanaal, standaardwaarden:
   `{"target_lufs": -15, "sweep_step": 0.0025, "loop_tol": 0.02, "cycle_even": 0.7, "tilt_target": "range",
-  "tilt_strength": 1.0, "tilt_max": 2.5, "hp_factor": 0.55, "hp_order": 4, "q_min": 0.5}`
-  (`tilt_strength: 0` = geen klankcorrectie, `tilt_target: "median"` = altijd naar de RST-mediaan).
+  "tilt_strength": 1.0, "tilt_max": 2.5, "slope_target": "auto", "hp_factor": 0.45, "hp_max": 50, "hp_order": 4,
+  "q_min": 0.5}` (`tilt_strength: 0` = geen klankcorrectie, `tilt_target: "median"` = altijd naar de RST-mediaan,
+  `slope_target`: `"median"` altijd de RST-mediaan, `"clamp"` naar de dichtste grens).
 - ModLab-werkbank: vinkje "In-game afwerking" bij stap 06 en een keuze bij "Herbouwen" (of `"ingame": false` in de aanvraag).
 
 De build-log meldt loops waar de opname te dun is ("weinig verschillende cycli") of buiten het opgenomen

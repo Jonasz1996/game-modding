@@ -17,6 +17,8 @@ Waarom (gemeten met refcompare.py op 25 leesbare RST-zips t.o.v. de _Mod_-zips, 
 
 Alles is circulair voor loops (naad blijft naadloos). De .dat/.txt-structuur blijft zoals FH6 verwacht.
 """
+import os
+
 import numpy as np
 from scipy.signal import resample
 from scipy.ndimage import median_filter, uniform_filter1d
@@ -33,18 +35,37 @@ K = 120 * SR
 PROFILE = {
     'Exh': {'tilt': {'Acc': -2.7, 'Dec': -5.3, 'Idle': -6.9},
             'tilt_range': {'Acc': (-4.6, -0.8), 'Dec': (-7.2, -2.4), 'Idle': (-8.9, -4.9)},
-            'slope': (0.4, 1.8), 'dec_db': -3.3, 'idle_db': -10.7},
+            'slope': (0.4, 1.8), 'slope_med': 1.15, 'dec_db': -3.3, 'idle_db': -10.7},
     'Eng': {'tilt': {'Acc': -2.0, 'Dec': -1.1, 'Idle': -4.4},
             'tilt_range': {'Acc': (-3.0, -1.0), 'Dec': (-3.0, -0.5), 'Idle': (-6.4, -2.4)},
-            'slope': (1.0, 3.2), 'dec_db': -7.3, 'idle_db': -12.1},
+            'slope': (1.0, 3.2), 'slope_med': 2.5, 'dec_db': -7.3, 'idle_db': -12.1},
     'Int': {'tilt': {'Acc': -2.3, 'Dec': -3.0, 'Idle': -5.5},
             'tilt_range': {'Acc': (-4.6, -0.8), 'Dec': (-7.2, -0.5), 'Idle': (-8.9, -2.4)},
-            'slope': (0.7, 2.5), 'dec_db': -5.0, 'idle_db': -11.0},
+            'slope': (0.7, 2.5), 'slope_med': 1.8, 'dec_db': -5.0, 'idle_db': -11.0},
 }
 TARGET_LUFS = -15.0     # luidste Acc-loop (RST-mediaan Exh -15,5, Eng -13,6)
 CEIL = 32767 * 10 ** (-1.0 / 20)
-# MasterVolume van de RST-uitlaten per cilinderaantal; alleen voor Exh gebruikt (Eng/Int niet nagemeten)
-MASTER_VOLUME = {4: '1', 5: '1', 6: '1.3', 8: '1.69', 10: '1.35', 12: '1.35'}
+# MasterVolume zoals RST, per motortype uit de motornaam (G_V8..., G_I6...). Nagemeten op 20 Exh- en 5 Eng-xml's:
+# Exh en Eng van dezelfde motor hebben steeds dezelfde waarde; Int niet te controleren (geen RST-Int) en blijft dus
+# zoals de template. Zonder motortype alleen op cilinderaantal waar dat eenduidig is (4 = F4 of I4, 6 = I6 of V6).
+MASTER_VOLUME_LAYOUT = {'F4': '1', 'I4': '1.22', 'I5': '1', 'I6': '1.3', 'V6': '1', 'V8': '1.69', 'V10': '1.35', 'V12': '1.35'}
+MASTER_VOLUME_CYL = {5: '1', 8: '1.69', 10: '1.35', 12: '1.35'}
+MASTER_VOLUME_CHANNELS = ('Exh', 'Eng')
+
+
+def layout_of(name):
+    """Motortype uit een motornaam zoals G_V8TTM_BMW_M8_20_Mod_2 -> 'V8' (of None)."""
+    import re
+    m = re.match(r'^[A-Z]_(?P<layout>[VIWFR]\d+)', os.path.basename(str(name or '')))
+    return m.group('layout').upper() if m else None
+
+
+def master_volume_for(layout=None, cylinders=None):
+    if layout and layout.upper() in MASTER_VOLUME_LAYOUT:
+        return MASTER_VOLUME_LAYOUT[layout.upper()]
+    if cylinders and int(cylinders) in MASTER_VOLUME_CYL:
+        return MASTER_VOLUME_CYL[int(cylinders)]
+    return None
 
 
 class IngameError(ValueError):
@@ -59,8 +80,12 @@ DEFAULTS = {
     'tilt_strength': 1.0,     # 0..1 welk deel van de afstand tot dat doel gecorrigeerd wordt
     'tilt_max': 2.5,          # maximale correctie in dB/octaaf (meer maakt ruis/compressie van YouTube-bronnen hoorbaar)
     'target_lufs': TARGET_LUFS,
-    'hp_factor': 0.55,        # hoogdoorlaat op 0,55 x vuurfrequentie van het laagste toerental in de groep
-    'hp_order': 4,            # 4 = 24 dB/oct: brom/wind eronder echt weg (RST-loops: ~0,3 % energie onder 80 Hz)
+    'slope_target': 'auto',   # niveau-helling: 'auto' = bron als die binnen het RST-bereik ligt, anders de
+                              # RST-mediaan; 'median' = altijd de mediaan; 'clamp' = naar de dichtste grens
+    'hp_factor': 0.45,        # hoogdoorlaat op 0,45 x vuurfrequentie van het laagste toerental in de groep
+    'hp_max': 50.0,           # maar nooit hoger dan 50 Hz: RST heeft een vaste bodem (-12 dB rond 45-50 Hz) en laat
+                              # de grondtoon erboven door (idles: 70-90 % energie onder 80 Hz)
+    'hp_order': 4,            # 4 = 24 dB/oct: steil onder de bodem, zoals RST
     'q_min': 0.5,             # granule-kwaliteit (correlatie met buren) waaronder een granule niet gebruikt wordt
 }
 
@@ -243,6 +268,10 @@ def pick_loop_granules(t, rpm, cycles, tol=0.02, seed=0):
     tt = tol
     while len(cand) < min(cycles, 12) and tt < 0.08:
         tt *= 1.5
+        cand = use[rel <= tt]
+    while len(cand) < min(cycles, 4) and tt < 0.15:
+        # een loop uit 1-3 cycli klinkt statisch/zoemend; dan liever wat meer pitch-correctie (max. 15 %)
+        tt *= 1.25
         cand = use[rel <= tt]
     if len(cand) == 0:
         cand = use[np.argsort(rel)[:6]]
@@ -436,7 +465,7 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
     for key in ('Acc', 'Dec'):
         r = res[key]
         lo_rpm = min([l[0] for l in r['loops']] + [float(r['rpms'][0])])
-        hp = float(np.clip(o['hp_factor'] * f_fire(lo_rpm), 25, 90))
+        hp = float(np.clip(o['hp_factor'] * f_fire(lo_rpm), 25, o['hp_max']))
         hp_only = tone_fn(hp, 0.0, order=o['hp_order'])
         if r['loops']:
             cur = float(np.median([tilt_of(_fft_gain(l[2], hp_only)) for l in r['loops']]))
@@ -458,7 +487,7 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
                 f'de bron is erg {"dof" if cur < target else "scherp"}, een betere opname helpt meer dan EQ')
     idle_y = None
     if idle is not None:
-        hp = float(np.clip(o['hp_factor'] * f_fire(idle['rpm']), 25, 90))
+        hp = float(np.clip(o['hp_factor'] * f_fire(idle['rpm']), 25, o['hp_max']))
         y0 = even_cycles(idle['y'], idle['cycles'], o['cycle_even'] * 0.5)
         cur = tilt_of(_fft_gain(y0, tone_fn(hp, 0.0, order=o['hp_order'])))
         corr, _ = tilt_correction(cur, prof, 'Idle', o)
@@ -469,17 +498,25 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
     acc = res['Acc']['loops']
     xs = [l[0] / 1000 for l in acc]
     ys = [loud(l[2]) for l in acc]
-    slope, icpt = theil_sen(xs, ys) if len(acc) >= 2 else (prof['slope'][0], ys[0] if ys else 0)
+    slope, icpt = theil_sen(xs, ys) if len(acc) >= 2 else (prof['slope_med'], ys[0] if ys else 0)
     s_lo, s_hi = prof['slope']
-    slope_c = float(np.clip(slope, s_lo, s_hi))
+    if o['slope_target'] == 'clamp':
+        slope_c = float(np.clip(slope, s_lo, s_hi))
+    elif o['slope_target'] == 'median' or not s_lo <= slope <= s_hi:
+        # buiten het RST-bereik is de helling van een opname bijna altijd een opname-effect (automatische
+        # versterking van telefoon/camera, auto die wegrijdt): dan de RST-mediaan, anders die van de bron
+        slope_c = float(prof['slope_med'])
+    else:
+        slope_c = float(slope)
     top = max(xs) if xs else 6
     base = o['target_lufs'] - slope_c * top
     t_acc = lambda r: base + slope_c * r / 1000
     t_dec = lambda r: t_acc(r) + prof['dec_db']
     rep['niveau'] = {'bron_helling_db_krpm': round(slope, 2), 'doel_helling_db_krpm': round(slope_c, 2),
                      'doel_lufs_max': o['target_lufs'], 'dec_t.o.v._acc_db': prof['dec_db']}
-    log(f'  [{ch}] niveau: bron {slope:+.2f} dB/krpm -> doel {slope_c:+.2f} dB/krpm, luidste Acc {o["target_lufs"]} LUFS, '
-        f'Dec {prof["dec_db"]:+.1f} dB')
+    why = 'bron, binnen RST-bereik' if abs(slope_c - slope) < 1e-9 else f'RST {s_lo:+.1f}..{s_hi:+.1f}'
+    log(f'  [{ch}] niveau: bron {slope:+.2f} dB/krpm -> doel {slope_c:+.2f} dB/krpm ({why}), luidste Acc '
+        f'{o["target_lufs"]} LUFS, Dec {prof["dec_db"]:+.1f} dB')
     for key, tf in (('Acc', t_acc), ('Dec', t_dec)):
         r = res[key]
         for l in r['loops']:
@@ -523,15 +560,16 @@ def _limit(y):
 
 
 # ----------------------------------------------------------------------------- xml
-def xml_ingame(text, dec_sweep_lo=None, idle_rpm=None, cylinders=None, channel=None):
-    """EngineSynth-xml zoals RST: blend-snelheden, NormEngineRPM-curve, granular-balans, MinRPM en (alleen
-    voor de uitlaat) MasterVolume per cilinderaantal. idle_rpm=None laat MinRPM van de template staan."""
+def xml_ingame(text, dec_sweep_lo=None, idle_rpm=None, cylinders=None, channel=None, layout=None):
+    """EngineSynth-xml zoals RST: blend-snelheden, NormEngineRPM-curve, granular-balans, MinRPM en (voor Exh en
+    Eng) MasterVolume per motortype. idle_rpm=None laat MinRPM van de template staan."""
     import re
     t = text
     for attr, val in (('LoopRPMRate', '600'), ('GranularRPMRate', '800'), ('MaxXFadeRPMRange', '2000')):
         t = re.sub(fr'{attr}="[^"]*"', f'{attr}="{val}"', t, count=1)
-    if channel == 'Exh' and cylinders and int(cylinders) in MASTER_VOLUME:
-        t = re.sub(r'MasterVolume="[^"]*"', f'MasterVolume="{MASTER_VOLUME[int(cylinders)]}"', t, count=1)
+    mv = master_volume_for(layout, cylinders) if channel in MASTER_VOLUME_CHANNELS else None
+    if mv:
+        t = re.sub(r'MasterVolume="[^"]*"', f'MasterVolume="{mv}"', t, count=1)
     if idle_rpm:
         t = re.sub(r'MinRPM="[^"]*"', f'MinRPM="{int(idle_rpm)}"', t, count=1)
     t = re.sub(r'(<VolumeCurve InputType="NormEngineRPM">).*?(</VolumeCurve>)',

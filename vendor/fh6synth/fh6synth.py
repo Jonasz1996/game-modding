@@ -109,7 +109,8 @@ def cmd_build(a):
             if getattr(chan, 'ingame_done', False) and ccfg.get('xml_ingame', cfg.get('xml_ingame', True)):
                 # min_rpm: null in de config = MinRPM van de template behouden (zoals engine_xml hierboven)
                 txt = ingame.xml_ingame(txt, dec_sweep_lo=chan.dec_sweep_lo,
-                                        idle_rpm=ccfg.get('min_rpm', chan.idle_rpm), cylinders=cyl, channel=ch)
+                                        idle_rpm=ccfg.get('min_rpm', chan.idle_rpm), cylinders=cyl, channel=ch,
+                                        layout=ingame.layout_of(name))
                 if ccfg.get('master_volume'):
                     txt = core.engine_xml(txt, master_volume=ccfg['master_volume'])
             if a.dry_run:
@@ -365,7 +366,7 @@ def _ingame_one(zp, a, es_dir):
     if xml and not a.keep_xml:
         t = open(xml, encoding='utf-8-sig').read()
         t = ingame.xml_ingame(t, dec_sweep_lo=res['Dec']['rpms'][0], idle_rpm=idle['rpm'] if idle else None,
-                              cylinders=a.cyl, channel=ch)
+                              cylinders=a.cyl, channel=ch, layout=ingame.layout_of(zname))
         open(os.path.join(es_dir, zname + '.xml'), 'w', encoding='utf-8', newline='\r\n').write(t)
         print(f'  xml aangepast: {os.path.basename(xml)}')
     return zname, res['report']

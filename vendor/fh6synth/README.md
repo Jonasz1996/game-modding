@@ -217,10 +217,10 @@ De maatstaf komt uit `refcompare.py` op 25 leesbare RST-zips (20 Exh, 5 Eng). Wa
 | loop = 6 granules steeds herhaald, hoorbaar 'ratelend' (herhaling 0,37-0,83) | 0,005-0,02 | zoveel mogelijk verschillende cycli rond het loop-toerental, geordend als vloeiende keten; te weinig eigen materiaal: aanvullen uit de andere groep (Acc/Dec) of heen-en-terug, nooit een vast kort patroon |
 | granules die geen hele cyclus zijn (pitchfout 10-90 cent) | ~1 cent | echte periode per granule gemeten (NCC met de volgende cyclus) en granules die nergens op lijken weggelaten |
 | sweep = ruwe opname (M8: 101 s, 35 % oplopend) | 85-98 % oplopend, jitter 0,1-0,4 % | nieuwe sweep: granules gesorteerd op toerental, elke granule exact op zijn doel-rpm, crossfades, 0,25 % rpm per granule |
-| niveau daalt met toerental en springt op en neer | Exh +1,2, Eng +2,5 dB per 1000 rpm | één vloeiende doelcurve voor loops en sweep; luidste Acc-loop -15 LUFS |
+| niveau daalt met toerental en springt op en neer | Exh +1,2, Eng +2,5 dB per 1000 rpm | één vloeiende doelcurve voor loops en sweep (helling van de bron als die binnen het RST-bereik ligt, anders de mediaan); luidste Acc-loop -15 LUFS |
 | Dec luider dan Acc, idle 7-12 dB boven Acc | Dec -3 (Exh) / -7 (Eng) dB, idle -11 dB | vaste verhoudingen per kanaal (`rel_db` bij Idle overschrijft) |
-| veel energie onder 80 Hz (15-57 %), te dof (-6 tot -9,6 dB/oct) | 0,3 %; Exh Acc -4,6..-0,8 dB/oct | hoogdoorlaat 24 dB/oct op ~0,55 x vuurfrequentie; klankhelling alleen bijgestuurd als ze buiten het RST-bereik valt (max. 2,5 dB/oct) |
-| xml: GranularBalanceMin altijd 0, NormEngineRPM-boost tot 25 %, trage blend | 0 -> 1 vanaf begin Dec-sweep, boost alleen < 5 % | `xml_ingame`: blend 600/800/2000, NormEngineRPM 1,35 -> 1 bij 5 %, balans-stap op Dec-sweep, MinRPM = idle, MasterVolume per cilinders (alleen Exh) |
+| veel energie onder 80 Hz (15-57 %), te dof (-6 tot -9,6 dB/oct) | vaste bodem rond 45-50 Hz, grondtoon erboven blijft; Exh Acc -4,6..-0,8 dB/oct | hoogdoorlaat 24 dB/oct op 0,45 x vuurfrequentie, max. 50 Hz; klankhelling alleen bijgestuurd als ze buiten het RST-bereik valt (max. 2,5 dB/oct) |
+| xml: GranularBalanceMin altijd 0, NormEngineRPM-boost tot 25 %, trage blend | 0 -> 1 vanaf begin Dec-sweep, boost alleen < 5 % | `xml_ingame`: blend 600/800/2000, NormEngineRPM 1,35 -> 1 bij 5 %, balans-stap op Dec-sweep, MinRPM = idle, MasterVolume per motortype (Exh en Eng, zoals RST) |
 
 Uitzetten: `"ingame": false` per kanaal in de config (oude bouw), `"xml_ingame": false` om de xml niet aan te raken.
 Bijstellen: `"ingame_opts": {"target_lufs": -14, "tilt_max": 1.5, "cycle_even": 0.5, "loop_tol": 0.03}`; `peak_db`
