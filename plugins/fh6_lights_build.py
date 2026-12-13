@@ -315,25 +315,52 @@ def _apply(root, cfg, log):
             out.insert(i, e)
 
 
+CTRL_RE = re.compile(r'<LightController\b[^>]*\boutput="([^"]*)"[^>]*>.*?</LightController>', re.S)
+CONST_RE = re.compile(r'(<Constant\b[^>]*\bname="([^"]*)"[^>]*\bvalue=")([^"]*)(")')
+MARK_RE = re.compile(r'[ \t]*<!--\s*' + re.escape(MARK) + r'.*?-->[ \t]*\r?\n?', re.S)
+
+
+def _ser(el, indent, nl):
+    e = copy.deepcopy(el)
+    e.tail = None
+    ET.indent(e, space="    ", level=0)
+    txt = ET.tostring(e, encoding="unicode", short_empty_elements=True)
+    return txt.replace("\n", nl + indent)
+
+
 def build(basis_text: str, cfg: dict) -> str:
-    """Nieuwe tekst van DefaultLightControllers.xml. Bij een recept dat niets verandert: basis_text zelf."""
+    """Nieuwe tekst van DefaultLightControllers.xml. Alleen de controllers en constanten die echt veranderen worden
+    herschreven; de rest (commentaar, lege regels, opmaak) blijft letterlijk staan. Bij een recept dat niets
+    verandert: basis_text zelf."""
     cfg = validate(cfg)
     if cfg == {**default_config(), "preset": cfg["preset"]}:
         return basis_text
-    root = parse(basis_text)
-    # een eerdere ModLab-markering niet stapelen
-    for c in list(root):
-        if c.tag is ET.Comment and MARK in (c.text or ""):
-            root.remove(c)
-    log = []
-    _apply(root, cfg, log)
-    mark = ET.Comment(f" {MARK}: preset {cfg['preset']} (gebouwd vanuit de basis; media/ is het origineel) ")
-    root.insert(0, mark)
-    ET.indent(root, space="    ")
-    text = ET.tostring(root, encoding="unicode", short_empty_elements=True)
     nl = "\r\n" if "\r\n" in basis_text else "\n"
-    text = text.replace("\r\n", "\n").replace("\n", nl) + nl
-    return text
+    text = MARK_RE.sub("", basis_text)          # een eerdere ModLab-markering niet stapelen
+    before = parse(text)
+    after = copy.deepcopy(before)
+    log = []
+    _apply(after, cfg, log)
+    old = {c.get("output"): c for c in controllers(before)}
+    new = {c.get("output"): c for c in controllers(after)}
+
+    def sub_ctrl(m):
+        name = m.group(1)
+        o, n = old.get(name), new.get(name)
+        if o is None or n is None or ET.tostring(o) == ET.tostring(n):
+            return m.group(0)
+        line_start = text.rfind("\n", 0, m.start()) + 1
+        indent = re.match(r"[ \t]*", text[line_start:m.start()]).group(0)
+        return _ser(n, indent, nl)
+
+    out = CTRL_RE.sub(sub_ctrl, text)
+    consts = {(c.get("name") or ""): c.get("value") for c in after if c.tag == "Constant"}
+    out = CONST_RE.sub(lambda m: m.group(1) + (consts.get(m.group(2), m.group(3)) or m.group(3)) + m.group(4), out)
+    i = out.find(">", out.find("<LightControllers")) + 1
+    mark = f"{nl}    <!-- {MARK}: preset {cfg['preset']} (gebouwd vanuit de basis; media/ is het origineel) -->"
+    out = out[:i] + mark + out[i:]
+    parse(out)
+    return out
 
 
 def build_log(basis_text: str, cfg: dict):

@@ -146,7 +146,13 @@ def test_build():
     assert consts["IndicatorOnTime"] == "0.5" and consts["IndicatorOffTime"] == "0.4"
     assert abs(float(consts["SeqIndT1"]) + float(consts["SeqIndT2"]) - 0.5) < 1e-3
     # noodremlicht uit / afstellen / overal
-    off = B.parse(B.build(XML, B.preset("nopulse")))
+    import difflib
+    txt = B.build(XML, B.preset("nopulse"))
+    changed = [l for l in difflib.unified_diff(XML.splitlines(), txt.splitlines(), lineterm="", n=0)
+               if l[:1] in "+-" and not l.startswith(("+++", "---"))]
+    assert len(changed) == 9, changed   # markering + 4 regels Brakepulse, de rest letterlijk gelijk
+    assert "Instructions: mov, mulc" in txt and "<!-- Offset_BrakeLightAmount -->" in txt
+    off = B.parse(txt)
     assert B.simulate(off, "Offset_Brakepulse", {"Brake": 1, "BrakeAmount": 1, "Speed": 30}, {"seq0": 0}) == 1.0
     d = B.describe(B.build(XML, B.preset("nopulse")))
     assert d["pulse_works"] is False and B.describe(XML)["pulse_works"] is True
