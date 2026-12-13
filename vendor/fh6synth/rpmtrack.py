@@ -216,7 +216,7 @@ def _prep16(x):
 
 
 def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=0.5, Bn=0.3, P=0.5, low_gap=6.0,
-                   clip=(-15.0, 30.0), local_floor=True):
+                   clip=(-15.0, 30.0), local_floor=True, rate=None):
     """Past-score per frame en toerental, berekend in het ordedomein.
 
     Het toerentalrooster wordt in banden van een halve octaaf verdeeld. Per band wordt het signaal herbemonsterd
@@ -229,7 +229,12 @@ def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=0.5, B
       - Dm x gemiddelde halverwege twee cycluslijnen (j + 0,5, tot 2N): daar hoort een dal te liggen;
       + Bn x gemiddelde op de overige lijnen j = 3..2N (halve ordes; bij V8/V12 sterk, bij lijnmotoren zwak);
       - P x hoeveel de lijnen j = 1, 2 (orde 0,5 en 1) minder dan low_gap dB onder de sterkste lijn blijven.
-    Is j = 1 de sterkste lijn, dan is de schaal meestal N keer te hoog (ontsteking aangezien voor de cyclus)."""
+    Is j = 1 de sterkste lijn, dan is de schaal meestal N keer te hoog (ontsteking aangezien voor de cyclus).
+
+    rate (optioneel, 1/s per frame): hoe snel het toerental daar verandert (d ln rpm / dt, bv. uit een eerste
+    ronde). Elk venster wordt dan zo herbemonsterd dat het toerental erin constant wordt ("dechirp"), zodat de
+    lijnen ook tijdens snel optrekken of terugvallen scherp blijven. Een snelheid is schaalvrij: ook als de
+    eerste ronde een octaaf naast zat, klopt de snelheid."""
     from fractions import Fraction
     N = max(1, int(cyl))
     J = max(N * H, 2 * N + 2)
@@ -277,9 +282,21 @@ def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=0.5, B
         P_m, V_m = positions(mid_j)
         P_l, V_l = positions(low_j) if len(low_j) else (None, None)
         P_h, V_h = positions(hi_j)
+        kk = np.arange(W) - W // 2
         for s0 in range(0, nfr, 512):
             fr_idx = cen[s0:s0 + 512]
-            X = 20 * np.log10(np.abs(np.fft.rfft(view[fr_idx] * win, nfft, axis=1)) + 1e-6)
+            if rate is None:
+                frames = view[fr_idx]
+            else:
+                rho = np.clip(np.asarray(rate[s0:s0 + 512], float), -1.6 * sr_b / W, 1.6 * sr_b / W)[:, None]
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    tau = np.where(np.abs(rho) > 1e-6, np.log1p(rho * kk[None, :] / sr_b) / np.where(np.abs(rho) > 1e-6, rho, 1.0),
+                                   kk[None, :] / sr_b)
+                pos = np.clip(fr_idx[:, None] + W // 2 + tau * sr_b, 0, len(yp) - 2)
+                i0 = np.floor(pos).astype(int)
+                fr_ = pos - i0
+                frames = yp[i0] * (1 - fr_) + yp[i0 + 1] * fr_
+            X = 20 * np.log10(np.abs(np.fft.rfft(frames * win, nfft, axis=1)) + 1e-6)
             if local_floor:
                 # vloer per positie: gemiddelde over ~4 ordes rond die positie, zodat een stuk met wind of
                 # ruis (lage tonen) alleen zichzelf vlakker maakt en de lijnen elders niet wegdrukt
@@ -330,7 +347,7 @@ def _viterbi2(E, dmax, cost):
 
 
 def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, move_cost=3.0, prior_w=1.5,
-           hop_s=0.02, return_debug=False, **sal_kw):
+           hop_s=0.02, dechirp=True, return_debug=False, **sal_kw):
     """Toerentalcurve volgens het lijnenmodel (zie order_salience). Zelfde uitvoer als curve() plus 'conf'
     (0..1 per punt), 'alternatives' (hoe goed dezelfde curve x factor zou passen) en 'margin' (dB)."""
     rpm_max = int(rpm_max or DEFAULT_MAX.get(engine, 9000))
@@ -341,16 +358,25 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
         raise ValueError("opname te kort voor analyse (minstens 0,5 s nodig)")
     r_lo, r_hi = max(200.0, idle_lo * 0.6), rpm_max * 1.12
     g_lo, g_hi = r_lo / 2.05, r_hi * 2.05  # ruimer rooster om x2 en /2 te kunnen beoordelen
-    t, grid, S = order_salience(y, cyl, g_lo, g_hi, hop_s=hop_s, **sal_kw)
-    a = int(np.searchsorted(grid, r_lo))
-    b = int(np.searchsorted(grid, r_hi))
-    med = np.median(S[:, a:b], axis=1, keepdims=True)
-    E = S[:, a:b] - med
-    lr = np.log(grid[a:b])
-    prior = prior_w * (np.maximum(0, np.log(idle_lo * 0.8) - lr) + np.maximum(0, lr - np.log(rpm_max * 1.02))) / np.log(2)
-    E = E - prior[None, :]
-    dmax = max(1, int(np.ceil(max_rate * hop_s / (np.log(2) / BPO))))
-    pi = _viterbi2(E, dmax, move_cost) + a
+    def track_once(rate):
+        t, grid, S = order_salience(y, cyl, g_lo, g_hi, hop_s=hop_s, rate=rate, **sal_kw)
+        a = int(np.searchsorted(grid, r_lo))
+        b = int(np.searchsorted(grid, r_hi))
+        med = np.median(S[:, a:b], axis=1, keepdims=True)
+        lr = np.log(grid[a:b])
+        prior = prior_w * (np.maximum(0, np.log(idle_lo * 0.8) - lr) + np.maximum(0, lr - np.log(rpm_max * 1.02))) / np.log(2)
+        dmax = max(1, int(np.ceil(max_rate * hop_s / (np.log(2) / BPO))))
+        pi = _viterbi2(S[:, a:b] - med - prior[None, :], dmax, move_cost) + a
+        return t, grid, S, a, b, med, pi
+
+    t, grid, S, a, b, med, pi = track_once(None)
+    if dechirp:
+        from scipy.ndimage import median_filter
+        lg = np.log(g_lo) + pi * np.log(2) / BPO
+        lg = uniform_filter1d(median_filter(lg, size=max(3, int(0.15 / hop_s) | 1), mode="nearest"),
+                              max(1, int(0.2 / hop_s)), mode="nearest")
+        rate = np.clip(np.gradient(lg, t), -6.0, 6.0)
+        t, grid, S, a, b, med, pi = track_once(rate)
     T = len(t)
     rows = np.arange(T)
     pc = np.clip(pi, 1, S.shape[1] - 2)
@@ -397,4 +423,77 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
            "conf": conf, "alternatives": alts, "margin": round(float(margin), 2), "level_db": lvl}
     if return_debug:
         out.update({"grid": grid, "S": S, "path_bins": pc, "search": (a, b)})
+    return out
+
+
+def _runs(mask, t, gap):
+    """Aaneengesloten stukken waar mask waar is; gaten korter dan `gap` s worden overbrugd."""
+    idx = np.nonzero(mask)[0]
+    if not len(idx):
+        return []
+    dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.02
+    cut = np.nonzero(np.diff(idx) > max(1, int(round(gap / dt))))[0] + 1
+    return [b for b in np.split(idx, cut) if len(b)]
+
+
+def detect_regions2(times, rpms, conf=None, level_db=None, engine="petrol", max_list=5):
+    """Idle / Acc / Dec uit een curve van curve2, met de zekerheid per punt.
+
+    Idle: het langste vlakke stuk (>= 0,8 s) onderaan het toerentalbereik dat bij het motortype past.
+    Acc / Dec: stukken waarin het toerental duidelijk stijgt of daalt (korte haperingen tot 0,15 s overbrugd).
+    Van alle kandidaten wint het stuk met het grootste toerentalbereik dat ook lang genoeg duurt: een rustige
+    sweep van 1500 naar 6500 rpm levert veel meer bruikbare cycli op dan een tik op het gas in 0,4 s.
+    Naast de beste staan alle kandidaten in acc_all / dec_all (meest bruikbaar eerst)."""
+    t = np.asarray(times, dtype=float)
+    r = np.asarray(rpms, dtype=float)
+    out = {"idle": None, "acc": None, "dec": None, "acc_all": [], "dec_all": []}
+    if len(t) < 10:
+        return out
+    c = np.ones_like(r) if conf is None else np.asarray(conf, dtype=float)
+    dt = float(np.median(np.diff(t))) or 0.02
+    from scipy.ndimage import median_filter
+    lr = uniform_filter1d(median_filter(np.log(np.maximum(r, 1.0)), size=max(3, int(0.1 / dt) | 1), mode="nearest"),
+                          max(1, int(0.1 / dt)), mode="nearest")
+    rate = np.gradient(lr, t)
+    rate = uniform_filter1d(rate, max(1, int(0.15 / dt)), mode="nearest")
+    good = c > 0.15
+    if good.sum() < 10:
+        good = np.ones_like(good)
+    lo_ref = float(np.percentile(r[good], 5))
+    idle_lo, idle_hi = ENGINE_TYPES.get(engine, ENGINE_TYPES["petrol"])["idle"]
+
+    def info(b, kind):
+        e = max(1, int(0.2 / dt))
+        d = {"start": round(float(t[b[0]]), 2), "end": round(float(t[b[-1]]), 2)}
+        if kind == "idle":
+            d["rpm"] = round(float(np.median(r[b])))
+        else:
+            d["rpm_start"] = round(float(np.median(r[b[:e]])))
+            d["rpm_end"] = round(float(np.median(r[b[-e:]])))
+        d["conf"] = round(float(np.mean(c[b])), 2)
+        return d
+
+    # idle
+    flat = (np.abs(rate) < 0.08) & good & (r <= max(lo_ref * 1.3, idle_lo)) & (r <= idle_hi * 1.5)
+    cands = [b for b in _runs(flat, t, 0.2) if t[b[-1]] - t[b[0]] >= 0.8]
+    if cands:
+        b = max(cands, key=lambda b: (t[b[-1]] - t[b[0]]) * (1.0 / (1.0 + np.std(np.log(r[b])) * 20)))
+        out["idle"] = info(b, "idle")
+
+    def sweeps(mask, kind):
+        res = []
+        for b in _runs(mask & good, t, 0.15):
+            dur = float(t[b[-1]] - t[b[0]])
+            span = abs(float(lr[b[-1]] - lr[b[0]]))
+            if dur < 0.35 or span < np.log(1.4):
+                continue
+            score = span * np.sqrt(min(dur, 8.0)) * float(np.mean(c[b]))
+            res.append((score, info(b, kind)))
+        res.sort(key=lambda p: -p[0])
+        return [d for _, d in res[:max_list]]
+
+    out["acc_all"] = sweeps(rate > 0.12, "acc")
+    out["dec_all"] = sweeps(rate < -0.12, "dec")
+    out["acc"] = out["acc_all"][0] if out["acc_all"] else None
+    out["dec"] = out["dec_all"][0] if out["dec_all"] else None
     return out
