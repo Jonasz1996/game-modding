@@ -368,6 +368,7 @@ class Channel:
             for r, path in c.get('loops_from', {}).items():  # constante opnames vullen de pool aan
                 sx, so, _ = self._steady(path, int(r))
                 extra.append((sx - np.mean(sx), so))
+            sweep_extra = []  # bronnummers (0 = hoofdsweep) van de extra sweeps: die mogen het sweepbereik verlengen (K6)
             for i, e in enumerate(c.get('extra_sweeps') or [], 1):  # andere Acc/Dec-stukken: meer verschillende cycli
                 try:
                     sx, so = self._segment_src(e, f'{key} extra {i}')
@@ -375,7 +376,8 @@ class Channel:
                     self.log(f'     ! extra {key}-stuk {i} overgeslagen: {err}')
                     continue
                 extra.append((sx - np.mean(sx), so))
-            groups[key] = {'x': x - np.mean(x), 'offs': offs, 'extra': extra,
+                sweep_extra.append(len(extra))
+            groups[key] = {'x': x - np.mean(x), 'offs': offs, 'extra': extra, 'sweep_extra': sweep_extra,
                            'loops': [(r, int(cyc_over.get(r) or default_cycles(r, lo, hi))) for r in rpms],
                            'decl': (c.get('rpm_start'), c.get('rpm_end'))}
         idle = self.cfg.get('Idle')

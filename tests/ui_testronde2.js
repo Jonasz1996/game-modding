@@ -74,6 +74,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('U8: melding noemt referentie', /Referentie: G_V8_Tst_Eng/.test(res.msg || ''), res.msg);
 
   check('R3-8: datum in NL (dag eerst)', await page.evaluate(() => /^13\/12\/2026/.test(I18N.date(Date.UTC(2026, 11, 13, 15, 5) / 1000))));
+  // K5: bruikbaarheid per rol en beste bron per rol
+  const k5 = await page.evaluate(() => {
+    recordings[0].unused = false;
+    const mk = (label, accDur, sure) => ({ label, path: '/x/' + label, unused: false, rpmResult: { octave_confidence: sure ? 'zeker' : 'onzeker', regions: { idle: { start: 0, end: 2, rpm_start: 900, rpm_end: 900 }, acc_all: [{ start: 2, end: 2 + accDur, rpm_start: 1500, rpm_end: 7000 }], dec_all: [{ start: 9, end: 12, rpm_start: 7000, rpm_end: 1500 }] } } });
+    const a = mk('blips', 0.8, true), b = mk('sweep', 4.0, true), c = mk('onzeker', 5.0, false);
+    const fa = roleFit(a), fb = roleFit(b), fc = roleFit(c);
+    const save = recordings.slice(); recordings.length = 0; recordings.push(a, b, c);
+    const best = bestPerRole(); const html = bestSummary();
+    recordings.length = 0; recordings.push(...save);
+    return { a: fa.Acc.ok, aw: fa.Acc.why, b: fb.Acc.ok, c: fc.Acc.ok, cdec: fc.Dec.ok, best: best.Acc && best.Acc.label, html };
+  });
+  check('K5: gasstoten niet bruikbaar voor Acc', k5.a === false && /gasstoten/.test(k5.aw), JSON.stringify(k5));
+  check('K5: sweep >= 2,5 s met zekere schaal wel', k5.b === true && k5.c === false && k5.cdec === false, JSON.stringify(k5));
+  check('K5: beste bron per rol = de sweep', k5.best === 'sweep' && /Beste bron per rol/.test(k5.html), JSON.stringify(k5));
   // EN: nieuwe teksten vertaald
   await page.evaluate(() => I18N.set('en'));
   await page.evaluate(() => pollJob('abcabcabcabc'));

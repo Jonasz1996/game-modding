@@ -181,6 +181,29 @@ def usable_range(t, max_gap=0.06):
     return float(r[a]), float(r[b])
 
 
+def extend_range(rpms, lo, hi, max_gap=0.06):
+    """Verleng [lo, hi] met de toerentallen van andere sweep-stukken zolang die aansluiten (opeenvolgende
+    granules hoogstens max_gap uit elkaar). Een gat (bv. 4300 -> 5000 rpm) houdt de verlenging tegen, zodat
+    granules nooit ver van hun eigen toerental gerekt worden."""
+    r = np.sort(np.asarray(rpms, dtype=float))
+    if len(r) < 4:
+        return lo, hi
+    up = r[r > hi]
+    cur = hi
+    for v in up:
+        if v / cur - 1 > max_gap:
+            break
+        cur = v
+    hi2 = cur
+    down = r[r < lo][::-1]
+    cur = lo
+    for v in down:
+        if cur / v - 1 > max_gap:
+            break
+        cur = v
+    return float(cur), float(hi2)
+
+
 # ----------------------------------------------------------------------------- stitch
 def stitch(x, pieces, xf_ms=3.0):
     """Granules (bron s..e) achter elkaar, elk geresampled naar zijn doellengte, met cosinus-crossfades.
@@ -512,8 +535,15 @@ def finish(ch, groups, idle=None, cyl=8, opts=None, log=print):
         t = granule_table(own + all_srcs[other], o['q_min'], loop_srcs)
         mine = t['src'] < len(own)
         tm = {**t, 'use': t['use'] & mine}
-        # sweep-bereik alleen uit de sweep-bron zelf (extra bronnen vullen aan)
+        # sweep-bereik uit de sweep-bron zelf; extra sweeps (andere Acc/Dec-stukken) verlengen het bereik zolang
+        # ze er zonder gat op aansluiten (K6: Dec tot aan het redline uit meerdere terugvallen)
         lo, hi = usable_range({**t, 'use': t['use'] & (t['src'] == 0)})
+        sx_ids = [0] + [int(i) for i in groups[key].get('sweep_extra') or []]
+        if len(sx_ids) > 1 and o.get('sweep_union', True):
+            lo2, hi2 = extend_range(t['rpm_s'][t['use'] & np.isin(t['src'], sx_ids)], lo, hi)
+            if lo2 < lo - 1 or hi2 > hi + 1:
+                log(f'     {key}-sweep verlengd met de extra {key}-stukken: {lo:.0f}-{hi:.0f} -> {lo2:.0f}-{hi2:.0f} rpm')
+            lo, hi = lo2, hi2
         sweep, dat, trs = rebuild_sweep(tm, lo, hi, step=o['sweep_step'], seed=gi)
         lo, hi = usable_range(tm)
         loops, borrowed = [], []
