@@ -1,0 +1,64 @@
+{
+  "_comment": "Startlijst voor 'Opname zoeken' (testronde 4, deel 2): YouTube-video's die al gebruikt of beoordeeld zijn, per auto. Alleen metadata (geen audio). verdict per rol: goed / gebruikt / matig / kandidaat (gevonden, niet gedownload) / onbruikbaar. regio's in seconden zoals in stap 04; usable = bruikbare cycli (n van totaal).",
+  "cars": [
+    {"match": "^FER_458", "model": "Ferrari 458 Speciale", "name": "Ferrari 458 Speciale"},
+    {"match": "^BMW_M3_2[0-9]", "model": "BMW M3 G80", "name": "BMW M3 G80 (2021)"},
+    {"match": "^MER_AMGGTR", "model": "Mercedes-AMG GT R", "name": "Mercedes-AMG GT R (2017)"}
+  ],
+  "videos": [
+    {"id": "Io7DZgJpUAs", "car": "^FER_458", "channel": "Gumbal", "dur": 385,
+     "title": "LOUDEST Ferrari 458 Speciale EVER!", "build": "0e0f955a07f2",
+     "roles": {
+       "Idle": {"verdict": "gebruikt"},
+       "Acc": {"verdict": "goed", "rpm_start": 1488, "rpm_end": 8167, "usable": [117, 126]},
+       "Dec": {"verdict": "matig", "usable": [25, 63], "note": "veel wind en publiek", "note_en": "a lot of wind and crowd noise"}}},
+    {"id": "-2sEqf3erU4", "car": "^BMW_M3_2[0-9]", "channel": "Speedhaus", "dur": 395,
+     "title": "VALVETRONIC BMW G80 M3 EXHAUST SOUND + INSTALL", "build": "9e8e75f06371", "aftermarket": true,
+     "note": "uitlaat-installatievideo: waarschijnlijk geen standaarduitlaat", "note_en": "exhaust install video: probably not the stock exhaust",
+     "roles": {
+       "Idle": {"verdict": "goed", "start": 176.0, "end": 182.0, "rpm": 692},
+       "Dec": {"verdict": "goed", "start": 363.46, "end": 366.54, "rpm_start": 4309, "rpm_end": 1197, "usable": [104, 154]},
+       "Acc": {"verdict": "onbruikbaar", "note": "alleen gasstoten in vrij; automatische schaal x2 (9672 rpm, idle 469)",
+               "note_en": "only free revs in neutral; automatic scale x2 (9672 rpm, idle 469)"}}},
+    {"id": "O89GPMfQzRw", "car": "^BMW_M3_2[0-9]", "channel": "AutoTopNL", "dur": 216,
+     "title": "BMW M3 G80 Competition - SOUND ACCELERATION & TOP SPEED",
+     "roles": {
+       "Acc": {"verdict": "goed", "start": 63.8, "end": 66.68, "rpm_start": 2486, "rpm_end": 6847, "usable": [220, 286],
+               "note": "RPM-schaal zeker", "note_en": "RPM scale certain"}}},
+    {"id": "e_4_S4gzaZ0", "car": "^BMW_M3_2[0-9]", "channel": null, "dur": null,
+     "title": "Stock 2022 g80 m3 Dyno",
+     "roles": {
+       "Acc": {"verdict": "onbruikbaar", "note": "vooral praten en rollenbank", "note_en": "mostly talking and dyno"},
+       "Dec": {"verdict": "onbruikbaar"}, "Idle": {"verdict": "onbruikbaar"}}},
+    {"id": "Sve8Lz4iqHw", "car": "^MER_AMGGTR", "channel": "Automann-TV", "dur": 294,
+     "title": "2019 AMG GT R (585hp) - 0-300 km/h RACE START", "build": "35d4883485ce",
+     "note": "RPM-schaal zeker (marge 12,8 dB)", "note_en": "RPM scale certain (margin 12.8 dB)",
+     "roles": {
+       "Idle": {"verdict": "goed", "start": 25.25, "end": 31.25, "rpm": 651, "note": "25-56 s stabiel rond 650 rpm",
+                "note_en": "25-56 s stable around 650 rpm"},
+       "Acc": {"verdict": "goed", "start": 139.0, "end": 141.75, "rpm_start": 1045, "rpm_end": 5579, "usable": [66, 86],
+               "note": "laag deel is launch control, bruikbaar vanaf ongeveer 3700 rpm",
+               "note_en": "low part is launch control, usable from about 3700 rpm"}}},
+    {"id": "SwH-X61k9AU", "car": "^MER_AMGGTR", "channel": "Automann-TV", "dur": 215,
+     "title": "2019 AMG GT R Facelift (585hp) - pure SOUND", "build": "35d4883485ce",
+     "note": "vooral koude start en gasstoten; RPM-schaal zeker (marge 4,5 dB)",
+     "note_en": "mostly cold start and revs; RPM scale certain (margin 4.5 dB)",
+     "roles": {
+       "Dec": {"verdict": "matig", "start": 128.6, "end": 129.7, "usable": [11, 23]}}},
+    {"id": "ObE8KFDFmt8", "car": "^MER_AMGGTR", "channel": "AutoTopNL", "dur": null,
+     "title": "AMG GTR PRO on AUTOBAHN",
+     "roles": {"Acc": {"verdict": "kandidaat", "note": "waarschijnlijk goede Acc (nog niet gedownload)",
+                       "note_en": "probably good Acc (not downloaded yet)"}}},
+    {"id": "0wMuBMmLUn0", "car": "^MER_AMGGTR", "channel": null, "dur": null,
+     "title": "MERCEDES-BENZ AMG GTR TOP SPEED RUN 0-290",
+     "roles": {"Acc": {"verdict": "kandidaat", "note": "nog niet gedownload", "note_en": "not downloaded yet"}}},
+    {"id": "WbvereK82iw", "car": "^MER_AMGGTR", "channel": null, "dur": null,
+     "title": "AMG GT R met Fi Exhaust", "title_known": false, "aftermarket": true,
+     "note": "Fi Exhaust: niet stock (alleen voor Sport/Race)", "note_en": "Fi Exhaust: not stock (Sport/Race only)",
+     "roles": {}},
+    {"id": "S8cj1z-_Vug", "car": "^MER_AMGGTR", "channel": null, "dur": null,
+     "title": "AMG GT R met Fi Exhaust", "title_known": false, "aftermarket": true,
+     "note": "Fi Exhaust: niet stock (alleen voor Sport/Race)", "note_en": "Fi Exhaust: not stock (Sport/Race only)",
+     "roles": {}}
+  ]
+}

@@ -1101,5 +1101,11 @@ I18N.phrases({
 "te kort": "too short",
 "langste # s, nodig # s": "longest # s, needed # s",
 "RPM-schaal onzeker": "RPM scale uncertain",
-"sweep verlengd met de extra": "sweep extended with the extra"
+"sweep verlengd met de extra": "sweep extended with the extra",
+"Model (voor de zoektermen)": "Model (for the search terms)",
+"bv. BMW M# G#": "e.g. BMW M# G#",
+"ook aftermarket": "also aftermarket",
+"Standaard zoekt ModLab met 'stock' erachter: een andere uitlaat klinkt anders dan de auto in de game. Aftermarket past wel bij Sport/Race": "By default ModLab searches with 'stock' appended: a different exhaust sounds different from the car in the game. Aftermarket does suit Sport/Race",
+"Zoektermen per rol": "Search terms per role",
+"met 'stock' erachter": "with 'stock' appended"
 });
