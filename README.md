@@ -124,6 +124,20 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   (`POST /api/branding/library/upload {"upload": pad}`) werkt alleen een pad **in de container onder `/data`**, zoals
   `POST /api/uploads` het teruggeeft; een pad op de host of de game-pc wordt geweigerd met die uitleg.
   Test: `python tests/test_fh6_branding.py`.
+- **Bandenrook & spray** (`plugins/fh6_tirefx.py`, `ui/fh6-tirefx.html`): rook, stof, spray, sneeuw, modder
+  (`media/Physics/TireEffectsDefinitions.xml`) en brokstukken (`BreakEffects.xml`) meer/minder, langer, groter of in
+  een kleur. De opbouw is niet gedocumenteerd: waarden worden herkend aan naam en plek (soort x eigenschap), presets
+  zijn factoren t.o.v. het media-origineel (niet opstapelen). Lezen/diff/back-up/schrijven via FH6 Game-instellingen
+  (groep `effecten`), eigen kopie in `mediapc/Physics/` (Mijn eigen kopieën, soort instelling). Test:
+  `python tests/test_fh6_tirefx.py`.
+- **Snelstart** (`plugins/fh6_quickstart.py`, `ui/fh6-quickstart.html`): intro-video's (`T10_MS_Combined`,
+  logo/legal/…) vervangen door een leeg Bink 2-filmpje (eenmalig gemaakt met RAD Video Tools en geüpload) of de
+  kortste video uit de game; leest de Bink-kop voor de lengte. Installeren via fh6_branding; Mijn eigen kopieën kent
+  daarvoor de soort `video`. Test: `python tests/test_fh6_quickstart.py`.
+- **HUD- en knop-iconen** (`plugins/fh6_hud.py`, `ui/fh6-hud.html`): knop- en HUD-texturen in de UI-zips herkennen
+  aan hun naam, Xbox-knoppen vervangen door zelf getekende PlayStation-stijl iconen (icoon geraden uit de naam,
+  per texture te wijzigen) en HUD/tellers kleuren (tint, verzadiging, helderheid, dekking). Klaarzetten/installeren
+  via FH6 Textures/Logo's (HiRes mee, back-up, soort texture). Test: `python tests/test_fh6_hud.py`.
 - **Weergod** (`plugins/fh6_weergod.py`, `fh6_weergod_build.py`, `fh6_ppr.py`, `ui/fh6-weergod.html`): FH6-weer
   aanpassen via `mediapc/Weather/WeatherManager.ppr` (binair, niet versleuteld; lezer/schrijver in `fh6_ppr.py`) en
   `StormEffects.xml`: zichtbare bliksemschichten, onweer/regen/wind, weertype-kansen per seizoen en speciale stormen
