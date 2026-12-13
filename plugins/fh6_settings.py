@@ -29,6 +29,7 @@ import xml.etree.ElementTree as ET
 from fastapi import HTTPException
 
 from plugins import fh6_gamefiles as G
+from plugins import fh6_settings_info as I
 
 ID = "fh6_settings"
 NAME = "FH6 Game-instellingen"
@@ -201,76 +202,117 @@ def sha(b: bytes) -> str:
 # =====================================================================================================
 # Betekenis van de menu-opties in UserConfigSelections (afgeleid van de waarden en het FH-menu; 'gok' = geschat)
 # =====================================================================================================
-Q = {"0": "Laag", "1": "Middel", "2": "Hoog", "3": "Ultra", "4": "Extreme"}
-QOFF = {"0": "Uit", "1": "Laag", "2": "Middel", "3": "Hoog", "4": "Ultra", "5": "Extreme"}
-ONOFF = {"0": "Uit", "1": "Aan"}
+Q = {"0": "Laag|Low", "1": "Middel|Medium", "2": "Hoog|High", "3": "Ultra|Ultra", "4": "Extreme|Extreme"}
+QOFF = {"0": "Uit|Off", "1": "Laag|Low", "2": "Middel|Medium", "3": "Hoog|High", "4": "Ultra|Ultra",
+        "5": "Extreme|Extreme"}
+ONOFF = {"0": "Uit|Off", "1": "Aan|On"}
+# id: (nl, en, keuzes, geschat, uitleg nl, uitleg en)
 OPTIONS = {
-    "UseDynamicOptimization": ("Dynamische optimalisatie", ONOFF, False),
-    "FrameRate": ("Framerate-limiet", None, True),
-    "VSync": ("V-Sync", ONOFF, False),
-    "EnableHDR": ("HDR", ONOFF, False),
-    "MotionBlurAmount": ("Motion blur", {"0": "Uit", "1": "Kort", "2": "Lang"}, True),
-    "ShowFPS": ("FPS tonen", ONOFF, False),
-    "ResolutionScaling": ("Resolutieschaal", None, True),
-    "DLSSMode": ("NVIDIA DLSS", None, True),
-    "DLSSGMode": ("DLSS Frame Generation", ONOFF, True),
-    "FSR3Mode": ("AMD FSR", None, True),
-    "XeSSMode": ("Intel XeSS", None, True),
-    "REFLEXMode": ("NVIDIA Reflex", None, True),
-    "NVIDIATech": ("NVIDIA-technieken", ONOFF, True),
-    "CarLOD": ("Auto-detail", Q, False),
-    "EnvStreamingTex": ("Omgevingstexturen", Q, False),
-    "GeometryQuality": ("Geometrie", Q, False),
-    "ReflectionQuality": ("Reflecties", Q, False),
-    "SSRQuality": ("Schermreflecties (SSR)", Q, False),
-    "RTReflectionQuality": ("Ray-traced reflecties", QOFF, True),
-    "ShadowQuality": ("Schaduwen", Q, False),
-    "NightShadows": ("Schaduwen 's nachts", ONOFF, False),
-    "SSGIQuality": ("Indirect licht (SSGI)", QOFF, True),
-    "RTGIQuality": ("Ray-traced indirect licht", QOFF, True),
-    "ShaderQuality": ("Shaders", Q, False),
-    "AudioQuality": ("Audiokwaliteit", Q, True),
-    "DeformableSnowQuality": ("Vervormbare sneeuw", Q, True),
-    "ParticlesSettings": ("Deeltjes-effecten", Q, False),
-    "VolumetricFogQuality": ("Volumetrische mist", Q, False),
-    "LensEffects": ("Lenseffecten", Q, True),
-    "MotionBlurQuality": ("Motion-blur-kwaliteit", Q, True),
-    "TAA": ("TAA", ONOFF, True),
-    "DLAA": ("DLAA", ONOFF, True),
-    "FSR3AA": ("FSR native AA", ONOFF, True),
-    "XeSSAA": ("XeSS native AA", ONOFF, True),
+    "UseDynamicOptimization": ("Dynamische optimalisatie", "Dynamic optimisation", ONOFF, False,
+                               "De game verlaagt zelf instellingen als de framerate zakt.",
+                               "The game lowers settings by itself when the frame rate drops."),
+    "FrameRate": ("Framerate-limiet", "Frame rate limit", None, True, "Maximale fps (waarde is een stand in het menu).",
+                  "Maximum fps (value is a menu step)."),
+    "VSync": ("V-Sync", "V-Sync", ONOFF, False, "Synchroniseert met de monitor: geen tearing, iets meer vertraging.",
+              "Syncs with the monitor: no tearing, slightly more latency."),
+    "EnableHDR": ("HDR", "HDR", ONOFF, False, "HDR-weergave (alleen met een HDR-scherm).", "HDR output (HDR display only)."),
+    "MotionBlurAmount": ("Motion blur", "Motion blur", {"0": "Uit|Off", "1": "Kort|Short", "2": "Lang|Long"}, True,
+                         "Bewegingsonscherpte bij snelheid.", "Motion blur at speed."),
+    "ShowFPS": ("FPS tonen", "Show FPS", ONOFF, False, "Toont de framerate in beeld.", "Shows the frame rate on screen."),
+    "ResolutionScaling": ("Resolutieschaal", "Resolution scaling", None, True, "Interne renderresolutie.",
+                          "Internal render resolution."),
+    "DLSSMode": ("NVIDIA DLSS", "NVIDIA DLSS", None, True, "DLSS-stand (0 = uit, hoger = meer prestaties, minder scherp).",
+                 "DLSS mode (0 = off, higher = more performance, less sharp)."),
+    "DLSSGMode": ("DLSS Frame Generation", "DLSS Frame Generation", ONOFF, True, "Extra tussenbeelden (RTX 40+).",
+                  "Generated extra frames (RTX 40+)."),
+    "FSR3Mode": ("AMD FSR", "AMD FSR", None, True, "FSR-stand (0 = uit).", "FSR mode (0 = off)."),
+    "XeSSMode": ("Intel XeSS", "Intel XeSS", None, True, "XeSS-stand (0 = uit).", "XeSS mode (0 = off)."),
+    "REFLEXMode": ("NVIDIA Reflex", "NVIDIA Reflex", None, True, "Minder invoervertraging.", "Lower input latency."),
+    "NVIDIATech": ("NVIDIA-technieken", "NVIDIA technologies", ONOFF, True, "Gebruik DLSS/Reflex in plaats van FSR/XeSS.",
+                   "Use DLSS/Reflex instead of FSR/XeSS."),
+    "CarLOD": ("Auto-detail", "Car detail", Q, False, "Detail van auto's, ook die van anderen.",
+               "Detail of cars, including other cars."),
+    "EnvStreamingTex": ("Omgevingstexturen", "Environment textures", Q, False, "Scherpte van de texturen van de wereld.",
+                        "Sharpness of the world textures."),
+    "GeometryQuality": ("Geometrie", "Geometry", Q, False, "Detail en zichtafstand van gebouwen, bomen en terrein.",
+                        "Detail and draw distance of buildings, trees and terrain."),
+    "ReflectionQuality": ("Reflecties", "Reflections", Q, False, "Kwaliteit van de omgevingsreflecties.",
+                          "Quality of environment reflections."),
+    "SSRQuality": ("Schermreflecties (SSR)", "Screen-space reflections", Q, False, "Reflecties op natte weg en lak.",
+                   "Reflections on wet roads and paint."),
+    "RTReflectionQuality": ("Ray-traced reflecties", "Ray-traced reflections", QOFF, True, "Ray tracing voor reflecties.",
+                            "Ray tracing for reflections."),
+    "ShadowQuality": ("Schaduwen", "Shadows", Q, False, "Scherpte en afstand van schaduwen.",
+                      "Sharpness and distance of shadows."),
+    "NightShadows": ("Schaduwen 's nachts", "Night shadows", ONOFF, False, "Schaduwen van koplampen 's nachts.",
+                     "Headlight shadows at night."),
+    "SSGIQuality": ("Indirect licht (SSGI)", "Indirect light (SSGI)", QOFF, True, "Licht dat terugkaatst op het scherm.",
+                    "Bounced light computed on screen."),
+    "RTGIQuality": ("Ray-traced indirect licht", "Ray-traced GI", QOFF, True, "Ray tracing voor indirect licht.",
+                    "Ray tracing for indirect light."),
+    "ShaderQuality": ("Shaders", "Shaders", Q, False, "Kwaliteit van materialen en lichtberekening.",
+                      "Quality of materials and lighting."),
+    "AudioQuality": ("Audiokwaliteit", "Audio quality", Q, True, "Aantal geluiden tegelijk en hun kwaliteit.",
+                     "Number of simultaneous sounds and their quality."),
+    "DeformableSnowQuality": ("Vervormbare sneeuw", "Deformable snow", Q, True, "Sporen in sneeuw en modder.",
+                              "Tracks in snow and mud."),
+    "ParticlesSettings": ("Deeltjes-effecten", "Particle effects", Q, False, "Rook, stof en spatten.",
+                          "Smoke, dust and splashes."),
+    "VolumetricFogQuality": ("Volumetrische mist", "Volumetric fog", Q, False, "Mist en lichtbundels.",
+                             "Fog and light shafts."),
+    "LensEffects": ("Lenseffecten", "Lens effects", Q, True, "Lens flares en gloed.", "Lens flares and glow."),
+    "MotionBlurQuality": ("Motion-blur-kwaliteit", "Motion blur quality", Q, True, "Gladheid van de motion blur.",
+                          "Smoothness of the motion blur."),
+    "TAA": ("TAA", "TAA", ONOFF, True, "Temporele anti-aliasing.", "Temporal anti-aliasing."),
+    "DLAA": ("DLAA", "DLAA", ONOFF, True, "NVIDIA anti-aliasing op volle resolutie.", "NVIDIA anti-aliasing at native "
+             "resolution."),
+    "FSR3AA": ("FSR native AA", "FSR native AA", ONOFF, True, "AMD anti-aliasing op volle resolutie.",
+               "AMD anti-aliasing at native resolution."),
+    "XeSSAA": ("XeSS native AA", "XeSS native AA", ONOFF, True, "Intel anti-aliasing op volle resolutie.",
+               "Intel anti-aliasing at native resolution."),
 }
 SETTING_GROUPS = [
-    ("Camera (FOV)", re.compile(r"FOV$")),
-    ("Beeld", re.compile(r"^(Resolution|Fullscreen|PresentInterval|MonitorRefresh|ShowFPS|UIScale|AllowScreenTearing|"
-                         r"EnablePCHDR|UseDynamicOptimization|StreamerMode)")),
-    ("Scherpte", re.compile(r"Sharpness$")),
-    ("Spiegels", re.compile(r"Mirror")),
-    ("Reflecties en cubemaps", re.compile(r"Cubemap|Reflection|EnvMap|Windshield")),
-    ("Auto's en detail", re.compile(r"Car|LOD|AIDrivers|Collidable")),
+    ("cam", "Camera (FOV)", "Camera (FOV)", re.compile(r"FOV$")),
+    ("beeld", "Beeld", "Display", re.compile(r"^(Resolution|Fullscreen|PresentInterval|MonitorRefresh|ShowFPS|UIScale|"
+                                            r"AllowScreenTearing|EnablePCHDR|UseDynamicOptimization|StreamerMode)")),
+    ("scherp", "Scherpte", "Sharpness", re.compile(r"Sharpness$")),
+    ("spiegel", "Spiegels", "Mirrors", re.compile(r"Mirror")),
+    ("refl", "Reflecties en cubemaps", "Reflections and cubemaps", re.compile(r"Cubemap|Reflection|EnvMap|Windshield")),
+    ("auto", "Auto's en detail", "Cars and detail", re.compile(r"Car|LOD|AIDrivers|Collidable")),
 ]
 DYNAMIC = ["Low", "Medium", "High", "Ultra", "Extreme", "Default"]
+BOOL_SETTINGS = ("Fullscreen", "ShowFPS", "AllowScreenTearing", "EnablePCHDR", "StreamerMode", "KeepCarsClean",
+                 "EnableWindshieldReflections", "HalfRateMirror", "CollidablesInMirror", "ParticlesInMirror",
+                 "LOD3CarsInMirror", "CollidableShadows", "UIHUDGlassCaptureEnabled", "UseLowQualityAIDrivers")
 
 
 def userconfig_meta(fields):
-    """Per veld: groep, nette naam en keuzes voor de GUI."""
+    """Per veld: groep, nette naam (nl/en), uitleg en keuzes voor de GUI."""
     meta = {}
     for f in fields:
         p = f["path"]
         if len(p) >= 3 and p[-2] == "selections" and f["attr"] == "value":
             oid = p[-1][len("option["):-1] if p[-1].startswith("option[") else p[-1]
-            lab, choices, guess = OPTIONS.get(oid, (oid, None, True))
-            meta[f["key"]] = {"group": "Menu-opties", "label": lab, "id": oid, "choices": choices, "guess": guess}
+            nl, en, choices, guess, hnl, hen = OPTIONS.get(oid, (oid, oid, None, True, "", ""))
+            meta[f["key"]] = {"group": "menu", "group_nl": "Menu-opties", "group_en": "Menu options", "nl": nl,
+                              "en": en, "help_nl": hnl, "help_en": hen, "id": oid, "choices": choices,
+                              "guess": guess, "simple": True}
         elif len(p) >= 3 and p[-2] == "settings":
             name = p[-1]
-            grp = next((g for g, rx in SETTING_GROUPS if rx.search(name)), "Overig")
-            lab = name if f["attr"] == "value" else f"{name} · {f['attr']}"
-            m = {"group": grp, "label": lab, "id": name}
+            g = next((x for x in SETTING_GROUPS if x[3].search(name)), ("rest", "Overig", "Other", None))
+            info = I.describe("UserConfigSelections", f)
+            nl, en = (info["nl"], info["en"])
+            if f["attr"] != "value":
+                nl, en = f"{nl} · {f['attr']}", f"{en} · {f['attr']}"
+            m = {"group": g[0], "group_nl": g[1], "group_en": g[2], "id": name, "nl": nl, "en": en,
+                 "help_nl": info["help_nl"] if f["attr"] == "value" else "",
+                 "help_en": info["help_en"] if f["attr"] == "value" else "",
+                 "min": info["min"], "max": info["max"], "simple": f["attr"] in ("value", "dynamicValue", "min", "max")}
             if f["attr"] == "dynamicValue":
                 m["choices"] = {v: v for v in DYNAMIC}
-            elif f["attr"] in ("isDynamic", "Active") or (name in ("Fullscreen", "ShowFPS", "AllowScreenTearing",
-                                                                   "EnablePCHDR", "StreamerMode", "KeepCarsClean")
-                                                          and f["attr"] == "value"):
+                m["help_nl"] = "Niveau dat de game automatisch kiest (alleen gebruikt als isDynamic = 1)."
+                m["help_en"] = "Level the game picks automatically (only used when isDynamic = 1)."
+            elif f["attr"] in ("isDynamic", "Active") or (name in BOOL_SETTINGS and f["attr"] == "value"):
                 m["choices"] = ONOFF
             meta[f["key"]] = m
     return meta
@@ -439,7 +481,11 @@ def register(app, C):
             except Exception:
                 it["readable"] = False
             it.pop("real", None)
-        return {"group": group, "source": g.desc, "files": items}
+            it["info"] = I.file_info(it["rel"])
+            folder = it["rel"].split("/")[0] if "/" in it["rel"] else ""
+            it["media_zip"] = bool(not it["media"] and folder and g.find(f"media/{folder}.zip"))
+        return {"group": group, "source": g.desc, "files": items,
+                "topics": [{"id": t, "nl": nl, "en": en} for t, nl, en in I.TOPICS]}
 
     def load(fid):
         f, real, dst, origin, fsname = resolve(fid)
@@ -456,10 +502,47 @@ def register(app, C):
         fields = scan(text)
         out = [{k: v for k, v in x.items() if k != "span"} for x in fields]
         res = {**base, "readable": True, "fields": out, "parse_error": parse_check(text),
-               "text": text if len(text) < 400_000 else text[:400_000] + "\n… (ingekort)"}
+               "text": text if len(text) < 400_000 else text[:400_000] + "\n… (ingekort)",
+               "mod_notes": I.mod_notes(text)}
         if origin == "userconfig":
             res["meta"] = userconfig_meta(fields)
+            res["orig_source"] = "none"
+            return res
+        rel = id[5:]
+        res["info"] = I.file_info(rel)
+        for x in out:
+            x["info"] = I.describe(rel, x)
+        res["orig_source"] = "self" if origin == "media" else original_values(f, rel, out)
         return res
+
+    def original_values(g, rel, out):
+        """Vul x['orig'] in met de waarde uit media/ (het origineel), als dat een leesbaar los bestand is."""
+        real = g.find("media/" + rel)
+        if not real:
+            folder = rel.split("/")[0]
+            return "encrypted" if folder and g.find(f"media/{folder}.zip") else "none"
+        try:
+            text, _ = decode(read(g, real))
+        except HTTPException:
+            text = None
+        if text is None:
+            return "encrypted"
+        seen, orig = {}, {}
+        for x in scan(text):
+            k = (tuple(x["path"]), x["attr"])
+            n = seen.get(k, 0)
+            seen[k] = n + 1
+            orig[k + (n,)] = x["value"]
+        seen = {}
+        for x in out:
+            k = (tuple(x["path"]), x["attr"])
+            n = seen.get(k, 0)
+            seen[k] = n + 1
+            if k + (n,) in orig:
+                x["orig"] = orig[k + (n,)]
+            else:
+                x["orig_missing"] = True
+        return "media"
 
     def build(body):
         fid = str(body.get("id") or "")

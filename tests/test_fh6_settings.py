@@ -52,8 +52,9 @@ def test_pure():
         except Exception as e:
             assert getattr(e, "status_code", 0) == 400, e
     meta = S.userconfig_meta(f)
-    assert meta[shadow["key"]]["label"] == "Schaduwen" and meta[shadow["key"]]["choices"]["4"] == "Extreme"
-    assert meta[hood["key"]]["group"] == "Camera (FOV)"
+    assert meta[shadow["key"]]["nl"] == "Schaduwen" and meta[shadow["key"]]["en"] == "Shadows"
+    assert meta[shadow["key"]]["choices"]["4"] == "Extreme|Extreme" and meta[shadow["key"]]["help_en"]
+    assert meta[hood["key"]]["group"] == "cam" and meta[hood["key"]]["min"] == 30 and "FOV" in meta[hood["key"]]["en"]
     assert meta[by(f, "CarReflectionLOD", "dynamicValue")["key"]]["choices"]["High"] == "High"
 
     # BOM, spaties rond '=', commentaar en tekst na het root-element blijven staan
@@ -77,6 +78,16 @@ def test_pure():
     assert S.parse_check(TOD) and len([x for x in t if x["attr"] == "w"]) == 2
     assert 'value="0.7"' in S.apply_edits(TOD, {by(t, "brightness")["key"]: "0.7"})[0]
     assert S.decode(b"\x8a\x13\x00\x00binary") == (None, None) and S.decode(b"PK\x03\x04") == (None, None)
+    from plugins import fh6_settings_info as I
+    d = I.describe("Rendering/MotionBlur.xml", by(b, "property[Amount]"))
+    assert d["known"] and d["simple"] and d["en"] == "Amount" and d["max"] == 1.5
+    assert I.describe("Rendering/FilmGrain.xml", {"path": ["DatabaseFile", "Data[FilmGrain.Parameters]",
+                                                           "property[Enabled]"], "attr": "value"})["nl"] == "Filmkorrel aan"
+    assert I.describe("TimeOfDay/TimeOfDay.xml", by(t, "brightness"))["en"] == "Brightness"
+    u = I.describe("Rendering/X.xml", {"path": ["DatabaseFile", "property[ShadowCascadeMaxDistance]"], "attr": "value"})
+    assert not u["known"] and u["nl"] == "Schaduw cascade max afstand" and u["en"] == "Shadow cascade max distance", u
+    assert I.file_info("Weather/Presets.xml")["topic"] == "lucht" and I.file_info("Rendering/Nieuw.xml")["topic"] == "techniek"
+    assert I.mod_notes(WEATHER) == ["made by someone"]
     print("OK   scannen en bewerken (pure functies)")
 
 
@@ -94,6 +105,7 @@ def test_app():
     (game / "media/Weather/Secret.xml").write_bytes(b"\x8a\x13\x00\x00\x99encrypted")
     (game / "media/TimeOfDay/TimeOfDay.xml").write_text(TOD, newline="")
     (game / "mediapc/Rendering/MotionBlur.xml").write_text(BLUR, newline="")
+    (game / "media/Rendering.zip").write_bytes(b"PK\x03\x04encrypted")
     os.environ.update(MODLAB_DATA=str(tmp / "data"), MODLAB_GAME_REF=str(game), MODLAB_TELEMETRY_PORT="0",
                       MODLAB_TOOL=str(ROOT / "vendor" / "fh6synth"))
     from fastapi.testclient import TestClient
@@ -106,7 +118,7 @@ def test_app():
     # ---- grafisch: lezen, voorbeeld, opslaan met back-up
     g = c.get("/api/settings/file", params={"id": "userconfig"}).json()
     hood = by(g["fields"], "HoodFOV")
-    assert g["meta"][hood["key"]]["group"] == "Camera (FOV)"
+    assert g["meta"][hood["key"]]["group"] == "cam"
     body = {"id": "userconfig", "sha": g["sha"], "edits": {hood["key"]: "80"}}
     pv = c.post("/api/settings/preview", json=body).json()
     assert pv["changes"][0]["new"] == "80.000000" and "+    <HoodFOV value=\"80.000000\"/>" in pv["diff"]
@@ -132,12 +144,18 @@ def test_app():
     own = (game / "mediapc/Weather/Presets.xml").read_bytes()
     assert own.startswith(b"\xef\xbb\xbf") and b'TorrentialRainThreshold = "0.4"' in own
     assert b'"1.0" />' in (game / "media/Weather/Presets.xml").read_bytes()
-    assert c.get("/api/settings/file", params={"id": "game:Weather/Presets.xml"}).json()["origin"] == "mediapc"
+    w2 = c.get("/api/settings/file", params={"id": "game:Weather/Presets.xml"}).json()
+    assert w2["origin"] == "mediapc" and w2["orig_source"] == "media" and w2["mod_notes"] == ["made by someone"]
+    r2 = by(w2["fields"], "RainDefinition", "TorrentialRainThreshold")
+    assert r2["value"] == "0.4" and r2["orig"] == "1.0" and r2["info"]["known"]
+    assert w["orig_source"] == "self"
+    mb = c.get("/api/settings/file", params={"id": "game:Rendering/MotionBlur.xml"}).json()
+    assert mb["orig_source"] == "encrypted" and "orig" not in mb["fields"][0] and mb["info"]["topic"] == "beeld"
     weer_bid = r.json()["backup"]
 
     # ---- rendering en paden buiten de toegestane mappen
     rl = c.get("/api/settings/files", params={"group": "rendering"}).json()["files"]
-    assert [x["rel"] for x in rl] == ["Rendering/MotionBlur.xml"]
+    assert [x["rel"] for x in rl] == ["Rendering/MotionBlur.xml"] and rl[0]["info"]["known"]
     for bad in ("game:../forzahorizon6.exe", "game:Audio/x.xml", "game:Weather/../../x.xml", "game:Physics/A.xml",
                 "x"):
         assert c.get("/api/settings/file", params={"id": bad}).status_code in (400, 404), bad
