@@ -16,7 +16,11 @@ button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;max-height:620px;overflow:auto;padding:2px}
 .tile{background:#0d0b12;border:1px solid var(--line);border-radius:8px;padding:6px;text-align:center;cursor:pointer}
 .tile:hover,.tile.sel{border-color:var(--ac)}.tile img{width:100%;aspect-ratio:1;object-fit:contain;display:block}
-.tile span{font-size:11px;color:var(--muted)}.tile.custom{border-color:var(--ok)}
+.tile span{font-size:11px;color:var(--muted);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dpk{position:relative;display:inline-block}.dpk>button{display:flex;align-items:center;gap:8px;min-width:240px;text-align:left}
+.dpk>button img{width:34px;height:34px;object-fit:contain;border-radius:4px}
+.dpk .pop{position:absolute;z-index:20;top:100%;left:0;margin-top:4px;width:min(640px,90vw);background:var(--panel);border:1px solid var(--ac);border-radius:10px;padding:10px;box-shadow:0 8px 30px #000a}
+.dpk .pop .grid{max-height:360px;grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}.tile.custom{border-color:var(--ok)}
 .chk{background-image:linear-gradient(45deg,#2a2735 25%,transparent 25%,transparent 75%,#2a2735 75%),linear-gradient(45deg,#2a2735 25%,transparent 25%,transparent 75%,#2a2735 75%);background-size:16px 16px;background-position:0 0,8px 8px}
 .big{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}.big img{width:300px;height:300px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background-color:#0d0b12}
 table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
@@ -48,6 +52,7 @@ label.inl{display:flex;gap:6px;align-items:center}
  <div class="section big" id="detail" style="display:none">
   <img id="dimg" class="chk" alt="">
   <div><h2 id="dname"></h2><div id="dinfo" class="muted"></div>
+   <div class="row" style="margin-top:8px" id="drename"><input id="dlabel" placeholder="eigen naam" style="width:220px"><button id="dlabelsave">Naam opslaan</button><small id="dlabelmsg"></small></div>
    <div class="row" style="margin-top:8px" id="dcolor"><label class="inl">kleur <input type="color" id="vcol" value="#e8e6ef"></label></div>
    <div class="row" style="margin-top:8px"><a id="ddl" href="#">Downloaden</a><button id="dtodecal" style="display:none">Eigen versie maken…</button></div></div>
  </div>
@@ -113,7 +118,7 @@ label.inl{display:flex;gap:6px;align-items:center}
   <div class="tip warn" data-en="<b>Experimental, not tested in-game.</b> ModLab makes a copy of <code>Decals.zip</code> with your textures (BC3, same size) and puts it in <code>mediapc/Livery/Decals.zip</code>, plus a line in <code>zipmanifest.user.xml</code>. Whether the game loads this override is not certain. Only you see it, not online. A backup is made on the gaming PC first."><b>Experimenteel, niet in-game getest.</b> ModLab maakt een kopie van <code>Decals.zip</code> met jouw texturen
    (BC3, zelfde grootte) en zet die in <code>mediapc/Livery/Decals.zip</code>, plus een regel in <code>zipmanifest.user.xml</code>.
    Of de game deze override laadt is niet zeker. Alleen jij ziet het, niet online. Eerst komt er een back-up op de game-pc.</div>
-  <div class="row"><label class="inl">decal <select id="ddecal"></select></label><input type="file" id="dfile" accept="image/*">
+  <div class="row"><label class="inl">decal <select id="ddecal" hidden></select><span class="dpk" data-for="ddecal"></span></label><input type="file" id="dfile" accept="image/*">
    <label class="inl">passen <select id="dfit"><option value="contain">passend (rest transparant)</option><option value="cover">vullend (bijsnijden)</option><option value="stretch">uitrekken</option></select></label>
    <label class="inl"><input type="checkbox" id="dkey"> achtergrondkleur (linksboven) transparant</label>
    <button id="dprev">Voorbeeld</button><button class="pri" id="dstage" disabled>Klaarzetten</button></div>
@@ -126,7 +131,7 @@ label.inl{display:flex;gap:6px;align-items:center}
    magenta/groene rand, "MODLAB TEST" en de decalnaam) op de gekozen decal. Daarna: 1) hieronder <i>In de game zetten</i>,
    2) FH6 starten, 3) bij Designs &amp; Paints naar Apply Vinyls &amp; Decals, deze decal opzoeken en op een auto zetten,
    4) zie je het testbeeld? Meld het resultaat; als het werkt komt "wrap uit tegels" als volgende stap. Haal het daarna weg met de knop onderaan.</div>
-  <div class="row" style="margin-top:8px"><label class="inl">decal <select id="tdecal"></select></label><button class="pri" id="tgo">Testbeeld klaarzetten</button>
+  <div class="row" style="margin-top:8px"><label class="inl">decal <select id="tdecal" hidden></select><span class="dpk" data-for="tdecal"></span></label><button class="pri" id="tgo">Testbeeld klaarzetten</button>
    <img id="timg" class="chk" alt="" style="width:96px;height:96px;display:none;border-radius:6px"><span id="tmsg" class="muted"></span></div>
  </div>
  <div class="section">
@@ -185,7 +190,7 @@ const EN={
 'Checklist':'Checklist',' gespiegeld':' mirrored','Sluiten':'Close','Klaar, volgende':'Done, next','ga naar ':'go to ',
 'Voortgang wordt in deze browser onthouden. Voorbeeld links = alle lagen tot en met de huidige stap.':'Progress is remembered in this browser. Preview on the left = all layers up to and including the current step.',
 'Per zijde':'Per side','Export per zijde (zip)':'Export per side (zip)','zijde':'side','plannen':'plans','lagen':'layers','limiet':'limit',
-'Decal-test':'Decal test','Testbeeld klaarzetten':'Stage test image','Checklistmodus':'Checklist mode','stap':'step','afgevinkt':'checked',
+'Decal-test':'Decal test','zoek op naam of nummer':'search by name or number','niets gevonden':'nothing found','eigen naam':'own name','Naam opslaan':'Save name','opgeslagen':'saved','Testbeeld klaarzetten':'Stage test image','Checklistmodus':'Checklist mode','stap':'step','afgevinkt':'checked',
 'te veel lagen':'too many layers','testbeeld klaargezet op':'test image staged on','nu hieronder: Plan bekijken en In de game zetten':'now below: Show plan and Install in game',
 'gespiegeld':'mirrored','positie':'position','rotatie':'rotation','dekking':'opacity','breedte':'width','hoogte':'height','cirkel (A_02), uitgerekt':'circle (A_02), stretched','vierkant (A_01), uitgerekt':'square (A_01), stretched'};
 const QL=new URLSearchParams(location.search).get('lang');if(QL==='nl'||QL==='en')I18N.set(QL);
@@ -200,30 +205,49 @@ function applyLang(){document.documentElement.lang=LANG;
  document.querySelectorAll('[placeholder]').forEach(e=>{if(!e.dataset.ph)e.dataset.ph=e.placeholder;e.placeholder=t(e.dataset.ph)});
  document.querySelectorAll('option').forEach(e=>{if(!e.dataset.tx)e.dataset.tx=e.textContent;if(EN[e.dataset.tx]!==undefined)e.textContent=t(e.dataset.tx)})}
 $('langsw').innerHTML=I18N.switcher();I18N.apply();
-I18N.onchange(l=>{LANG=l;applyLang();fillSides();if(CK)ckShow();renderSrc();render();plans();staged();if(CURPLAN)showPlan(CURPLAN)});
+I18N.onchange(l=>{LANG=l;applyLang();if(LIB)pickers();fillSides();if(CK)ckShow();renderSrc();render();plans();staged();if(CURPLAN)showPlan(CURPLAN)});
 let LIB=null;
 async function loadLib(){$('grid').innerHTML=`<span class="muted">${t('bibliotheek laden (eerste keer leest ModLab ±15 MB van de game-pc)…')}</span>`;
  try{LIB=await api('/api/livery/library')}catch(e){$('grid').innerHTML=`<span class="bad">${esc(e.message)}</span>`;return}
  renderSrc();
  $('ddecal').innerHTML=LIB.decals.map(d=>`<option>${esc(d)}</option>`).join('');
- $('tdecal').innerHTML=LIB.decals.map(d=>`<option ${d==='decal094'?'selected':''}>${esc(d)}</option>`).join('');showOrig();render();staged()}
+ $('tdecal').innerHTML=LIB.decals.map(d=>`<option ${d==='decal094'?'selected':''}>${esc(d)}</option>`).join('');pickers();showOrig();render();staged()}
 function renderSrc(){if(!LIB)return;$('src').innerHTML=`${t('bron')}: ${esc(LIB.source)} · ${LIB.vinyls.length} ${t('vormen')} · ${LIB.decals.length} decals · ${LIB.hires} hi-res meshes`+
   (LIB.installed?` · <span class="ok">${t('eigen Decals.zip staat in mediapc')}</span>`:'')+(LIB.errors.length?` · <span class="bad">${esc(LIB.errors.join('; '))}</span>`:'');
  const v=$('set').value;$('set').innerHTML=`<option value="">${t('alle sets')}</option>`+LIB.sets.map(s=>`<option value="${esc(s.set)}">${esc(s.set)} (${s.count})</option>`).join('');$('set').value=v}
+function dlabel(n){const e=LIB&&LIB.decal_names&&LIB.decal_names[n];return e?(LANG==='en'?e.en:e.nl):''}
+function dtitle(n){const l=dlabel(n);return l?`${n} – ${l}`:n}
+function dmatch(n,q){return !q||n.toLowerCase().includes(q)||dlabel(n).toLowerCase().includes(q)}
+// ---------------------------------------------------------------- decal-kiezer (miniatuur, naam, zoekveld)
+function pickers(){document.querySelectorAll('.dpk').forEach(pk=>{const sel=$(pk.dataset.for);
+ pk.innerHTML=`<button type="button"><img class="chk" alt=""><span></span> ▾</button><div class="pop" hidden><input placeholder="${esc(t('zoek op naam of nummer'))}" style="width:100%;margin-bottom:8px"><div class="grid"></div></div>`;
+ const btn=pk.querySelector('button'),pop=pk.querySelector('.pop'),inp=pop.querySelector('input'),grid=pop.querySelector('.grid');
+ const show=()=>{const v=sel.value;btn.querySelector('img').src=v?`/api/livery/decal/${encodeURIComponent(v)}.png`:'';btn.querySelector('span').textContent=v?dtitle(v):'—'};
+ const fill=()=>{const q=inp.value.toLowerCase();grid.innerHTML=LIB.decals.filter(n=>dmatch(n,q)).map(n=>`<div class="tile ${n===sel.value?'sel':''} ${LIB.custom.includes(n)?'custom':''}" data-n="${esc(n)}" title="${esc(dtitle(n))}"><img class="chk" loading="lazy" src="/api/livery/decal/${encodeURIComponent(n)}.png" alt=""><span>${esc(n)}</span><span>${esc(dlabel(n))}</span></div>`).join('')||`<span class="muted">${t('niets gevonden')}</span>`;
+  grid.querySelectorAll('.tile').forEach(ti=>ti.onclick=()=>{sel.value=ti.dataset.n;sel.dispatchEvent(new Event('change'));pop.hidden=true;show()})};
+ btn.onclick=e=>{e.stopPropagation();const open=pop.hidden;document.querySelectorAll('.dpk .pop').forEach(x=>x.hidden=true);if(open){pop.hidden=false;inp.value='';fill();inp.focus()}};
+ pop.onclick=e=>e.stopPropagation();inp.oninput=fill;inp.onkeydown=e=>{if(e.key==='Escape')pop.hidden=true;if(e.key==='Enter'){const f=grid.querySelector('.tile');if(f)f.click()}};
+ pk.refresh=show;show()})}
+document.addEventListener('click',()=>document.querySelectorAll('.dpk .pop').forEach(x=>x.hidden=true));
+function refreshPickers(){document.querySelectorAll('.dpk').forEach(pk=>pk.refresh&&pk.refresh())}
 function render(){if(!LIB)return;const k=$('kind').value,q=$('q').value.toLowerCase(),st=$('set').value;$('set').style.display=k==='vinyls'?'':'none';
- let list=k==='vinyls'?LIB.vinyls:LIB.decals;list=list.filter(n=>(!q||n.toLowerCase().includes(q))&&(k!=='vinyls'||!st||n.startsWith(st+'_')));
+ let list=k==='vinyls'?LIB.vinyls:LIB.decals;list=list.filter(n=>(k==='decals'?dmatch(n,q):(!q||n.toLowerCase().includes(q)))&&(k!=='vinyls'||!st||n.startsWith(st+'_')));
  $('count').textContent=list.length+' '+t('stuks');const chk=$('bgchk').checked?'chk':'';
- $('grid').innerHTML=list.map(n=>`<div class="tile ${LIB.custom.includes(n)&&k==='decals'?'custom':''}" data-n="${esc(n)}"><img class="${chk}" loading="lazy" src="${url(k,n)}" alt=""><span>${esc(n)}</span></div>`).join('');
+ $('grid').innerHTML=list.map(n=>`<div class="tile ${LIB.custom.includes(n)&&k==='decals'?'custom':''}" data-n="${esc(n)}"><img class="${chk}" loading="lazy" src="${url(k,n)}" alt=""><span>${esc(n)}</span>${k==='decals'?`<span>${esc(dlabel(n))}</span>`:''}</div>`).join('');
  $('grid').querySelectorAll('.tile').forEach(t=>t.onclick=()=>pick(k,t.dataset.n))}
 function url(k,n,extra=''){return k==='vinyls'?`/api/livery/vinyl/${encodeURIComponent(n)}.svg?color=${($('vcol').value||'#e8e6ef').slice(1)}${extra}`:`/api/livery/decal/${encodeURIComponent(n)}.png${extra?'?'+extra.slice(1):''}`}
 let CUR=null;
-async function pick(k,n){CUR={k,n};$('detail').style.display='';$('dname').textContent=n;$('dimg').src=url(k,n);$('ddl').href=url(k,n,'&download=true');
+async function pick(k,n){CUR={k,n};$('detail').style.display='';$('dname').textContent=k==='decals'?dtitle(n):n;
+ $('drename').style.display=k==='decals'?'':'none';$('dlabel').value=dlabel(n);$('dlabelmsg').textContent='';$('dimg').src=url(k,n);$('ddl').href=url(k,n,'&download=true');
  $('dcolor').style.display=k==='vinyls'?'':'none';$('dtodecal').style.display=k==='decals'?'':'none';$('dinfo').textContent='';
  if(k==='decals'){try{const i=await api(`/api/livery/decal/${encodeURIComponent(n)}/info`);$('dinfo').textContent=`${i.width}×${i.height} · ${i.format}${i.srgb?' (sRGB)':''} · ${i.mips} mip`+(i.custom?' · '+t('eigen versie klaargezet'):'')}catch(e){$('dinfo').textContent=e.message}}
  else{const s=n.match(/^([A-Za-z]+)_/);$('dinfo').textContent='set '+(s?s[1]:'?')+' · '+t('vector-vorm (2D-mesh)')}}
 $('vcol').oninput=()=>{if(CUR&&CUR.k==='vinyls'){$('dimg').src=url('vinyls',CUR.n);$('ddl').href=url('vinyls',CUR.n,'&download=true')}};
 $('vcol').onchange=render;
-$('dtodecal').onclick=()=>{$('ddecal').value=CUR.n;showOrig();document.querySelector('.tabs button[data-t=decal]').click()};
+$('dlabelsave').onclick=async()=>{if(!CUR)return;try{const j=await api('/api/livery/decal/name',{decal:CUR.n,name:$('dlabel').value});
+ if(j.names)LIB.decal_names[CUR.n]=j.names;else delete LIB.decal_names[CUR.n];$('dname').textContent=dtitle(CUR.n);$('dlabelmsg').innerHTML=`<span class="ok">${t('opgeslagen')}</span>`;render();refreshPickers()}
+ catch(e){$('dlabelmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('dtodecal').onclick=()=>{$('ddecal').value=CUR.n;refreshPickers();showOrig();document.querySelector('.tabs button[data-t=decal]').click()};
 ['set','bgchk'].forEach(i=>$(i).onchange=render);$('kind').onchange=()=>{$('detail').style.display='none';render()};$('q').oninput=render;
 
 // ---------------------------------------------------------------- planner
@@ -297,7 +321,7 @@ $('dprev').onclick=async()=>{const f=$('dfile').files[0];if(!f)return $('dmsg').
   $('dmsg').textContent=`${j.decal}: ${j.width}×${j.height}, ${j.from} → ${j.to}`;$('dstage').disabled=false}catch(e){$('dmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
 $('dstage').onclick=async()=>{try{const j=await api('/api/livery/decal/stage',dbody());LIB.custom=j.custom;$('dmsg').innerHTML=`<span class="ok">${esc(j.staged)} ${t('klaargezet')}</span> ${t('(nog niet in de game)')}`;staged();render()}catch(e){$('dmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
 $('tgo').onclick=async()=>{try{const j=await api('/api/livery/decal/testpattern',{decal:$('tdecal').value});LIB.custom=j.custom;
- $('timg').src=j.png;$('timg').style.display='';$('tmsg').innerHTML=`<span class="ok">${t('testbeeld klaargezet op')} ${esc(j.staged)}</span>, ${t('nu hieronder: Plan bekijken en In de game zetten')}`;staged();render()}
+ $('timg').src=j.png;$('timg').style.display='';$('tmsg').innerHTML=`<span class="ok">${t('testbeeld klaargezet op')} ${esc(dtitle(j.staged))}</span>, ${t('nu hieronder: Plan bekijken en In de game zetten')}`;staged();render()}
  catch(e){$('tmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
 function staged(){const c=LIB?LIB.custom:[];$('dinst').disabled=true;
  $('dstaged').innerHTML=c.map(n=>`<div class="tile custom"><img class="chk" src="/api/livery/decal/${encodeURIComponent(n)}.png?custom=true&t=${Date.now()}" alt=""><span>${esc(n)}</span><br><button onclick="unstage('${esc(n)}')">${t('weg')}</button></div>`).join('')||`<span class="muted">${t('nog niets klaargezet')}</span>`}
