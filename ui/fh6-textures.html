@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ModLab · FH6 Textures</title>
-<script src="/i18n.js"></script>
+<script src="/i18n.js"></script><script src="/carsearch.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
@@ -148,7 +148,7 @@ I18N.add({
  aiOff:{nl:'niet ingesteld',en:'not configured'},aiOk:{nl:'verbonden',en:'connected'},aiBad:{nl:'niet bereikbaar',en:'unreachable'},
  save:{nl:'Opslaan',en:'Save'},
  sources:{nl:'Auto\'s en andere zips',en:'Cars and other zips'},
- search:{nl:'zoek auto (bv. NIS, PG_Bus)',en:'search car (e.g. NIS, PG_Bus)'},
+ search:{nl:'zoek auto of merk (bv. nissan, PG_Bus)',en:'search car or make (e.g. nissan, PG_Bus)'},
  kAll:{nl:'alle soorten',en:'all kinds'},kColor:{nl:'kleur / diffuse',en:'colour / diffuse'},kLight:{nl:'verlichting',en:'lights'},kNormal:{nl:'normal maps',en:'normal maps'},kOther:{nl:'overige (AO, maskers)',en:'other (AO, masks)'},
  onlyEditable:{nl:'alleen bewerkbaar',en:'editable only'},
  original:{nl:'origineel',en:'original'},
@@ -207,7 +207,7 @@ function customSet(){const m=new Map();if(STATUS){(STATUS.staged||[]).forEach(x=
 async function loadCars(){try{CARS=await api('/api/textures/cars')}catch(e){CARS=[];$('carcount').textContent=e.message}renderCars()}
 function renderCars(){
  const f=$('q').value.toLowerCase(),cm=customSet(),only=$('qmod').checked;
- const items=[...EXTRA.map(s=>({src:s,name:s.slice(6),extra:true})),...CARS].filter(c=>(!f||c.name.toLowerCase().includes(f))&&(!only||cm.has(c.src)));
+ const items=[...EXTRA.map(s=>({src:s,name:s.slice(6),extra:true})),...CARS].filter(c=>CarSearch.test(f,c.name)&&(!only||cm.has(c.src)));
  $('cars').innerHTML=items.slice(0,800).map(c=>{const m=cm.get(c.src);return `<div data-src="${esc(c.src)}" class="${c.src===SRC?'sel':''}"><b>${esc(c.name)}</b>${m?` <span class="${m==='✓'?'ok':'warn'}" title="${m==='✓'?t('installed'):t('staged')}">${m==='✓'?'✓':'●'}</span>`:''}${c.size?`<small>${(c.size/1e6).toFixed(0)} MB</small>`:''}</div>`}).join('');
  $('carcount').textContent=t('carcount',{n:CARS.length});
  $('cars').querySelectorAll('div').forEach(d=>d.onclick=()=>openSrc(d.dataset.src));
@@ -305,7 +305,7 @@ async function clearStaged(){if(!confirm(t('confirmClear')))return;await post('/
 async function saveAi(){try{await post('/api/textures/config',{upscale_url:$('aiurl').value.trim()});loadStatus()}catch(e){$('aistate').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
 
 $('langsw').innerHTML=I18N.switcher();
-$('q').oninput=renderCars;$('qmod').onchange=renderCars;$('btrial').onclick=trial;$('bbplan').onclick=batchPlan;
+$('q').oninput=renderCars;CarSearch.attach('q',renderCars);$('qmod').onchange=renderCars;$('btrial').onclick=trial;$('bbplan').onclick=batchPlan;
 document.querySelectorAll('.bk,#bmethod,#bscale,#bmin').forEach(el=>el.onchange=()=>{BPLAN=null;$('bbatch').disabled=true;$('bplanout').innerHTML=''});$('fkind').onchange=renderGrid;$('fedit').onchange=renderGrid;
 $('method').onchange=()=>{if($('method').value==='upload')$('scale').value='1';hint()};$('scale').onchange=hint;
 $('bstage').onclick=stage;$('bunstage').onclick=unstage;$('bbatch').onclick=batch;
