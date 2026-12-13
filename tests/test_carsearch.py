@@ -37,6 +37,19 @@ def test_api():
     assert r.status_code == 200 and r.json()["AUD"] == "Audi", r.text
     assert c.get("/carsearch.js").status_code == 200
     print("OK   /api/cars/makes en /carsearch.js")
+    # R8-1: autolijst van voor R8-1 (alleen het xml-oordeel): de bank van de auto beslist turbo/compressor
+    car = {"code": "TOY_SupraRZHE_98", "make_code": "TOY", "model_code": "SupraRZHE_98", "source": "media", "rst_mod": False,
+           "fuel": "G", "layout": "I6", "aspiration": "compressor", "bank_aspiration": "biturbo", "era": "modern",
+           "family": "JDM_Sport_2", "Exhaust_Stock": "G_I6TTM_JDM_Sport_2_Exh", "Engine_Stock": "", "parts": []}
+    na = dict(car, code="BMW_M3_97", make_code="BMW", model_code="M3_97", aspiration="atmosferisch", bank_aspiration="turbo",
+              Exhaust_Stock="G_I6TM_European_Sport_3_Exh")
+    (tmp / "data" / "cars").mkdir(parents=True, exist_ok=True)
+    (tmp / "data" / "cars" / "index.json").write_text(json.dumps({"cars": [car, na], "engsynth": {}}))
+    d = c.get("/api/cars", params={"q": "supra"}).json()
+    assert [x["aspiration"] for x in d["items"]] == ["biturbo"] and "compressor" not in d["facets"]["aspirations"], d
+    assert [x["code"] for x in c.get("/api/cars", params={"asp": "biturbo"}).json()["items"]] == ["TOY_SupraRZHE_98"]
+    assert c.get("/api/cars", params={"q": "m3"}).json()["items"][0]["aspiration"] == "atmosferisch"
+    print("OK   R8-1 autolijst: bank wint van de xml bij turbo/compressor, atmosferisch blijft (oude scan)")
 
 
 def test_js():

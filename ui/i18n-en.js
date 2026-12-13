@@ -1319,5 +1319,8 @@ I18N.phrases({
 "grootte buiten bereik": "size out of range",
 "ongeldige waarde": "invalid value",
 "groep moet weer, rendering of effecten zijn": "group must be weather, rendering or effects",
-"terugzetten = de game speelt weer de originele video": "restore = the game plays the original video again"
+"terugzetten = de game speelt weer de originele video": "restore = the game plays the original video again",
+"Dec luider (dB)": "Dec louder (dB)",
+"toerental in dit idle-stuk loopt #% uiteen (typisch koude start of gas geven): kies een stuk met vast toerental, anders klinkt idle als een heel toerentalbereik": "the rpm in this idle part varies #% (typically a cold start or revving): choose a part with a steady rpm, otherwise idle sounds like a whole rpm range",
+"Extra niveau voor gas los (Dec-loops en Dec-sweep), bovenop de in-game maatstaf waarin Dec ongeveer # dB zachter is dan Acc. Standaard +#: in-game was Dec anders bijna niet te horen. # = zoals de maatstaf. Acc en Idle blijven gelijk": "Extra level for lift-off (Dec loops and Dec sweep), on top of the in-game standard in which Dec is about # dB quieter than Acc. Default +#: in-game, Dec was otherwise barely audible. # = as the standard. Acc and Idle stay the same"
 });

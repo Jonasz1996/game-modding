@@ -7,7 +7,9 @@
 - 'eerder gebruikt' uit de ruwe opnames van een build voor dezelfde auto
 - score na download op een synthetische opname (idle, sweep omhoog, sweep omlaag): regio's, clipping, praten
 - R5-9 rustig optrekken: zoekknop, voor-score met focus 'low', 'Acc laag' (1000-3500 rpm), turbo uit de autolijst
-- R6-1 modelnaam en fabriekswaarde per auto, R6-2 tuning (stage, remap, vermogen boven de fabriekswaarde, merkkanalen)"""
+- R6-1 modelnaam en fabriekswaarde per auto, R6-2 tuning (stage, remap, vermogen boven de fabriekswaarde, merkkanalen)
+- R6-3 score als achtergrondtaak: voortgang, snelle score bij lange opnames, daarna de volledige
+- R8-2 geheugen (kwaliteitscontrole in blokken, float32), geheugenbudget voor zware analyses, curve op de achtergrond"""
 import json
 import os
 import sys
@@ -413,6 +415,72 @@ check("R6-8: uitleg en waarschuwingen van de herkenning hebben een Engelse versi
 check("R6-8: getallen blijven staan", FA.note_en(notes[1]) == "the line pattern of 8 cylinders clearly fits best (margin 16.1 dB) and the order "
       "spectrum over the whole recording confirms the scale (margin 12.5 dB)", FA.note_en(notes[1]))
 
+# ---------------------------------------------------------------- R8-1: Supra (modelnaam-alias, aanzuiging uit de bank)
+import carindex as CI  # noqa: E402
+SUP = "TOY_SupraRZHE_98"
+check("R8-1: autocode zonder alias gaf een onbruikbare zoeknaam", RS.model_from_code(SUP) == "Toyota Supra RZHE 1998", RS.model_from_code(SUP))
+rsup = client.get("/api/recsearch/recommended", params={"vehicle": SUP}).json()
+check("R8-1: Supra-alias uit de startlijst (naam + 320 pk)", rsup["model"] == "Toyota Supra MK4 RZ 2JZ-GTE" and rsup["model_src"] == "startlijst"
+      and rsup["hp"] == 320, {k: rsup.get(k) for k in ("model", "model_src", "hp")})
+vs = {v["id"]: v for v in rsup["videos"]}
+check("R8-1: 'aanbevolen' niet meer leeg: AutoTopNL-opname met het advies over het rustigere Acc-stuk",
+      "fb1wzYpkduI" in vs and vs["fb1wzYpkduI"]["roles"].get("Acc", {}).get("verdict") == "gebruikt"
+      and "rustigere" in vs["fb1wzYpkduI"]["roles"]["Acc"].get("note", ""), list(vs))
+jid4 = "0123456789aa"
+jd4 = JOBS / jid4
+(jd4 / "cfg").mkdir(parents=True, exist_ok=True)
+(jd4 / "raw").mkdir(parents=True, exist_ok=True)
+(jd4 / "cfg" / "config.json").write_text(json.dumps({"vehicle": SUP, "channels": {}}))
+(jd4 / "raw" / "index.json").write_text(json.dumps([
+    {"file": "a.wav", "label": "x", "kind": "youtube", "url": "https://www.youtube.com/watch?v=fb1wzYpkduI",
+     "title": "Toyota Supra MK4 Sound | Acceleration", "channel": "AutoTopNL", "roles": ["Exh Acc", "Exh Idle"],
+     "regions": [{"role": "Exh Idle", "start": 20.0, "end": 25.0, "rpm": 900}]}]))
+modlab.C.newjob(jid4, "audio_workbench", "workbench-build", [SUP + "R"])
+with __import__("contextlib").closing(modlab.C.db()) as db, db:
+    db.execute("UPDATE jobs SET status='done' WHERE id=?", (jid4,))
+vs = {v["id"]: v for v in client.get("/api/recsearch/recommended", params={"vehicle": SUP}).json()["videos"]}
+sv = vs.get("fb1wzYpkduI", {})
+check("R8-1: startlijst zonder echte titel krijgt die uit de build; rol die alleen de build kent komt erbij",
+      sv.get("title") == "Toyota Supra MK4 Sound | Acceleration" and sv.get("used_in") == [SUP + "R"]
+      and sv["roles"].get("Idle") == {"verdict": "gebruikt", "start": 20.0, "end": 25.0, "rpm": 900}
+      and sv["roles"]["Acc"].get("verdict") == "gebruikt" and "rustigere" in sv["roles"]["Acc"].get("note", ""), sv)
+check("R8-1: bekende video met echte titel houdt die (M3)", next(v for v in rec["videos"] if v["id"] == "O89GPMfQzRw")["title"]
+      == "BMW M3 G80 Competition - SOUND ACCELERATION & TOP SPEED")
+# aanzuiging: zegt de auto-xml turbo/compressor, dan beslist de bank van de auto welke; atmosferisch blijft atmosferisch (N11)
+RA = CI.resolve_aspiration
+check("R8-1: xml compressor + bank biturbo = biturbo", RA({"aspiration": "compressor", "Exhaust_Stock": "G_I6TTM_JDM_Sport_2_Exh"}) == "biturbo")
+check("R8-1: xml atmosferisch + turbobank blijft atmosferisch (N11)",
+      RA({"aspiration": "atmosferisch", "Exhaust_Stock": "G_I6TM_European_Sport_3_Exh"}) == "atmosferisch")
+check("R8-1: RST-bank zegt niets: eerste bank die wel iets zegt (ook een ander level)",
+      RA({"aspiration": "compressor", "Exhaust_Stock": "G_I6RST_TOY_2JZ_Race_1_Exh", "Exhaust_Race": "G_I6TTM_JDM_Race_1_Exh"}) == "biturbo"
+      and RA({"aspiration": "compressor", "Exhaust_Stock": "G_I6RST_TOY_2JZ_Race_1_Exh"}) == "compressor"
+      and RA({"aspiration": "turbo", "Exhaust_Stock": "G_I6NM_JDM_Sport_1_Exh", "Exhaust_Race": "G_V8SCM_US_Race_1_Exh"}) == "turbo")
+check("R8-1: compressor-bank + xml-compressor blijft compressor; xml turbo + bank turbo blijft turbo",
+      RA({"aspiration": "compressor", "Exhaust_Stock": "G_V8SCM_US_Sport_1_Exh"}) == "compressor"
+      and RA({"aspiration": "turbo", "Exhaust_Stock": "G_I4TM_JDM_Sport_1_Exh"}) == "turbo")
+gm = TMP / "game_r81"
+mcd = gm / "media" / "Audio" / "ModularCars"
+mcd.mkdir(parents=True)
+(mcd / f"{SUP}-Engine.xml").write_text('<ModularCar><GranularEngine>'
+                                       '<Channel Name="Exhaust" Stock="G_I6TTM_JDM_Sport_2_Exh" Race="G_I6TTM_JDM_Race_1_Exh" />'
+                                       '<Channel Name="SuperCSC" Profile="CSC_I6" /><Channel Name="Turbo" Profile="TBO_I6TT" />'
+                                       '</GranularEngine></ModularCar>')
+ix = {c["code"]: c for c in CI.build_index(str(gm))}
+check("R8-1: scan: Supra biturbo (bank), xml-oordeel compressor bewaard", ix[SUP]["aspiration"] == "biturbo"
+      and ix[SUP]["xml_aspiration"] == "compressor" and ix[SUP]["bank_aspiration"] == "biturbo",
+      {k: ix[SUP].get(k) for k in ("aspiration", "xml_aspiration", "bank_aspiration")})
+# oude autolijst (scan van voor R8-1): alleen 'aspiration' = xml-oordeel; motorinfo in 'aanbevolen' past de bank toe
+idx_old = json.loads((DATA / "cars" / "index.json").read_text())
+idx_old["cars"].append({"code": SUP, "aspiration": "compressor", "bank_aspiration": "biturbo", "layout": "I6", "fuel": "G",
+                        "Exhaust_Stock": "G_I6TTM_JDM_Sport_2_Exh"})
+(DATA / "cars" / "index.json").write_text(json.dumps(idx_old))
+os.utime(DATA / "cars" / "index.json", (time.time() + 5, time.time() + 5))
+eng = client.get("/api/recsearch/recommended", params={"vehicle": SUP}).json().get("engine") or {}
+check("R8-1: motorinfo Supra: biturbo en turbo, met wat de auto-xml zei", eng.get("aspiration") == "biturbo" and eng.get("turbo") is True
+      and eng.get("xml") == "compressor", eng)
+e63 = client.get("/api/recsearch/recommended", params={"vehicle": "MER_C63AMGCoupe_16"}).json().get("engine") or {}
+check("R8-1: C63 ongewijzigd (geen xml-verschil)", e63.get("aspiration") == "biturbo" and e63.get("xml") == "", e63)
+
 # ---------------------------------------------------------------- praat-detectie (ritme 3-8 Hz)
 n = SR * 20
 idle = engine_like(np.full(n, 800.0), 8, var=0.15)
@@ -509,6 +577,144 @@ s_lo, why_lo = RS.low_score(0.3, 10, True)
 check("low_score: heel band met veel cycli goed, klein stukje zwak, niets = 0", s_hi >= 95 and s_lo < 45 and RS.low_score(0, 0, True)[0] == 0,
       (s_hi, s_lo, why_lo))
 check("score: oude methode geweigerd", client.post("/api/recsearch/score", json={"path": str(src), "method": "old"}).status_code == 400)
+
+# R6-3: score als achtergrondtaak met voortgang; lange opnames eerst een snelle score (kwart van de meetpunten)
+import rpmtrack as _rt  # noqa: E402  (vendor/fh6synth staat in sys.path)
+seen = []
+c_p = _rt.curve2(x, 8, "petrol", progress=seen.append)
+c_n = _rt.curve2(x, 8, "petrol")
+check("R6-3: curve2 meldt voortgang (stijgend tot 1) zonder de uitkomst te veranderen", len(seen) > 20 and seen[-1] == 1.0
+      and all(b >= a for a, b in zip(seen, seen[1:])) and np.array_equal(c_p["rpms"], c_n["rpms"])
+      and np.array_equal(c_p["conf"], c_n["conf"]), (len(seen), seen[-3:]))
+ra = client.post("/api/recsearch/score", json={"path": str(src), "cyl": 8, "engine": "petrol", "async": True}).json()
+check("R6-3: async met de score al in het geheugen: meteen klaar met hetzelfde resultaat", ra.get("state") == "done"
+      and ra.get("pct") == 100 and ra.get("result") == d, {k: ra.get(k) for k in ("state", "pct", "stage")})
+
+
+def poll(job, limit=180):
+    hist, st, t_end = [], {}, time.time() + limit
+    while time.time() < t_end:
+        st = client.get("/api/recsearch/score/status", params={"job": job}).json()
+        hist.append(st)
+        if st.get("state") != "running":
+            break
+        time.sleep(0.2)
+    return st, hist
+
+
+rb2 = client.post("/api/recsearch/score", json={"path": str(src2), "cyl": 8, "engine": "petrol", "method": "blip",
+                                                "async": True}).json()
+st_b, _ = poll(rb2.get("job"))
+check("R6-3: korte opname (< 90 s): geen snelle ronde, wel klaar met resultaat", rb2.get("quick_pass") is False
+      and st_b.get("state") == "done" and "quick" not in st_b and st_b.get("result", {}).get("method") == "blip",
+      {k: st_b.get(k) for k in ("state", "stage", "error")})
+RS.QUICK_MIN_S = 30.0  # lange opname nabootsen zonder minuten te rekenen
+xl = engine_like(np.concatenate([curve, curve, curve]), 8, seed=5, var=0.08)  # ~66 s
+write_wav(UPLOAD / "rs_long.wav", 0.5 * xl / np.max(np.abs(xl)))
+ql = {"path": str(UPLOAD / "rs_long.wav"), "cyl": 8, "engine": "petrol"}
+r1 = client.post("/api/recsearch/score", json={**ql, "async": True}).json()
+r1b = client.post("/api/recsearch/score", json={**ql, "async": True}).json()
+check("R6-3: taak loopt met snelle ronde; dezelfde vraag geeft dezelfde taak", r1.get("state") == "running"
+      and r1.get("quick_pass") is True and r1b.get("job") == r1.get("job"), (r1, r1b.get("job")))
+st_l, hist_l = poll(r1.get("job"))
+stages, pcts = [h.get("stage") for h in hist_l], [h.get("pct", 0) for h in hist_l]
+qk = st_l.get("quick") or {}
+check("R6-3: snelle score -> toerentalcurve -> klaar, voortgang loopt nooit terug", st_l.get("state") == "done"
+      and ("quick" in stages or "quick_score" in stages) and pcts == sorted(pcts) and pcts[-1] == 100,
+      (stages[:3], stages[-3:], pcts[-3:], st_l.get("error")))
+check("R6-3: snelle score met rollen, gemarkeerd als snel", qk.get("quick") is True and str(qk.get("summary", "")).startswith("Acc ")
+      and qk.get("roles", {}).get("Acc", {}).get("score", 0) > 0, qk.get("summary"))
+sync_l = client.post("/api/recsearch/score", json=ql).json()
+check("R6-3: volledige score = gewone score (uit het geheugen)", st_l.get("result") == sync_l and "quick" not in sync_l,
+      sync_l.get("summary"))
+print("      snel:", qk.get("summary"), "| volledig:", sync_l.get("summary"))
+check("R6-3: onbekende taak -> 404", client.get("/api/recsearch/score/status", params={"job": "bestaatniet"}).status_code == 404)
+pg = client.get("/api/audio/rpm-curve/progress", params={"path": ql["path"], "cyl": 8}).json()
+pn = client.get("/api/audio/rpm-curve/progress", params={"path": ql["path"], "cyl": 6}).json()
+check("R6-3: voortgang RPM-curve: klaar voor deze instellingen, niets voor andere", pg.get("state") == "done"
+      and pn.get("state") == "none", (pg, pn))
+RS.QUICK_MIN_S = 90.0
+
+# R8-2: opname van 24 min gaf een 502: de curve piekte op 3,4 GB en de aanvraag duurde minuten. Kwaliteitscontrole in
+# blokken (zelfde uitkomst), audio in float32, zware analyses binnen een geheugenbudget, curve op de achtergrond (bg=1)
+from scipy.signal import welch as _welch  # noqa: E402
+import core as _core  # noqa: E402
+rng8 = np.random.default_rng(8)
+xq = rng8.standard_normal(SR * 130 + 123) * 3000.0
+xq[SR * 40:SR * 40 + SR // 2] = 32000.0  # 0,5 s clipping (~0,4 %)
+q8 = _rt.audio_quality(xq)
+f8, P8 = _welch(xq, SR, nperseg=8192)
+low8 = round(100 * float(P8[(f8 >= 20) & (f8 < 60)].sum()) / float(P8[f8 >= 20].sum()), 1)
+check("R8-2: kwaliteitscontrole in blokken = welch over de hele opname, ook in float32", q8["low_pct"] == low8
+      and _rt.audio_quality(xq.astype(np.float32)) == q8 and q8["clip_pct"] > 0, (q8, low8))
+x32 = FA.load_curve_audio(_core, str(UPLOAD / "rs_long.wav"))
+check("R8-2: curve-audio als float32 met exact dezelfde waarden als core.load_audio", x32.dtype == np.float32
+      and np.array_equal(x32.astype(np.float64), _core.load_audio(str(UPLOAD / "rs_long.wav"))))
+g8 = FA.AnalysisGate(1000)
+t1, t2 = g8.enqueue(600), g8.enqueue(600)
+t3 = g8.enqueue(100)
+ok1 = g8.acquire(t1, timeout=0.1)
+ok2 = g8.acquire(t2, timeout=0.1)
+ok3 = g8.acquire(t3, timeout=0.1)  # past wel, maar t2 staat voor (FIFO)
+g8.release(t1)
+ok2b, ok3b = g8.acquire(t2, timeout=0.5), g8.acquire(t3, timeout=0.5)
+g8.release(t2)
+g8.release(t3)
+tb = g8.enqueue(5000)
+okb = g8.acquire(tb, timeout=0.5)  # groter dan het budget: mag als er niets anders loopt
+g8.release(tb)
+check("R8-2: geheugenbudget: naast elkaar tot het budget, daarna op volgorde; te groot = alleen", ok1 and not ok2 and not ok3
+      and ok2b and ok3b and okb and g8.used == 0 and not g8.queue, (ok1, ok2, ok3, ok2b, ok3b, okb, g8.used))
+check("R8-2: schatting piekgeheugen ~1 MB per seconde audio (66 s)", 140 < FA.analysis_mb(str(UPLOAD / "rs_long.wav")) < 200
+      and FA.analysis_mb(str(UPLOAD / "rs_long.wav"), quick=True) < FA.analysis_mb(str(UPLOAD / "rs_long.wav")))
+# curve op de achtergrond: meteen 202 met voortgang, daarna de curve (gelijk aan de gewone aanvraag)
+xb8 = engine_like(np.concatenate([curve, curve]), 8, seed=9, var=0.08)
+write_wav(UPLOAD / "rs_bg.wav", 0.5 * xb8 / np.max(np.abs(xb8)))
+qb = {"path": str(UPLOAD / "rs_bg.wav"), "cyl": 8, "engine": "petrol"}
+r0 = client.get("/api/audio/rpm-curve", params={**qb, "bg": 1})
+codes, body = [r0.status_code], r0.json()
+t_end = time.time() + 120
+while codes[-1] == 202 and time.time() < t_end:
+    time.sleep(0.3)
+    rr = client.get("/api/audio/rpm-curve", params={**qb, "bg": 1})
+    codes.append(rr.status_code)
+    body = rr.json()
+check("R8-2: curve op de achtergrond: eerst 202 met voortgang, daarna de curve", codes[0] == 202 and codes[-1] == 200
+      and "state" in r0.json() and len(body.get("times") or []) > 100, (codes[:3], codes[-2:], r0.json()))
+check("R8-2: achtergrondcurve = gewone aanvraag (uit het geheugen)", client.get("/api/audio/rpm-curve", params=qb).json() == body)
+write_wav(UPLOAD / "rs_kort.wav", 0.01 * np.ones(int(0.1 * SR)))
+qk8 = {"path": str(UPLOAD / "rs_kort.wav"), "cyl": 8, "engine": "petrol", "bg": 1}
+ck = [client.get("/api/audio/rpm-curve", params=qk8) for _ in range(1)]
+t_end = time.time() + 20
+while ck[-1].status_code == 202 and time.time() < t_end:
+    time.sleep(0.2)
+    ck.append(client.get("/api/audio/rpm-curve", params=qk8))
+check("R8-2: fout op de achtergrond (te kort) komt bij de volgende vraag als 400 met de reden", ck[-1].status_code == 400
+      and "te kort" in ck[-1].text, (ck[-1].status_code, ck[-1].text[:200]))
+# volgorde: met een klein budget loopt alles na elkaar; de snelle ronde van de score staat vóór de curve van de pagina
+RS.QUICK_MIN_S = 30.0
+budget0 = FA.GATE.budget
+FA.GATE.budget = 1.0
+xw8 = engine_like(np.concatenate([curve, curve, curve]), 8, seed=11, var=0.08)
+write_wav(UPLOAD / "rs_wacht.wav", 0.5 * xw8 / np.max(np.abs(xw8)))
+qw = {"path": str(UPLOAD / "rs_wacht.wav"), "cyl": 8, "engine": "petrol"}
+jw = client.post("/api/recsearch/score", json={**qw, "async": True}).json()
+seen_q = set()
+cw = client.get("/api/audio/rpm-curve", params={**qw, "bg": 1})
+t_end = time.time() + 180
+stw = jw
+while time.time() < t_end:
+    stw = client.get("/api/recsearch/score/status", params={"job": jw["job"]}).json()
+    cs8 = client.get("/api/audio/rpm-curve/progress", params={"path": qw["path"], "cyl": 8}).json()
+    seen_q.add((stw.get("stage"), cs8.get("state")))
+    if stw.get("state") != "running":
+        break
+    time.sleep(0.2)
+FA.GATE.budget = budget0
+RS.QUICK_MIN_S = 90.0
+check("R8-2: klein budget: curve wacht ('queued') terwijl de snelle ronde loopt, daarna beide klaar", stw.get("state") == "done"
+      and stw.get("quick") and any(s in ("quick", "quick_score") and c == "queued" for s, c in seen_q)
+      and FA.GATE.used == 0 and not FA.GATE.queue, (sorted(seen_q), stw.get("state"), stw.get("error"), FA.GATE.used))
 
 # losse scoreregels
 s_full, _ = RS.sweep_score("Acc", 3.0, 1.5, {"n": 220, "of": 286, "lo": 2486, "hi": 6847}, True)

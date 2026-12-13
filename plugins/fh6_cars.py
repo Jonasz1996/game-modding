@@ -282,6 +282,8 @@ def register(app, C, carindex, fsmod):
     SCAN = {"state": "idle", "done": 0, "total": 0, "error": None, "started": None, "finished": None,
             "errors": [], "message": ""}
     IDX = {"mtime": None, "data": None}
+    # R8-1 (fh6synth carindex); een oudere fh6synth via MODLAB_TOOL kent dit nog niet: dan het xml-oordeel
+    resolve_asp = getattr(carindex, "resolve_aspiration", None) or (lambda c: c.get("aspiration") or "")
 
     # ---------------------------------------------------------- config
     def load_cfg():
@@ -404,6 +406,9 @@ def register(app, C, carindex, fsmod):
         # aanzuiging van de auto zelf (Turbo-/compressorprofiel in de auto-xml), niet van de generieke geluidsbank
         car["bank_aspiration"] = car["aspiration"]
         car["aspiration"] = carindex.car_aspiration(p, car["aspiration"])
+        # R8-1: zegt de xml turbo/compressor, dan beslist de bank van de auto welke (Supra RZ: xml compressor, bank biturbo)
+        car["xml_aspiration"] = car["aspiration"]
+        car["aspiration"] = resolve_asp(car)
         car["parts"] = list(parts.values())
         return car
 
@@ -483,7 +488,12 @@ def register(app, C, carindex, fsmod):
         except OSError:
             raise HTTPException(404, "nog geen autolijst: klik eerst op 'Scan autolijst'")
         if IDX["mtime"] != mt:
-            IDX.update(mtime=mt, data=json.loads(IDX_FILE.read_text()))
+            data = json.loads(IDX_FILE.read_text())
+            for c in data.get("cars") or []:  # R8-1: ook een autolijst van voor R8-1 zonder nieuwe scan
+                if isinstance(c, dict):
+                    c.setdefault("xml_aspiration", c.get("aspiration") or "")
+                    c["aspiration"] = resolve_asp(c)
+            IDX.update(mtime=mt, data=data)
         return IDX["data"]
 
     def get_car(code):

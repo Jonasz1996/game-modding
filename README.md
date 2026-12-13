@@ -12,7 +12,9 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   eigen motorgeluid maken voor Forza Horizon 6. Opname kiezen (eigen wav, Freesound of YouTube), toerentalcurve
   analyseren, Idle/Acc/Dec-stukken knippen, loops en granules bouwen, MS-ADPCM-zip + EngineSynth-xml maken,
   vergelijken met het origineel en (met back-up) in de game-map zetten inclusief `zipmanifest.user.xml`.
-  Onder de motorkap draait de CLI-tool `vendor/fh6synth`.
+  Onder de motorkap draait de CLI-tool `vendor/fh6synth`. "Dec luider (dB)" in stap 04 (standaard +6) zet gas los
+  luider dan de in-game maatstaf (Dec ~3 dB onder Acc), omdat Dec in-game anders nauwelijks hoorbaar was; 0 = maatstaf.
+  Een bestaande build kan dat ook via "Herbouwen met nieuwe instellingen" (Dec-niveau dB).
 - **FH6 Opname zoeken** (`plugins/fh6_recsearch.py`, stap 03 van FH6 Audio): zoektermen per rol (Acc/Idle/Dec)
   met het model van de auto (standaard met "stock"), een voor-score op titel, kanaal en duur met badges (onboard,
   muziek, praten, aftermarket-uitlaat, Doppler), de kaart "Aanbevolen voor deze auto" (startlijst
@@ -27,6 +29,16 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   uitlaatmerk als Armytrix of Akrapovic) −30; het vinkje "ook aftermarket" haalt die strafpunten weg.
   Een build bewaart per ruwe opname het geknipte stuk per rol (tijd en toerental); "Aanbevolen" toont dat later samen
   met de bruikbare cycli uit het buildlog (bij oudere builds alleen toerental en bruikbare cycli).
+  De score na download draait als achtergrondtaak met voortgangsbalk (`POST /api/recsearch/score` met `async`,
+  daarna `GET /api/recsearch/score/status`); bij opnames vanaf 90 s komt eerst een voorlopige score op een kwart van
+  de meetpunten (~1/5 van de rekentijd), daarna de volledige. Stap 04 toont hoe ver de RPM-curve is
+  (`/api/audio/rpm-curve/progress`). "Toepassen en knippen" zet het voorstel per rol in de editors en knipt het meteen.
+  Kiest de score een ander stuk dan in de editor staat, dan biedt elk rolpaneel "Gebruik het stuk van de score" aan.
+  Lange opnames (tot 30 min): de RPM-curve loopt op de achtergrond (`GET /api/audio/rpm-curve?bg=1` geeft 202 met
+  voortgang tot de curve klaar is), zonder lang open verzoek dat een proxy kan afbreken. Zware analyses delen een
+  geheugenbudget (`MODLAB_ANALYSIS_MB`, standaard 2000; ~1 MB per seconde audio): daarboven wachten ze op volgorde.
+  De autolijst toont de aanzuiging van de auto: zegt de auto-xml turbo of compressor, dan beslist de bank van de auto
+  welke (bv. Supra RZ: xml compressor, bank biturbo); werkt ook op een oude scan zonder opnieuw te scannen.
   Test: `python tests/test_fh6_recsearch.py` en `python tests/test_ui_recsearch.py`.
 - **FH6 Handling** (`plugins/fh6_handling.py`): live telemetrie via de officiële Data Out (UDP) met
   tuning-advies, editor voor grip/stuurgevoel per ondergrond (`NatalSurfaceTypes.xml`) en force feedback per

@@ -280,6 +280,34 @@ try:
     ncfg = json.loads((JOBS / nj / "cfg" / "config.json").read_text()) if nj else {}
     check("N5 herbouwen: Dec +6 dB alleen op Exh", res.status_code == 200 and ncfg["channels"]["Exh"].get("gain_db") == {"Dec": 6.0}
           and "gain_db" not in ncfg["channels"]["Eng"], res.text[:200])
+    # testronde 8: 'Dec luider' uit stap 04 gaat per bron mee in de build (kanaalconfig gain_db, zoals bij herbouwen)
+    veh = "TST_Dec_20"
+    ad = DATA / "audio-workbench" / "assets" / veh
+    ad.mkdir(parents=True, exist_ok=True)
+    (ad / "engine_xml.xml").write_text('<EngineSynthParameters MasterVolume="1" MinRPM="900" />')
+    (ad / "car_xml.xml").write_text('<ModularCar><GranularEngine /></ModularCar>')
+    up = DATA / "uploads"
+    up.mkdir(parents=True, exist_ok=True)
+    for f in ("acc_sweep.wav", "dec_sweep.wav"):
+        (up / f"t8_{f}").write_bytes((TMP / "synth" / f).read_bytes())
+    src8 = {"Acc": {"path": str(up / "t8_acc_sweep.wav"), "rpm_start": 1500, "rpm_end": 6000, "num_loops": 4},
+            "Dec": {"path": str(up / "t8_dec_sweep.wav"), "rpm_start": 6000, "rpm_end": 1500, "num_loops": 4, "gain_db": 6}}
+    b8 = {"name": "G_I6NM_ModLabT8_Dec_1", "reference_id": rbid, "vehicle": veh, "part": "Exh", "sources": src8}
+    res = client.post("/api/workbench/build", json=b8)
+    j8 = res.json().get("id") if res.status_code == 200 else None
+    c8 = json.loads((JOBS / j8 / "cfg" / "config.json").read_text()) if j8 else {}
+    check("T8 Dec luider: +6 dB uit stap 04 in de kanaalconfig (Acc ongemoeid)",
+          res.status_code == 200 and c8["channels"]["Exh"].get("gain_db") == {"Dec": 6.0}, res.text[:300])
+    src8["Dec"]["gain_db"] = 0
+    res = client.post("/api/workbench/build", json=b8)
+    j8 = res.json().get("id") if res.status_code == 200 else None
+    c8 = json.loads((JOBS / j8 / "cfg" / "config.json").read_text()) if j8 else {}
+    check("T8 Dec luider 0 dB = zoals de maatstaf (geen gain_db)", res.status_code == 200 and "gain_db" not in c8["channels"]["Exh"],
+          res.text[:300])
+    src8["Dec"]["gain_db"] = 30
+    res = client.post("/api/workbench/build", json=b8)
+    check("T8 Dec luider buiten -12..+18 dB = 400 met uitleg", res.status_code == 400 and "Dec" in res.text and "dB" in res.text,
+          res.text[:200])
 finally:
     modlab.C.run_cli = orig_run_cli
 if nj:
@@ -287,8 +315,8 @@ if nj:
     r = subprocess.run([sys.executable, str(TOOL / "fh6synth.py"), "build", "config.json", "--wav-preview"], cwd=wd,
                        capture_output=True, text=True)
     log = r.stdout + r.stderr
-    check("N5 build met niveau per rol", r.returncode == 0 and "[Exh] niveau aangepast bij herbouwen: Dec +6.0 dB" in log
-          and "[Eng] niveau aangepast" not in log, log[-500:])
+    check("N5 build met niveau per rol", r.returncode == 0 and "[Exh] extra niveau per rol: Dec +6.0 dB" in log
+          and "[Eng] extra niveau" not in log, log[-500:])
     check("N3 afgeleide Eng krijgt een eigen klankprofiel", "[Eng] klankprofiel afgeleid kanaal" in log
           and "[Exh] klankprofiel afgeleid" not in log, log[-500:])
     check("N13 Dec-log legt 'van laag naar hoog' uit", "dit is geen fout" in log, log[-500:])
