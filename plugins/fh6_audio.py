@@ -635,6 +635,90 @@ def register(app, C):
             res[name] = {"path": str(out), "metrics": wav_metrics(out)}
         return res
 
+    @app.post("/api/audio/idle-resynth")
+    def idle_resynth(body: dict):
+        """Bouw een lange, niet-herhalend klinkende idle-loop uit de motorcycli (granules) van een stabiel
+        opnamestuk. Cycli worden in een volgorde gerijgd waarin elke overgang goed aansluit; het einde
+        sluit aan op het begin. Alleen materiaal uit de opname zelf; er wordt niets verzonnen."""
+        try:
+            path = C.safe_path(body.get("path", ""))
+            start = float(body.get("start") or 0.0)
+            end = float(body.get("end"))
+            rpm = float(body.get("rpm") or 0) or None
+            cyl = int(body.get("cyl", 8))
+            target = max(4.0, min(float(body.get("seconds") or 12.0), 30.0))
+            if end <= start or end - start < 1.5:
+                raise ValueError("kies in Idle een stabiel stuk van minstens 2 seconden")
+            if not 1 <= cyl <= 16:
+                raise ValueError("cilinders moet tussen 1 en 16 liggen")
+            x = core.load_audio(path, start, end)
+            if not rpm:
+                raise ValueError("vul eerst het idle-toerental in (Analyseer Idle of Beste loop zoeken)")
+            offs, sc = an.segment(x, rpm, rpm, cylinders=cyl)
+            offs = [int(o) for o in offs]
+            gr = [np.asarray(x[a:b], dtype=np.float64) for a, b in zip(offs[:-1], offs[1:]) if b - a > 50]
+            n = len(gr)
+            if n < 8:
+                raise ValueError(f"te weinig volledige motorcycli gevonden ({n}); kies een langer of stabieler stuk")
+            ln = np.array([len(g) for g in gr], float)
+            rms = np.array([float(np.sqrt(np.mean(g * g))) + 1e-9 for g in gr])
+            sd = float(np.median(rms))
+            K = 24
+
+            def tail(g):
+                return float(g[-1]), float(g[-1] - g[-K])
+
+            def head(g):
+                return float(g[0]), float(g[K] - g[0])
+
+            def cost(i, j):
+                t0, t1 = tail(gr[i]); h0, h1 = head(gr[j])
+                c = (abs(t0 - h0) + 0.5 * abs(t1 - h1)) / sd
+                c += 3.0 * abs(np.log(ln[j] / ln[i])) + 2.0 * abs(np.log(rms[j] / rms[i]))
+                return c
+            C_ = np.array([[cost(i, j) if i != j else 1e9 for j in range(n)] for i in range(n)])
+            rng = np.random.default_rng(int(body.get("seed") or 1))
+            N = max(8, int(round(target * SR / float(np.mean(ln)))))
+            seq = [0]
+            recent = [0]
+            for _ in range(N - 1):
+                cur = seq[-1]
+                nat = cur + 1 if cur + 1 < n else None
+                cand = np.argsort(C_[cur])[:6]
+                cand = [j for j in cand if j not in recent[-max(3, n // 3):]]
+                if nat is not None and nat not in recent[-3:] and rng.random() < 0.35:
+                    j = nat
+                elif cand:
+                    w = np.array([1.0 / (0.2 + C_[cur][j]) for j in cand]); j = int(rng.choice(cand, p=w / w.sum()))
+                else:
+                    j = int(np.argmin(C_[cur]))
+                seq.append(j); recent.append(j)
+            # sluit de loop: laatste cycli kiezen zodat de overgang terug naar het begin klopt
+            tailn = min(12, N - 2)
+            best_j = min(range(n), key=lambda j: C_[j][seq[0]] + C_[seq[-tailn - 1]][j])
+            seq[-1] = best_j
+            xf = 48
+            fade = np.linspace(0.0, 1.0, xf)
+            out = gr[seq[0]].copy()
+            for j in seq[1:]:
+                g = gr[j]
+                if len(out) > xf and len(g) > xf:
+                    out[-xf:] = out[-xf:] * (1 - fade) + g[:xf] * fade
+                    out = np.concatenate([out, g[xf:]])
+                else:
+                    out = np.concatenate([out, g])
+            pk = float(np.max(np.abs(out))) or 1.0
+            out = out / pk * min(pk, 0.98)
+            dest = C.UPLOAD / f"idle_resynth_{uuid.uuid4().hex[:8]}.wav"
+            write_pcm16(dest, out)
+            uniq = len(set(seq))
+            return {"path": str(dest), "cycles": len(seq), "dur": round(len(out) / SR, 2),
+                    "granules_used": uniq, "granules_source": n, "metrics": wav_metrics(dest)}
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(400, f"idle samenstellen mislukt ({type(e).__name__}): {e}")
+
     # ---------------------------------------------------------- freesound
     @app.get("/api/freesound/status")
     def fs_status():
