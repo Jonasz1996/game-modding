@@ -290,7 +290,7 @@ def apply_fix(x, sr, op, amount, info):
 _CURVES = {}
 _CURVE_LOCKS = {}  # sleutel -> lock: dezelfde curve nooit twee keer tegelijk berekenen (achtergrond + knop)
 _CURVE_LOCKS_GUARD = threading.Lock()
-METHODS = ("new", "old")
+METHODS = ("new", "blip", "old")  # blip = nieuwe herkenning met de vorige afstelling (dechirp 2, B 4): beter bij korte tikken
 IDLE_SPREAD_MAX = 0.08  # p10-p90 van het toerental in een idle-loop; daarboven is het geen vast stationair
 
 
@@ -342,7 +342,9 @@ def _compute_curve(core, rt, p, key, cyl, engine, rpm_max, octave, method, idle_
         c["rpm_max"] = int(rpm_max or 12000)
     else:
         hint = {"idle_hint": idle_hint} if idle_hint else {}  # stationair uit de basisbank (stap 02), als die er is
-        c = rt.curve2(x, int(cyl), engine, int(rpm_max or 0) or None, octave, **hint)
+        # korte tikken / snel gas geven in vrij: dechirp vanaf de eerste ronde (de vorige standaardafstelling)
+        tune = {"dechirp": 2, "refine": 0, "B": 4.0} if method == "blip" else {}
+        c = rt.curve2(x, int(cyl), engine, int(rpm_max or 0) or None, octave, **hint, **tune)
         c["regions"] = rt.detect_regions2(c["times"], c["rpms"], c["conf"], c.get("level_db"), engine, **hint)
         c["rpm_max"] = int(rpm_max or rt.DEFAULT_MAX.get(engine, 9000))
     c["method"] = method
@@ -591,7 +593,7 @@ def register(app, C):
         if not 1 <= int(cyl) <= 16:
             raise HTTPException(400, "cilinders moet tussen 1 en 16 liggen")
         if method not in METHODS:
-            raise HTTPException(400, "methode moet new of old zijn")
+            raise HTTPException(400, "methode moet new, blip of old zijn")
         try:
             c = get_curve(core, rt, C.safe_path(path), cyl, engine, rpm_max_arg(rpm_max), octave, method, idle_hint)
         except ValueError as e:
@@ -645,11 +647,11 @@ def register(app, C):
             if engine not in rt.ENGINE_TYPES:
                 raise ValueError("motortype moet petrol, diesel of highrev zijn")
             if method not in METHODS:
-                raise ValueError("methode moet new of old zijn")
+                raise ValueError("methode moet new, blip of old zijn")
             if not 1 <= cyl <= 16:
                 raise ValueError("cilinders moet tussen 1 en 16 liggen")
             x = core.load_audio(path, start, end)
-            min_s = 0.3 if method == "new" else 1.0
+            min_s = 1.0 if method == "old" else 0.3
             if x.size < SR * min_s:
                 raise ValueError(f"selectie is te kort: selecteer minstens {min_s:g} seconde audio")
             # toerental uit dezelfde curve als stap 03 (hele opname, dus met context), niet opnieuw op het stuk
@@ -665,7 +667,7 @@ def register(app, C):
             if mm.sum() >= 5:
                 lo_, hi_ = np.percentile(cr[mm], [10, 90])
                 spread = round(float((hi_ - lo_) / max(float(np.median(cr[mm])), 1.0)), 3)
-            if method == "new":
+            if method != "old":
                 # cycli langs dezelfde curve (ook bij snel gas geven), vergeleken met de oude methode
                 gm = (ct >= a - 0.2) & (ct <= b + 0.2)
                 offs, sc, inf = rt.segment_auto(x, cyl, r0, r1, engine, rpm_max or None, guide=(ct[gm] - a, cr[gm]))

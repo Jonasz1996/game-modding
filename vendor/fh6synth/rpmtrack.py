@@ -261,7 +261,10 @@ def segment_rpm(times, rpms, start, end, edge=0.3):
 #   oude curve()                                     15 %
 #   curve2 Bn 0,6 / Dm 0,8, zonder dechirp, B 5      73 %
 #   curve2 Bn 0,6 / Dm 0,8, dechirp 2, B 4           55 %  (beter bij snel gas geven, slechter op V8/V12)
-#   curve2 Bn 1,0 / Dm 1,2, dechirp 2, B 4           78 %  <- standaard (V8 76 %, V12 73 %, wind 60 %)
+#   curve2 Bn 1,0 / Dm 1,2, dechirp 2, B 4           78 %  (V8 76 %, V12 73 %, wind 60 %)
+#   curve2 Bn 1,0 / Dm 1,2, dechirp 0, B 5           87 %  (octaaffout 12 %; korte tikken slechter)
+#   idem + 1 verfijningsronde (refine, B 4, band)    86 %  <- standaard (wind 65 %; tikken met bankgrenzen 36 %
+#                                                           tegen 37 % voor dechirp 2 / B 4)
 # De resterende fouten zitten vooral te laag (x0,5 / x0,25) of zijn stukken van een curve die fout zitten.
 from scipy.signal import resample_poly, butter as _butter, sosfiltfilt as _sosfiltfilt  # noqa: E402
 
@@ -574,13 +577,19 @@ def scale_check(y, t, rpms, conf, cyl, engine="petrol", rpm_max=9000, factors=SC
 
 
 def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, move_cost=3.0, prior_w=1.5,
-           hop_s=0.02, dechirp=2, scale="check", return_debug=False, idle_hint=None, **sal_kw):
+           hop_s=0.02, dechirp=0, scale="check", return_debug=False, idle_hint=None, refine=1, refine_B=4.0,
+           band=0.4, band_w=20.0, **sal_kw):
     """Toerentalcurve volgens het lijnenmodel (zie order_salience). Zelfde uitvoer als curve() plus 'conf'
     (0..1 per punt), 'alternatives' (hoe goed dezelfde curve x factor zou passen) en 'margin' (dB).
 
-    dechirp: aantal extra rondes waarin elk venster langs de toerentalsnelheid van de vorige ronde wordt
-    rechtgetrokken. Standaard 2 en vensters van 4 cycli (B): bij snel gas geven in vrij ging het aandeel goed
-    van 69 % (geen extra ronde) naar 93 %; bij rustige sweeps maakt het weinig uit.
+    Standaard (sinds testronde 4): eerst een ronde zonder dechirp met vensters van 5 cycli (B), die bepaalt de
+    schaal; daarna 1 verfijningsronde (refine) met dechirp en vensters van 4 cycli binnen +-0,4 octaaf van die
+    curve. Op de bank van 292 RST-tests 86,3 % binnen 3 % (was 78,2 % met dechirp 2 / B 4); op korte tikken
+    (blip, met grenzen uit de basisbank) 36,2 % tegen 37,1 %.
+
+    dechirp: aantal extra rondes (zonder band) waarin elk venster langs de toerentalsnelheid van de vorige ronde
+    wordt rechtgetrokken. dechirp=2, refine=0, B=4 = de vorige standaard (beter bij snel gas geven in vrij, maar
+    meer octaaffouten op sweeps).
 
     scale: "check" = na het volgen de schaal van de hele curve nog eens nagaan met het ordespectrum langs de
     curve (scale_check) en alleen 'zeker' melden als dat het eens is; "apply" = bovendien de voorgestelde factor
@@ -590,8 +599,12 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
     0,5 x dat toerental en kost alles onder 0,75 x ervan extra (zoals onder het idle-bereik van het motortype):
     een gasstoot-video waarvan het stationair op x1/2 of x2/3 gevolgd wordt, valt dan terug op de juiste schaal.
     Samen met rpm_max uit dezelfde bank (bovengrens van het zoekbereik) beperkt dat de schaalfouten zonder dat de
-    herkenning zelf verandert als er geen basisbank is."""
-    sal_kw.setdefault("B", 4.0)
+    herkenning zelf verandert als er geen basisbank is.
+
+    refine: aantal extra dechirp-rondes (met vensters van refine_B cycli) die NA de gewone rondes alleen nog binnen
+    +-band octaaf van die curve mogen zoeken (daarbuiten band_w per octaaf straf). Zo bepaalt een rustige ronde
+    zonder dechirp de schaal (minder octaaffouten op sweeps) en volgt de verfijning toch snel gas geven."""
+    sal_kw.setdefault("B", 5.0)
     rpm_max = int(rpm_max or DEFAULT_MAX.get(engine, 9000))
     rpm_max = max(2000, min(rpm_max, 16000))
     idle_lo, idle_hi = ENGINE_TYPES.get(engine, ENGINE_TYPES["petrol"])["idle"]
@@ -602,25 +615,38 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
     r_lo, r_hi = max(200.0, idle_lo * 0.6, ih * 0.5 if ih else 0.0), rpm_max * 1.12
     prior_lo = max(idle_lo * 0.8, ih * 0.75 if ih else 0.0)
     g_lo, g_hi = r_lo / 2.05, r_hi * 2.05  # ruimer rooster om x2 en /2 te kunnen beoordelen
-    def track_once(rate):
-        t, grid, S = order_salience(y, cyl, g_lo, g_hi, hop_s=hop_s, rate=rate, **sal_kw)
+    def track_once(rate, kw=None, around=None):
+        t, grid, S = order_salience(y, cyl, g_lo, g_hi, hop_s=hop_s, rate=rate, **(kw or sal_kw))
         a = int(np.searchsorted(grid, r_lo))
         b = int(np.searchsorted(grid, r_hi))
         med = np.median(S[:, a:b], axis=1, keepdims=True)
         lr = np.log(grid[a:b])
         prior = prior_w * (np.maximum(0, np.log(prior_lo) - lr) + np.maximum(0, lr - np.log(rpm_max * 1.02))) / np.log(2)
         dmax = max(1, int(np.ceil(max_rate * hop_s / (np.log(2) / BPO))))
-        pi = _viterbi2(S[:, a:b] - med - prior[None, :], dmax, move_cost) + a
+        M = S[:, a:b] - med - prior[None, :]
+        if around is not None:  # verfijnen: dicht bij de curve van de vorige rondes blijven (geen andere schaal)
+            dist = np.abs(lr[None, :].astype(np.float32) - around[:, None].astype(np.float32)) / np.float32(np.log(2))
+            M -= band_w * np.maximum(0.0, dist - band)
+        pi = _viterbi2(M, dmax, move_cost) + a
         return t, grid, S, a, b, med, pi
 
-    t, grid, S, a, b, med, pi = track_once(None)
     from scipy.ndimage import median_filter
-    for _ in range(int(dechirp)):
+
+    def smooth_lg(pi):
         lg = np.log(g_lo) + pi * np.log(2) / BPO
-        lg = uniform_filter1d(median_filter(lg, size=max(3, int(0.1 / hop_s) | 1), mode="nearest"),
-                              max(1, int(0.1 / hop_s)), mode="nearest")
-        rate = np.clip(np.gradient(lg, t), -6.0, 6.0)
+        return uniform_filter1d(median_filter(lg, size=max(3, int(0.1 / hop_s) | 1), mode="nearest"),
+                                max(1, int(0.1 / hop_s)), mode="nearest")
+
+    t, grid, S, a, b, med, pi = track_once(None)
+    for _ in range(int(dechirp)):
+        rate = np.clip(np.gradient(smooth_lg(pi), t), -6.0, 6.0)
         t, grid, S, a, b, med, pi = track_once(rate)
+    if int(refine) > 0:
+        base = smooth_lg(pi)  # schaal van de rustige ronde(s) vasthouden
+        kw_r = {**sal_kw, "B": float(refine_B)}
+        for _ in range(int(refine)):
+            rate = np.clip(np.gradient(smooth_lg(pi), t), -6.0, 6.0)
+            t, grid, S, a, b, med, pi = track_once(rate, kw_r, around=base)
     T = len(t)
     rows = np.arange(T)
     pc = np.clip(pi, 1, S.shape[1] - 2)
