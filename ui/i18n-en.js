@@ -3,6 +3,14 @@
    en met elk getal als '#'. Zinnen met een spatie worden ook binnen langere teksten vervangen.
    Nieuwe tekst op zo'n pagina? Voeg hier de zin toe. */
 I18N.phrases({
+"er staat al een version.dll van een andere mod in de gamemap; vink 'vervangen' aan als Universal Radio die mag vervangen (komt in de back-up)": "there already is a version.dll from another mod in the game folder; tick 'replace' if Universal Radio may replace it (it goes into the backup)",
+"geen version.dll gevonden: is dit wel de zip van Universal Radio (Nexus #)": "no version.dll found: is this really the Universal Radio zip (Nexus #)",
+"map fh#-radio/ ontbreekt in de zip: is dit wel de zip van Universal Radio": "folder fh#-radio/ is missing from the zip: is this really the Universal Radio zip",
+"geen Universal Radio-pakket op de server: upload eerst de zip van Nexus #": "no Universal Radio package on the server: upload the zip from Nexus # first",
+"geüpload pakket niet gevonden (meegeleverde pakketten kun je niet wissen)": "uploaded package not found (bundled packages cannot be deleted)",
+"zip pakt uit tot meer dan # MB: dit is geen Universal Radio-release": "zip unpacks to more than # MB: this is not a Universal Radio release",
+"geen geldige zip": "not a valid zip",
+"zip is groter dan # MB": "zip is larger than # MB",
 "# · Analyseren & knippen": "# · Analyse & cut",
 "# · Audio zoeken": "# · Find audio",
 "# · Auto & basis-mod": "# · Car & base mod",
