@@ -27,7 +27,7 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
 label.inl{display:flex;gap:6px;align-items:center}
 </style></head><body><main>
 <div class="top"><div><h1>🖌️ FH6 Paint jobs</h1><div class="muted">Vinyl- en decal-bibliotheek van de game, afbeelding naar vinyl-vormen, eigen decals</div></div>
-<div class="row"><a href="/fh6-backup.html">💾 Back-up</a><a href="/">← ModLab</a><select id="lang" title="taal / language"><option value="nl">NL</option><option value="en">EN</option></select></div></div>
+<div class="row"><a href="/fh6-backup.html">💾 Back-up</a><a href="/">← ModLab</a><span id="langsw"></span></div></div>
 <div id="src" class="muted"></div>
 <div class="tabs"><button data-t="lib" class="on">Bibliotheek</button><button data-t="plan">Vinyl-planner</button><button data-t="decal">Eigen decals</button></div>
 
@@ -97,6 +97,7 @@ label.inl{display:flex;gap:6px;align-items:center}
  </div>
 </div>
 </main>
+<script src="/i18n.js"></script>
 <script>
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -107,7 +108,7 @@ document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.que
  ['lib','plan','decal'].forEach(t=>$('t-'+t).style.display=t===b.dataset.t?'':'none');if(b.dataset.t==='plan')plans()});
 
 // ---------------------------------------------------------------- taal / language (NL standaard, EN vertaling)
-// Sleutel in localStorage 'modlab.lang' (nl|en), of ?lang=en in de url. Vaste teksten worden op exacte tekst vertaald,
+// Taalkeuze via het gedeelde /i18n.js (localStorage 'modlab-lang', geldt voor alle pagina's), of ?lang=en in de url. Vaste teksten worden op exacte tekst vertaald,
 // dynamische teksten via t(). Foutmeldingen van de server blijven Nederlands.
 const EN={
 'Vinyl- en decal-bibliotheek van de game, afbeelding naar vinyl-vormen, eigen decals':'The game\'s vinyl and decal library, image to vinyl shapes, custom decals',
@@ -139,17 +140,19 @@ const EN={
 'Eerst een back-up.':'Backup first.','(geen zip)':'(no zip)',
 'nr':'no','vorm':'shape','x_pct':'x_pct','y_pct':'y_pct','breedte_pct':'width_pct','hoogte_pct':'height_pct','rotatie_graden':'rotation_deg','kleur':'colour','dekking_pct':'opacity_pct',
 'vierkant (achtergrond)':'square (background)','cirkel (A_02), uitgerekt':'circle (A_02), stretched','vierkant (A_01), uitgerekt':'square (A_01), stretched'};
-let LANG=(new URLSearchParams(location.search).get('lang')||localStorage.getItem('modlab.lang')||(navigator.language||'nl').slice(0,2))==='nl'?'nl':'en';
+const QL=new URLSearchParams(location.search).get('lang');if(QL==='nl'||QL==='en')I18N.set(QL);
+let LANG=I18N.lang;
 const t=s=>LANG==='en'&&EN[s]!==undefined?EN[s]:s;
 const ORIG=new WeakMap();
-function applyLang(){document.documentElement.lang=LANG;$('lang').value=LANG;
+function applyLang(){document.documentElement.lang=LANG;
  document.querySelectorAll('[data-en]').forEach(e=>{if(e.dataset.nl===undefined)e.dataset.nl=e.innerHTML;e.innerHTML=LANG==='en'?e.dataset.en:e.dataset.nl});
  const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
  while((n=w.nextNode())){if(n.parentElement.closest('[data-en],script,#grid,#dstaged,#plist,#psteps,#dout,#src,#count,#dinfo,#dname,#ptext,#ptitle,#dmsg,#pdl'))continue;
   if(!ORIG.has(n))ORIG.set(n,n.nodeValue);const o=ORIG.get(n),k=o.trim();if(k&&EN[o]!==undefined)n.nodeValue=t(o);else if(k&&EN[k]!==undefined)n.nodeValue=o.replace(k,t(k))}
  document.querySelectorAll('[placeholder]').forEach(e=>{if(!e.dataset.ph)e.dataset.ph=e.placeholder;e.placeholder=t(e.dataset.ph)});
  document.querySelectorAll('option').forEach(e=>{if(!e.dataset.tx)e.dataset.tx=e.textContent;if(EN[e.dataset.tx]!==undefined)e.textContent=t(e.dataset.tx)})}
-$('lang').onchange=()=>{LANG=$('lang').value;localStorage.setItem('modlab.lang',LANG);applyLang();renderSrc();render();plans();staged();if(CURPLAN)showPlan(CURPLAN)};
+$('langsw').innerHTML=I18N.switcher();I18N.apply();
+I18N.onchange(l=>{LANG=l;applyLang();renderSrc();render();plans();staged();if(CURPLAN)showPlan(CURPLAN)});
 let LIB=null;
 async function loadLib(){$('grid').innerHTML=`<span class="muted">${t('bibliotheek laden (eerste keer leest ModLab ±15 MB van de game-pc)…')}</span>`;
  try{LIB=await api('/api/livery/library')}catch(e){$('grid').innerHTML=`<span class="bad">${esc(e.message)}</span>`;return}
