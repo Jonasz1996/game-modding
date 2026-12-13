@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · Audiomod-simulator</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1200px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}h3{font-size:15px;margin:12px 0 6px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 10px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}button:disabled{opacity:.5;cursor:default}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.tip{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0}
+.steps{list-style:none;padding:0;margin:8px 0}.steps li{margin:3px 0}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;font-size:13px;vertical-align:top}
+.score{font-size:28px;font-weight:700}.bar{height:8px;background:#2c2838;border-radius:4px;overflow:hidden;min-width:120px}.bar>i{display:block;height:100%;background:var(--ac)}
+audio{height:32px;vertical-align:middle}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:300px;overflow:auto;font-size:12px}
+</style></head><body><main>
+<div class="top"><div><h1>🎛️ <span data-i18n="title"></span></h1><div class="muted" data-i18n="sub"></div></div>
+<div class="row"><a href="/fh6-autoaudio.html">🤖 <span data-i18n="auto"></span></a><a href="/fh6-audio.html">🎵 FH6 Audio</a><a href="/fh6.html">← Forza Horizon 6</a><span id="langsw"></span></div></div>
+
+<div class="section">
+ <h2 data-i18n="pickT"></h2>
+ <div class="tip" data-i18n="tip"></div>
+ <div class="row"><label><span data-i18n="build"></span> <select id="build" style="min-width:420px"></select></label>
+  <label><span data-i18n="part"></span> <select id="part"><option>Exh</option><option>Eng</option><option>Int</option></select></label></div>
+ <div class="row"><label><input type="checkbox" id="rebuild" checked> <span data-i18n="rebuild"></span></label>
+  <label><span data-i18n="rounds"></span> <select id="rounds"><option>1</option><option selected>2</option><option>3</option></select></label>
+  <label><input type="checkbox" id="useai" checked> <span data-i18n="useai"></span></label></div>
+ <div class="row"><button class="pri" id="go" data-i18n="go"></button><button id="stop" hidden data-i18n="stop"></button><span id="st" class="muted"></span></div>
+</div>
+
+<div class="section" id="jobBox" hidden>
+ <h2 data-i18n="progT"></h2>
+ <ul class="steps" id="steps"></ul>
+ <div id="result"></div>
+ <details><summary data-i18n="logT"></summary><pre id="log"></pre></details>
+</div>
+
+<div class="section">
+ <h2 data-i18n="traceT"></h2>
+ <div class="muted" data-i18n="traceD"></div>
+ <div class="row"><select id="preset"><option value="pull" data-i18n="p_pull"></option><option value="shift" data-i18n="p_shift"></option><option value="blip" data-i18n="p_blip"></option></select>
+  <label><span data-i18n="redline"></span> <input id="redline" type="number" value="7000" min="2000" max="20000" step="100" style="width:100px"></label>
+  <button id="play" data-i18n="play"></button><span id="pst" class="muted"></span></div>
+ <div id="player"></div>
+</div>
+
+<div class="section"><h2 data-i18n="histT"></h2><div id="hist" class="muted"></div></div>
+</main>
+<script>
+I18N.add({
+ title:{nl:'Audiomod-simulator',en:'Audio mod simulator'},
+ sub:{nl:'Stap 7 (optioneel): de gebouwde bank afspelen over het toerentalverloop van de echte opname, vergelijken en bijsturen',en:'Step 7 (optional): play the built bank through the rpm course of the real recording, compare and tune'},
+ auto:{nl:'Automatische audiomod',en:'Automatic audio mod'},
+ pickT:{nl:'Build kiezen',en:'Pick a build'},
+ tip:{nl:'ModLab volgt het toerental in de opnamestukken van de build (Acc, Dec, idle), speelt de gebouwde bank door precies dat verloop zoals de game dat ongeveer doet, en vergelijkt per toerental het niveau, de klank en de harmonischen. Daarna zoekt het de bouwinstellingen (klankhelling, Dec- en idle-niveau, niveau over het toerental) die het dichtst bij de opname komen, binnen grenzen die in-game goed blijven, en herbouwt. De herbouw wordt opnieuw gemeten: wordt het niet beter, dan blijft je oude build. Er wordt niets in de game geschreven. De simulator is een benadering van de game-engine.',en:'ModLab tracks the rpm in the build\'s recording pieces (Acc, Dec, idle), plays the built bank through exactly that course roughly like the game does, and compares level, tone and harmonics per rpm. It then searches the build settings (tone tilt, Dec and idle level, level over rpm) that come closest to the recording, within limits that stay good in game, and rebuilds. The rebuild is measured again: if it is not better, your old build stays. Nothing is written to the game. The simulator approximates the game engine.'},
+ build:{nl:'Build',en:'Build'},part:{nl:'Onderdeel',en:'Part'},
+ rebuild:{nl:'automatisch herbouwen (anders alleen een voorstel)',en:'rebuild automatically (otherwise just a proposal)'},
+ rounds:{nl:'rondes',en:'rounds'},useai:{nl:'lokale AI voor de uitleg',en:'local AI for the summary'},
+ go:{nl:'Simuleren en bijsturen',en:'Simulate and tune'},stop:{nl:'Stoppen',en:'Stop'},
+ progT:{nl:'Voortgang',en:'Progress'},logT:{nl:'Verslag',en:'Log'},histT:{nl:'Eerdere simulaties',en:'Earlier simulations'},
+ none:{nl:'nog geen',en:'none yet'},noBuild:{nl:'geen builds gevonden',en:'no builds found'},running:{nl:'bezig…',en:'running…'},
+ s_laden:{nl:'Build en opnamestukken laden',en:'Load build and recording pieces'},s_referentie:{nl:'Toerental van de opname volgen',en:'Track rpm of the recording'},
+ s_simuleren:{nl:'Bank afspelen en vergelijken',en:'Play bank and compare'},s_bijsturen:{nl:'Instellingen zoeken',en:'Search settings'},
+ s_herbouwen:{nl:'Herbouwen',en:'Rebuild'},s_controle:{nl:'Herbouw opnieuw meten',en:'Measure rebuild again'},s_uitleg:{nl:'Uitleg',en:'Summary'},
+ error:{nl:'Gestopt: {e}',en:'Stopped: {e}'},cancelled:{nl:'Gestopt',en:'Stopped'},
+ sim:{nl:'Gelijkenis met de opname',en:'Similarity to the recording'},before:{nl:'voor',en:'before'},after:{nl:'na',en:'after'},
+ level:{nl:'niveau',en:'level'},tone:{nl:'klank',en:'tone'},orders:{nl:'harmonischen',en:'harmonics'},
+ best:{nl:'Aanbevolen build: {b}. Installeren: FH6 Audio → Installeren → kies build {b} (met back-up, game dicht).',en:'Recommended build: {b}. Install: FH6 Audio → Install → pick build {b} (with backup, game closed).'},
+ keep:{nl:'De oorspronkelijke build {b} blijft de beste.',en:'The original build {b} stays the best.'},
+ prop:{nl:'Voorstel (niet herbouwd): {p}',en:'Proposal (not rebuilt): {p}'},
+ ab:{nl:'Luisteren: opname ↔ simulatie',en:'Listen: recording ↔ simulation'},ref:{nl:'opname',en:'recording'},
+ rounds_t:{nl:'Rondes',en:'Rounds'},pred:{nl:'voorspeld',en:'predicted'},meas:{nl:'gemeten',en:'measured'},
+ bymode:{nl:'Afwijking per stand (dB, lager = beter)',en:'Difference per state (dB, lower = better)'},
+ traceT:{nl:'Zo klinkt het in de game (benadering)',en:'How it sounds in game (approximation)'},
+ traceD:{nl:'Speel de gekozen build af over een rijscenario: vol gas optrekken, schakelen door de versnellingen of gasstoten. Later ook een echte rit uit Forza Data Out.',en:'Play the chosen build through a driving scenario: full-throttle pull, shifting through the gears or throttle blips. Later also a real drive from Forza Data Out.'},
+ p_pull:{nl:'vol gas optrekken + gas los',en:'full-throttle pull + lift off'},p_shift:{nl:'schakelen door 4 versnellingen',en:'shift through 4 gears'},p_blip:{nl:'stilstaand gasstoten',en:'standing throttle blips'},
+ redline:{nl:'toerenbegrenzer',en:'rev limiter'},play:{nl:'Afspelen',en:'Play'},
+});
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const t=(k,v)=>I18N.t(k,v);const tr=s=>(I18N.lang==='en'&&I18N.err)?I18N.err(s):s;
+async function api(url,body){const o=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+ const r=await fetch(url,o);const j=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(tr(j.detail||r.statusText));return j}
+const fmt=ts=>ts?new Date(ts*1000).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE'):'—';
+let JOB=null,TIMER=null;const U=new URLSearchParams(location.search);
+async function builds(){try{const l=await api('/api/workbench/builds');const items=(Array.isArray(l)?l:(l.items||l.builds||[]));
+ const want=U.get('build');
+ $('build').innerHTML=items.length?items.map(b=>`<option value="${esc(b.id)}"${b.id===want?' selected':''}>${esc(b.id)} · ${esc(b.name||'')} ${b.created?'· '+esc(fmt(b.created)):''}</option>`).join(''):`<option value="">${esc(t('noBuild'))}</option>`;
+ if(want&&!items.some(b=>b.id===want))$('build').insertAdjacentHTML('afterbegin',`<option value="${esc(want)}" selected>${esc(want)}</option>`)}catch(e){$('build').innerHTML=`<option value="${esc(U.get('build')||'')}">${esc(U.get('build')||e.message)}</option>`}}
+const bar=v=>`<div class="bar" title="${esc(v)}"><i style="width:${Math.max(0,Math.min(100,+v||0))}%"></i></div>`;
+function audioRow(j,mode){const a=(j.audio||{})[mode];if(!a)return '';const aa=(j.audio_after||{})[mode];const u=n=>`/api/audiosim/jobs/${esc(j.id)}/audio/${esc(n)}`;
+ return `<tr><td>${esc(mode)}</td><td>${esc(t('ref'))}<br><audio controls preload="none" src="${u(a.ref)}"></audio></td><td>${esc(t('before'))}<br><audio controls preload="none" src="${u(a.voor)}"></audio></td><td>${aa?esc(t('after'))+'<br><audio controls preload="none" src="'+u(aa.na)+'"></audio>':''}</td></tr>`}
+function render(j){$('jobBox').hidden=false;const L=I18N.lang==='en';
+ $('steps').innerHTML=j.steps.map(s=>{const done=j.done_steps.includes(s),cur=j.step===s&&j.state==='running';
+  return `<li>${done?'✓':cur?'✱':j.state==='error'&&j.step===s?'✗':'○'} ${esc(t('s_'+s))}${cur?' <span class="muted">'+esc(t('running'))+'</span>':''}</li>`}).join('');
+ $('log').textContent=j.log.map(x=>new Date(x.t*1000).toLocaleTimeString()+'  ['+x.step+'] '+(L?x.en:x.nl)).join('\n');
+ let h='';
+ if(j.state==='error')h+=`<p class="bad">${esc(t('error',{e:tr(j.error)}))}</p>`;
+ if(j.state==='cancelled')h+=`<p class="warn">${esc(t('cancelled'))}</p>`;
+ const s0=j.score_start,s1=j.score_end;
+ if(s0){h+=`<h3>${esc(t('sim'))}</h3><div class="row"><span class="score">${esc(s0.score)}</span>${s1&&j.rebuild?` → <span class="score ok">${esc(s1.score)}</span>`:''}${!j.rebuild&&j.rounds&&j.rounds[0]?` → <span class="score">${esc(j.rounds[0].predicted)}</span> <span class="muted">(${esc(t('pred'))})</span>`:''}</div>
+  <table><tr><th></th><th>${esc(t('before'))}</th><th></th>${s1?`<th>${esc(t('after'))}</th><th></th>`:''}</tr>`+['level','tone','orders'].map(k=>`<tr><td>${esc(t(k))}</td><td>${esc(s0.sub[k])}</td><td>${bar(s0.sub[k])}</td>${s1?`<td>${esc(s1.sub[k])}</td><td>${bar(s1.sub[k])}</td>`:''}</tr>`).join('')+'</table>'}
+ if(j.summary)h+=`<p>${esc(L?j.summary.en:j.summary.nl)}</p>`;
+ if(j.state==='done'&&j.best)h+=`<p><b>${esc(j.best.build!==j.build_job?t('best',{b:j.best.build}):t('keep',{b:j.build_job}))}</b></p>`;
+ if(j.proposal&&Object.keys(j.proposal).length)h+=`<p class="muted">${esc(t('prop',{p:JSON.stringify(j.proposal)}))}</p>`;
+ if(j.audio)h+=`<h3>${esc(t('ab'))}</h3><table>`+['Acc','Dec','Idle'].map(m=>audioRow(j,m)).join('')+'</table>';
+ const bm=(s1||s0||{}).by_mode;if(bm)h+=`<h3>${esc(t('bymode'))}</h3><table><tr><th></th><th>${esc(t('level'))}</th><th>${esc(t('tone'))}</th><th>${esc(t('orders'))}</th></tr>`+Object.entries(bm).map(([m,v])=>`<tr><td>${esc(m)}</td><td>${esc(v.level)}</td><td>${esc(v.tone)}</td><td>${esc(v.orders)}</td></tr>`).join('')+'</table>';
+ if(j.rounds&&j.rounds.length)h+=`<details><summary>${esc(t('rounds_t'))}</summary><table>`+j.rounds.map(r=>`<tr><td>${esc(r.round)}</td><td>${esc(r.from_build)}${r.build?' → '+esc(r.build):''}</td><td>${esc(t('pred'))} ${esc(r.before)} → ${esc(r.predicted)}${r.measured!=null?' · '+esc(t('meas'))+' '+esc(r.measured):''}</td><td class="muted">${esc(JSON.stringify(r.adj))}${r.note?' · '+esc(r.note):''}</td></tr>`).join('')+'</table></details>';
+ $('result').innerHTML=h;$('stop').hidden=j.state!=='running';$('go').disabled=j.state==='running';$('st').textContent=j.state==='running'?t('running'):''}
+async function poll(){clearInterval(TIMER);const tick=async()=>{try{const j=await api('/api/audiosim/jobs/'+JOB);render(j);if(j.state!=='running'){clearInterval(TIMER);hist()}}catch(e){}};await tick();TIMER=setInterval(tick,3000)}
+async function hist(){try{const l=await api('/api/audiosim/jobs');$('hist').innerHTML=l.length?l.map(x=>`<div><a href="#" data-j="${esc(x.id)}">${esc(fmt(x.created))} · build ${esc(x.build_job)} ${esc(x.part)}</a> · ${esc(x.state)}${x.score_start!=null?' · '+esc(x.score_start)+(x.score_end!=null?' → '+esc(x.score_end):''):''}${x.error?' · <span class="bad">'+esc(tr(x.error))+'</span>':''}</div>`).join(''):esc(t('none'));
+ document.querySelectorAll('#hist [data-j]').forEach(a=>a.onclick=e=>{e.preventDefault();JOB=a.dataset.j;poll()});
+ const run=l.find(x=>x.state==='running');if(run&&!JOB){JOB=run.id;poll()}}catch(e){}}
+function trace(kind,red){const idle=Math.max(700,red*0.13),pts=[];let tt=0;const add=(dt,r,g)=>{tt+=dt;pts.push([+tt.toFixed(3),Math.round(r),g])};
+ pts.push([0,idle,0]);add(1.5,idle,0);
+ if(kind==='pull'){add(0.2,idle*1.3,1);add(5,red*0.97,1);add(0.4,red,1);add(0.15,red*0.97,0);add(4,idle*1.1,0);add(1.5,idle,0)}
+ if(kind==='shift'){let r=idle*1.3;add(0.2,r,1);for(const g of [0.62,0.7,0.76,0.8]){add(2.2,red*0.96,1);add(0.12,red*0.96,0);add(0.18,red*0.96*g,0);add(0.1,red*0.96*g,1)}add(2,red*0.9,1);add(0.2,red*0.88,0);add(4,idle*1.1,0);add(1,idle,0)}
+ if(kind==='blip'){for(let i=0;i<4;i++){add(0.35,red*(0.55+0.1*i),1);add(0.1,red*(0.57+0.1*i),0);add(1.4,idle*1.05,0);add(0.6,idle,0)}}
+ return pts}
+$('play').onclick=async()=>{const b=$('build').value;if(!b)return;$('pst').textContent=t('running');try{const r=await api('/api/audiosim/render',{build_job:b,part:$('part').value,trace:trace($('preset').value,+$('redline').value||7000)});
+ $('player').innerHTML=`<audio controls autoplay src="${esc(r.url)}"></audio> <span class="muted">${esc(r.seconds)} s</span>`;$('pst').textContent=''}catch(e){$('pst').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('go').onclick=async()=>{const b=$('build').value;if(!b)return;try{const r=await api('/api/audiosim/start',{build_job:b,part:$('part').value,rebuild:$('rebuild').checked,rounds:+$('rounds').value,use_ai:$('useai').checked,autoaudio:U.get('auto')||''});JOB=r.id;poll()}catch(e){$('st').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('stop').onclick=()=>JOB&&api('/api/audiosim/jobs/'+JOB+'/cancel',{}).catch(()=>{});
+$('langsw').innerHTML=I18N.switcher();I18N.apply();I18N.onchange(()=>{if(JOB)poll();hist()});
+builds().then(()=>{if(U.get('job')){JOB=U.get('job');poll()}else if(U.get('start')==='1'&&U.get('build'))$('go').click()});hist();
+</script>
+</body></html>
