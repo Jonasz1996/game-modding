@@ -201,7 +201,9 @@
   }
   window.I18N = I;
   const st = document.createElement('style');
-  st.textContent = '.i18n-sw{display:inline-flex;gap:2px}.i18n-sw button{padding:3px 8px;font-size:12px}.i18n-float{position:fixed;top:8px;right:10px;z-index:9999;background:rgba(20,20,24,.85);border-radius:6px;padding:3px}.i18n-sw button.on{background:var(--ac,#ff7a3c);color:#1a1010;border-color:var(--ac,#ff7a3c);font-weight:700}';
+  st.textContent = '.i18n-sw{display:inline-flex;gap:2px}.i18n-sw button{padding:3px 8px;font-size:12px}.i18n-float{position:fixed;top:8px;right:10px;z-index:9999;background:rgba(20,20,24,.85);border-radius:6px;padding:3px}.i18n-sw button.on{background:var(--ac,#ff7a3c);color:#1a1010;border-color:var(--ac,#ff7a3c);font-weight:700}'
+    // smal scherm (telefoon): brede tabellen scrollen binnen zichzelf, de pagina zelf niet (webronde 3 punt 10)
+    + '@media (max-width:760px){table{display:block;max-width:100%;overflow-x:auto}input,select,textarea,figure,img,canvas,video,iframe{max-width:100%}pre,code{white-space:pre-wrap;overflow-wrap:anywhere}figure{margin-left:0;margin-right:0}details,summary{overflow-wrap:anywhere}.row,.top,.toolbar{flex-wrap:wrap}}';
   document.head.appendChild(st);
   document.addEventListener('DOMContentLoaded', () => I.apply());
 })();

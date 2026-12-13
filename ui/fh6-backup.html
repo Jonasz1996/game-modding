@@ -84,7 +84,8 @@ async function poll(){
 async function list(){
  try{const l=await api('/api/backupall/list');$('target').textContent='Map: '+l.target;
   $('list').innerHTML=l.items.map(b=>`<tr><td>${esc(b.id)}<br><small>${when(b.id)}</small></td><td>${esc(b.label||'')}${b.auto?' <small class="muted">(automatisch)</small>':''}</td>
-   <td><small>${(b.sections||[]).join(', ')}</small></td><td>${b.files??''}</td><td>${gb(b.size)}</td>
+   <td><small>${b.kind==='partial'?`<span title="${esc((b.paths||[]).join('\n'))}">gerichte back-up: ${esc((b.paths||[]).slice(0,2).map(p=>p.split('/').pop()).join(', '))}${(b.paths||[]).length>2?' …':''}</span>`:(b.sections||[]).join(', ')}</small></td>
+   <td>${b.files??''}${b.absent?`<br><small class="muted" title="Bestonden nog niet vóór de actie: herstellen verwijdert ze weer, daarom staat er niets in de back-up">+${b.absent} nieuw</small>`:''}</td><td>${b.files||!b.absent?gb(b.size):'<small class="muted">niets nodig</small>'}</td>
    <td>${b.broken?'<span class="bad">manifest onleesbaar</span>':b.complete?'<span class="ok">volledig</span>':'<span class="warn">onvolledig</span>'}${(b.restores||[]).length?`<br><small>${b.restores.length}× hersteld</small>`:''}</td>
    <td>${b.complete?`<button onclick="check('${b.id}')">Herstellen…</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" class="muted">nog geen back-ups</td></tr>'}
  catch(e){$('list').innerHTML=`<tr><td colspan="7" class="bad">${esc(e.message)}</td></tr>`}}
@@ -96,7 +97,7 @@ async function check(id){
    <p>${d.changed} bestanden met een andere grootte, ${d.missing} ontbreken nu, ${d.extra} zijn er bij gekomen, ${d.same_size} even groot. <small>${esc(d.note)}</small></p>
    ${ex('changed','Anders')}${ex('missing','Ontbreken')}${ex('extra','Er bij gekomen')}
    ${d.game_running===true?'<p class="bad">Forza Horizon 6 draait: sluit de game eerst af.</p>':d.game_running==null?'<p class="warn">Kan niet zien of de game draait: sluit hem zelf af.</p>':''}
-   <label class="chk"><input type="checkbox" id="delExtra">ook de ${d.extra} bestanden verwijderen die er bij gekomen zijn</label>
+   ${d.delete_extra?`<p class="muted">Gerichte back-up: de ${d.extra} bestanden die er bij gekomen zijn, worden verwijderd.</p><input type="checkbox" id="delExtra" checked hidden>`:`<label class="chk"><input type="checkbox" id="delExtra">ook de ${d.extra} bestanden verwijderen die er bij gekomen zijn</label>`}
    <div class="row"><button class="pri" onclick="restore('${id}')" ${d.game_running===true?'disabled':''}>Nu herstellen</button><button onclick="$('restoreOut').innerHTML=''">Annuleren</button></div></div>`}
  catch(e){$('restoreOut').innerHTML=`<p class="bad">${esc(e.message)}</p>`}}
 async function restore(id){
