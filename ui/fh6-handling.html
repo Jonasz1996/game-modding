@@ -190,6 +190,8 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
 <script>
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// R6-8: zinnen met een pad of servertekst erin vertalen we zelf (de automatische vertaling ziet alleen hele zinnen)
+const tl=(nl,en)=>(window.I18N&&I18N.pick)?I18N.pick(nl,en):nl;
 async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error((j&&j.detail)||t||r.status);return j}
 const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 function say(id,msg,cls){const e=$(id);e.className='status '+(cls||'');e.innerHTML=msg}
@@ -254,10 +256,10 @@ setInterval(telTick,250);setInterval(()=>{if(tab==='tel')loadAnalysis()},5000);t
 /* ------------------------------------------------------------------ ondergrond */
 let SURF=null,PARAMS=[],EDIT={};
 async function loadSurf(){try{say('surfStatus','Game-map lezen…','muted');const d=await api('/api/handling/surfaces');SURF=d.surfaces;PARAMS=d.params;EDIT={};
- const m=d.mediapc;let st=`Bron: ${esc(d.source)} · ${SURF.length} ondergronden. `;
+ const m=d.mediapc,err=esc(tl(m.error,m.error_en||m.error));let st=`Bron: ${esc(d.source)} · ${SURF.length} ondergronden. `;
  if(!m.exists)st+='<span class="ok">Geen eigen versie in mediapc: de game gebruikt het origineel.</span>';
- else if(m.valid)st+=`<span class="warn">Er staat al een eigen versie in <code>${esc(m.path)}</code>; die waarden zie je in de kolom "nu".</span>`;
- else st+=`<span class="bad">De versie in <code>${esc(m.path)}</code> is kapot (${esc(m.error)}): de game leest dan mogelijk geen grip-waarden. Installeren vervangt hem door een geldige versie; "Eigen versie verwijderen" zet het origineel terug (met back-up).</span> <button class="danger" onclick="surfRemove()">Kapotte versie weghalen</button>`;
+ else if(m.valid)st+='<span class="warn">'+tl(`Er staat al een eigen versie in <code>${esc(m.path)}</code>; die waarden zie je in de kolom "nu".`,`There is already an own version in <code>${esc(m.path)}</code>; you see those values in the "now" column.`)+'</span>';
+ else st+='<span class="bad">'+tl(`De versie in <code>${esc(m.path)}</code> is kapot (${err}): de game leest dan mogelijk geen grip-waarden. Installeren vervangt hem door een geldige versie; "Eigen versie verwijderen" zet het origineel terug (met back-up).`,`The version in <code>${esc(m.path)}</code> is broken (${err}): the game may then not read any grip values. Installing replaces it with a valid version; "Remove own version" restores the original (with backup).`)+'</span> <button class="danger" onclick="surfRemove()">Kapotte versie weghalen</button>';
  showBroken(m);
  say('surfStatus',st,'');renderSurf()}catch(e){say('surfStatus',esc(e.message),'bad')}}
 $('surfAll').onchange=()=>renderSurf();
@@ -289,7 +291,8 @@ async function surfInstall(){try{const b={kind:'surfaces',edits:clean(EDIT)};con
 // R5-5: kapotte NatalSurfaceTypes.xml groot bovenaan, met de foute regel en "herstel uit media"
 function showBroken(m){const b=$('brokenBanner');if(!b)return;if(!m||!m.exists||m.valid!==false){b.style.display='none';return}
  const ctx=(m.context||[]).map(l=>`<div${l.n===m.line?' style="background:#4a1f25"':''}><small>${l.n}</small> ${esc(l.text)}</div>`).join('');
- b.innerHTML=`<b class="bad">⚠ Kapotte ondergrond-instellingen in de game</b><br><code>${esc(m.path)}</code> is geen geldige XML (${esc(m.error)}). De game leest dan mogelijk geen grip-waarden. Vaak komt dit van een mod (bv. via Vortex).`+
+ const err=esc(tl(m.error,m.error_en||m.error));
+ b.innerHTML='<b class="bad">'+esc(tl('⚠ Kapotte ondergrond-instellingen in de game','⚠ Broken surface settings in the game'))+'</b><br>'+tl(`<code>${esc(m.path)}</code> is geen geldige XML (${err}). De game leest dan mogelijk geen grip-waarden. Vaak komt dit van een mod (bv. via Vortex).`,`<code>${esc(m.path)}</code> is not valid XML (${err}). The game may then not read any grip values. This often comes from a mod (e.g. via Vortex).`)+
   (ctx?`<pre style="white-space:pre-wrap;margin:8px 0">${ctx}</pre>`:'')+
   `<button class="primary" onclick="surfRepair()">Herstel uit media (origineel als eigen kopie)</button> <button class="danger" onclick="surfRemove()">Eigen versie weghalen</button> <span id="repairOut"></span>`;
  b.style.display=''}
