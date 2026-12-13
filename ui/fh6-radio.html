@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · FH6 Radio</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1000px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 9px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+button.mini{padding:2px 8px;font-size:12px}button:disabled{opacity:.5;cursor:default}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+.note{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0;font-size:13px}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:300px;overflow:auto;font-size:12px}
+ol{margin:6px 0 0 0;padding-left:20px}
+</style></head><body><main>
+<div class="top"><div><h1>📻 <span data-i18n="title"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
+<div class="row"><span id="langsw"></span><a href="/fh6.html" data-i18n="back"></a></div></div>
+
+<div class="section"><div class="note" data-i18n-html="what"></div><div id="stat" class="muted">…</div></div>
+
+<div class="section">
+ <h2 data-i18n="instT"></h2>
+ <div class="row"><label><span data-i18n="pkg"></span> <select id="pkg"></select></label></div>
+ <label class="row hidden" id="foreignRow" style="margin-top:8px"><input type="checkbox" id="foreign"> <span class="warn" data-i18n="foreign"></span></label>
+ <div class="row" style="margin-top:10px">
+  <button class="pri" id="btnInstall" data-i18n="install"></button>
+  <button id="btnPlan" data-i18n="plan"></button>
+  <span style="flex:1"></span>
+  <label class="row"><input type="checkbox" id="purge"> <small data-i18n="purge"></small></label>
+  <button id="btnUninstall" data-i18n="uninstall"></button>
+ </div>
+ <div id="msg" class="muted" style="margin-top:8px"></div>
+ <pre id="out" class="hidden"></pre>
+</div>
+
+<div class="section">
+ <h2 data-i18n="useT"></h2>
+ <ol data-i18n-html="useB"></ol>
+ <div id="dash" style="margin-top:8px"></div>
+</div>
+
+<div class="section">
+ <h2 data-i18n="upT"></h2>
+ <div class="muted" data-i18n-html="upB"></div>
+ <div class="row" style="margin-top:8px"><input type="file" id="file" accept=".zip"><button id="btnUp" data-i18n="upload"></button></div>
+ <table style="margin-top:10px"><thead><tr><th data-i18n="version"></th><th data-i18n="file"></th><th data-i18n="origin"></th><th></th></tr></thead><tbody id="pkgs"></tbody></table>
+</div>
+</main>
+<style>.hidden{display:none}</style>
+<script>
+I18N.add({
+ title:{nl:'FH6 Radio',en:'FH6 Radio'},
+ subtitle:{nl:'Eigen radiozender in Forza Horizon 6 met de mod Universal Radio',en:'Your own radio station in Forza Horizon 6 with the Universal Radio mod'},
+ back:{nl:'← FH6-tools',en:'← FH6 tools'},
+ what:{nl:'Deze pagina <b>installeert de mod FH6 Universal Radio</b> van g0ldyy (<a href="https://www.nexusmods.com/forzahorizon6/mods/215" target="_blank" rel="noopener">Nexus 215</a>, open source onder GPLv3, <a href="https://github.com/g0ldyy/fh6-universal-radio" target="_blank" rel="noopener">broncode</a>). Hij zet <code>version.dll</code> en de map <code>fh6-radio</code> naast <code>forzahorizon6.exe</code>. Dat is een dll die zich in de game haakt: niet van ModLab zelf. Eerst komt er een back-up op de game-pc, en installeren weigert als de game draait. Een virusscanner kan <code>version.dll</code> soms ten onrechte wegzetten.',
+  en:'This page <b>installs the FH6 Universal Radio mod</b> by g0ldyy (<a href="https://www.nexusmods.com/forzahorizon6/mods/215" target="_blank" rel="noopener">Nexus 215</a>, open source under GPLv3, <a href="https://github.com/g0ldyy/fh6-universal-radio" target="_blank" rel="noopener">source code</a>). It puts <code>version.dll</code> and the <code>fh6-radio</code> folder next to <code>forzahorizon6.exe</code>. That is a dll that hooks into the game: not part of ModLab itself. A backup on the game PC comes first, and installing refuses while the game runs. An antivirus may wrongly quarantine <code>version.dll</code>.'},
+ instT:{nl:'Installeren',en:'Install'},pkg:{nl:'Versie',en:'Version'},
+ foreign:{nl:'Er staat al een version.dll van een andere mod. Vervangen door Universal Radio (de oude komt in de back-up).',en:'There already is a version.dll from another mod. Replace it with Universal Radio (the old one goes into the backup).'},
+ install:{nl:'Universal Radio installeren',en:'Install Universal Radio'},update:{nl:'Universal Radio bijwerken / opnieuw installeren',en:'Update / reinstall Universal Radio'},
+ plan:{nl:'Wat wordt er geschreven?',en:'What will be written?'},
+ purge:{nl:'alles opruimen (ook instellingen en gedownloade yt-dlp/ffmpeg)',en:'clean up everything (also settings and downloaded yt-dlp/ffmpeg)'},
+ uninstall:{nl:'Verwijderen',en:'Uninstall'},
+ useT:{nl:'In de game',en:'In the game'},
+ useB:{nl:'<li>Start de game. Bij <b>Instellingen → Audio</b>: <b>Streamer Mode aan</b> en <b>Radio DJ uit</b>.</li><li>Draai door de radiozenders tot de nieuwe zender.</li><li>Open het dashboard (zolang de game draait) en kies een bron: YouTube-link of playlist, internetradio, eigen muziekmap, Spotify of Jellyfin.</li><li>YouTube-livestream: plak de live-link. Werkt dat niet, gebruik dan <i>External audio</i> met een virtuele audiokabel (VB-Cable) en de browsertab.</li>',
+  en:'<li>Start the game. In <b>Settings → Audio</b>: <b>Streamer Mode on</b> and <b>Radio DJ off</b>.</li><li>Cycle the radio stations until you reach the new one.</li><li>Open the dashboard (while the game runs) and pick a source: YouTube link or playlist, internet radio, your own music folder, Spotify or Jellyfin.</li><li>YouTube live stream: paste the live link. If that does not work, use <i>External audio</i> with a virtual audio cable (VB-Cable) and the browser tab.</li>'},
+ dash:{nl:'Dashboard: {u} (op de game-pc zelf: http://localhost:8420; van een ander toestel moet de Windows-firewall poort 8420 toelaten)',en:'Dashboard: {u} (on the game PC itself: http://localhost:8420; from another device the Windows firewall must allow port 8420)'},
+ upT:{nl:'Nieuwere versie',en:'Newer version'},
+ upB:{nl:'ModLab levert versie 1.1.10 mee. Komt er een nieuwe release op Nexus, download die zip en upload hem hier; installeren kiest standaard de nieuwste.',en:'ModLab ships version 1.1.10. When a new release appears on Nexus, download that zip and upload it here; install picks the newest by default.'},
+ upload:{nl:'Uploaden',en:'Upload'},version:{nl:'Versie',en:'Version'},file:{nl:'Bestand',en:'File'},origin:{nl:'Herkomst',en:'Origin'},
+ bundled:{nl:'meegeleverd',en:'bundled'},uploaded:{nl:'geüpload',en:'uploaded'},del:{nl:'wissen',en:'delete'},unknown:{nl:'onbekend',en:'unknown'},
+ src:{nl:'Bron',en:'Source'},running:{nl:'De game draait: installeren en verwijderen zijn geblokkeerd.',en:'The game is running: install and uninstall are blocked.'},
+ notRunning:{nl:'Game draait niet',en:'Game not running'},runUnknown:{nl:'Niet te zien of de game draait',en:'Cannot tell whether the game runs'},
+ st_modlab:{nl:'Universal Radio {v} geïnstalleerd door ModLab',en:'Universal Radio {v} installed by ModLab'},
+ st_absent:{nl:'Universal Radio is niet geïnstalleerd',en:'Universal Radio is not installed'},
+ st_foreign:{nl:'Er staat een version.dll die niet van ModLab komt (andere mod, of met de hand geïnstalleerd)',en:'There is a version.dll that did not come from ModLab (another mod, or installed by hand)'},
+ setSource:{nl:'Bron instellen',en:'Set source'},
+ planMsg:{nl:'{n} bestand(en), {mb} MB naar de gamemap. {k}',en:'{n} file(s), {mb} MB to the game folder. {k}'},
+ keepMsg:{nl:'Blijft staan: {f}',en:'Kept: {f}'},
+ done:{nl:'Geïnstalleerd: back-up {b}. Start de game, zet Streamer Mode aan en Radio DJ uit.',en:'Installed: backup {b}. Start the game, turn Streamer Mode on and Radio DJ off.'},
+ unPlan:{nl:'{n} bestand(en) weghalen?',en:'Remove {n} file(s)?'},
+ unDone:{nl:'Verwijderd. {l}',en:'Removed. {l}'},
+ confirmIn:{nl:'Universal Radio {v} installeren in de gamemap? Eerst komt er een back-up.',en:'Install Universal Radio {v} into the game folder? A backup is made first.'},
+ upDone:{nl:'Opgeslagen: {f}',en:'Saved: {f}'},busy:{nl:'Bezig…',en:'Working…'},
+});
+const T=(k,v)=>I18N.t(k,v);const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error(I18N.err((j&&j.detail)||t||r.status));return j}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+$('langsw').innerHTML=I18N.switcher();
+let S=null;
+function msg(t,cls){$('msg').className=cls||'muted';$('msg').textContent=t}
+function out(lines){$('out').classList.toggle('hidden',!lines);$('out').textContent=(lines||[]).join('\n')}
+function render(){
+ if(!S)return;const h=[];
+ if(S.error){h.push(`<span class="bad">${esc(I18N.err(S.error))}</span> <a href="/fh6-audio.html">${T('setSource')}</a>`)}
+ else{
+  const g=S.game;h.push(`<div>${T('src')}: <code>${esc(S.source_desc)}</code> · ${S.game_running===true?`<span class="bad">${T('running')}</span>`:S.game_running===false?`<span class="ok">${T('notRunning')}</span>`:`<span class="warn">${T('runUnknown')}</span>`}</div>`);
+  const v=(g.installed&&g.installed.version)||T('unknown');
+  h.push(`<div style="margin-top:4px" class="${g.dll==='modlab'?'ok':g.dll==='foreign'?'warn':''}">${g.dll==='modlab'?'✓ ':''}${T('st_'+g.dll,{v})}</div>`);
+  $('foreignRow').classList.toggle('hidden',g.dll!=='foreign');
+  $('btnInstall').textContent=T(g.installed?'update':'install');
+  $('dash').innerHTML=T('dash',{u:`<a href="${esc(S.dashboard)}" target="_blank" rel="noopener">${esc(S.dashboard)}</a>`});
+ }
+ $('stat').innerHTML=h.join('');
+ const cur=$('pkg').value;
+ $('pkg').innerHTML=S.packages.map(p=>`<option value="${esc(p.id)}">${esc(p.version||T('unknown'))} · ${T(p.bundled?'bundled':'uploaded')}</option>`).join('');
+ if(cur&&S.packages.some(p=>p.id===cur))$('pkg').value=cur;
+ $('pkgs').innerHTML=S.packages.map(p=>`<tr><td>${esc(p.version||T('unknown'))}</td><td><code>${esc(p.name)}</code> <small>${(p.size/1e6).toFixed(1)} MB</small></td><td>${T(p.bundled?'bundled':'uploaded')}</td><td>${p.bundled?'':`<button class="mini" data-del="${esc(p.name)}">${T('del')}</button>`}</td></tr>`).join('');
+}
+async function refresh(){try{S=await api('/api/radio/status');render()}catch(e){msg(e.message,'bad')}}
+function body(dry){return{package:$('pkg').value||null,dry_run:dry,replace_foreign:$('foreign').checked}}
+$('btnPlan').onclick=async()=>{try{const p=await post('/api/radio/install',body(true));
+ msg(T('planMsg',{n:p.files.length,mb:(p.bytes/1e6).toFixed(1),k:p.skipped.length?T('keepMsg',{f:p.skipped.join(', ')}):''}));out(p.files.map(f=>(f.exists?'~ ':'+ ')+f.rel))}catch(e){msg(e.message,'bad')}};
+$('btnInstall').onclick=async()=>{const p=S&&S.packages.find(x=>x.id===$('pkg').value);if(!confirm(T('confirmIn',{v:(p&&p.version)||''})))return;
+ msg(T('busy'));$('btnInstall').disabled=true;try{const r=await post('/api/radio/install',body(false));msg(T('done',{b:r.backup}),'ok');out(r.log)}catch(e){msg(e.message,'bad')}finally{$('btnInstall').disabled=false;refresh()}};
+$('btnUninstall').onclick=async()=>{const purge=$('purge').checked;try{const p=await post('/api/radio/uninstall',{dry_run:true,purge,remove_foreign:$('foreign').checked});
+ if(!confirm(T('unPlan',{n:p.count})+'\n\n'+p.remove.slice(0,30).join('\n')))return;msg(T('busy'));
+ const r=await post('/api/radio/uninstall',{dry_run:false,purge,remove_foreign:$('foreign').checked});msg(T('unDone',{l:r.log.join(' · ')}),'ok');out(null)}catch(e){msg(e.message,'bad')}finally{refresh()}};
+$('btnUp').onclick=async()=>{const f=$('file').files[0];if(!f)return;const fd=new FormData();fd.append('file',f);msg(T('busy'));
+ try{const r=await api('/api/radio/upload',{method:'POST',body:fd});msg(T('upDone',{f:r.saved}),'ok')}catch(e){msg(e.message,'bad')}refresh()};
+$('pkgs').onclick=async e=>{const n=e.target.dataset.del;if(!n)return;try{await post('/api/radio/package/delete',{name:n})}catch(x){msg(x.message,'bad')}refresh()};
+I18N.onchange(()=>{document.title='ModLab · '+T('title');render()});
+I18N.apply();refresh();
+</script></body></html>
