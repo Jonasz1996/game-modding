@@ -18,7 +18,8 @@ import time
 import uuid
 from pathlib import Path
 
-CONNECT_TIMEOUT = float(os.environ.get("MODLAB_AI_CONNECT_S", "2.5"))
+CONNECT_TIMEOUT = float(os.environ.get("MODLAB_AI_CONNECT_S", "1.5"))
+DEFAULT_NUM_CTX = 8192
 LLM_TIMEOUT = float(os.environ.get("MODLAB_AI_LLM_S", "300"))
 HEALTH_TTL = 10.0
 
@@ -31,6 +32,10 @@ URL_RE = re.compile(r"https?://[A-Za-z0-9._:\[\]-]+(/[A-Za-z0-9._/-]*)?")
 
 class AIUnavailable(Exception):
     """De gekozen AI (Ollama, cloud of worker) is nu niet bereikbaar."""
+
+
+class AIBusy(Exception):
+    """De AI is bereikbaar maar kan nu niet (bv. te weinig vrij VRAM): de taak gaat terug in de wachtrij."""
 
 
 # ------------------------------------------------------------------ sleutelopslag
@@ -132,18 +137,46 @@ def _hm(s: str) -> int:
     return int(m.group(1)) * 60 + int(m.group(2))
 
 
+def parse_minutes(spec: str) -> list[tuple[int, int]]:
+    """'15-20,35-45' -> [(15, 20), (35, 45)]: minuten van elk uur, einde niet inbegrepen (60 = tot het volle uur).
+    Een bereik mag over het volle uur lopen: '55-5'."""
+    out = []
+    for part in (spec or "").replace(" ", "").split(","):
+        if not part:
+            continue
+        m = re.fullmatch(r"(\d{1,2})-(\d{1,2})", part)
+        if not m:
+            raise ValueError("minuten als 15-20,35-45")
+        a, b = int(m.group(1)), int(m.group(2))
+        if a > 59 or b > 60 or a == b:
+            raise ValueError("minuten tussen 0 en 60, begin en einde verschillend")
+        out.append((a, b))
+    if not out:
+        raise ValueError("geef minstens één bereik, bv. 15-20")
+    return out
+
+
 def window_open(win: dict, now: float | None = None) -> tuple[bool, str]:
-    """(open?, reden). win = {mode: always|hours|never, start: 'UU:MM', end: 'UU:MM', paused: bool}.
-    'hours' mag over middernacht lopen (bv. 01:00-17:00 of 23:00-07:00)."""
+    """(open?, reden). win = {mode: always|hours|minutes|never, start: 'UU:MM', end: 'UU:MM', minutes: '15-20,35-45',
+    paused: bool}. 'hours' mag over middernacht lopen (bv. 01:00-17:00 of 23:00-07:00); 'minutes' geldt elk uur
+    (gedeelde GPU met vaste tijdsloten per dienst)."""
     win = win or {}
     if win.get("paused"):
         return False, "paused"
     mode = win.get("mode", "always")
     if mode == "never":
         return False, "never"
+    t = time.localtime(now if now is not None else time.time())
+    if mode == "minutes":
+        try:
+            slots = parse_minutes(win.get("minutes", ""))
+        except ValueError:
+            return False, "outside"
+        m = t.tm_min
+        inside = any((a <= m < b) if a < b else (m >= a or m < b) for a, b in slots)
+        return (True, "") if inside else (False, "outside")
     if mode != "hours":
         return True, ""
-    t = time.localtime(now if now is not None else time.time())
     cur = t.tm_hour * 60 + t.tm_min
     try:
         a, b = _hm(win.get("start", "00:00")), _hm(win.get("end", "23:59"))
@@ -235,15 +268,22 @@ def chat(provider: dict, model: str, system: str, user: str, *, key: str = "", w
     if not model:
         raise ValueError("geen model gekozen")
     if typ == "ollama":
-        body = {"model": model, "stream": False, "keep_alive": provider.get("keep_alive", "5m"),
+        # num_ctx: Ollama knipt anders af op 2048 tokens (dan valt het JSON-schema weg);
+        # think: false: denkmodellen (qwen3.x) zetten hun antwoord anders in message.thinking
+        body = {"model": model, "stream": False, "keep_alive": provider.get("keep_alive", "5m"), "think": False,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                "options": {"temperature": temperature}}
+                "options": {"temperature": temperature,
+                            "num_ctx": int(provider.get("num_ctx") or DEFAULT_NUM_CTX)}}
         if want_json:
             body["format"] = "json"
         r = http_json("POST", url + "/api/chat", json=body, timeout=LLM_TIMEOUT)
+        if r.status_code == 400 and "think" in r.text.lower():  # oudere Ollama of model zonder denkmodus
+            body.pop("think", None)
+            r = http_json("POST", url + "/api/chat", json=body, timeout=LLM_TIMEOUT)
         if r.status_code != 200:
             raise RuntimeError(f"Ollama gaf {r.status_code}: {r.text[:200]}")
-        return (r.json().get("message") or {}).get("content", "")
+        msg = r.json().get("message") or {}
+        return msg.get("content") or msg.get("thinking") or ""
     if not key:
         raise ValueError("geen API-sleutel ingesteld voor de cloud-provider")
     if typ == "anthropic":
@@ -439,6 +479,9 @@ class Queue:
         except AIUnavailable:
             with self.lock:  # host viel weg tijdens de taak: opnieuw in de wachtrij
                 j["status"], j["reason"], j["started"] = "waiting", "AI niet bereikbaar", None
+        except AIBusy as e:
+            with self.lock:
+                j["status"], j["reason"], j["started"] = "waiting", str(e)[:200], None
         except Exception as e:
             with self.lock:
                 j["status"], j["error"] = "failed", f"{type(e).__name__}: {str(e)[:300]}"

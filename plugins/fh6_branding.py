@@ -26,6 +26,7 @@ import io
 import ipaddress
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import socket
@@ -269,7 +270,19 @@ def register(app, C):
 
     @app.post("/api/branding/library/upload")
     def library_upload(body: dict):
-        p = C.safe_path(str(body.get("upload") or ""))
+        """body.upload = pad van een bestand IN DE CONTAINER onder de datamap (/data), zoals /api/uploads het teruggeeft.
+        Een pad op de host of de game-pc werkt niet: upload het bestand eerst (knop Uploaden op de pagina)."""
+        raw = str(body.get("upload") or "").strip()
+        base = Path(C.DATA).resolve()
+        if not raw:
+            raise HTTPException(400, f"upload ontbreekt: geef het pad van een geüpload bestand onder {base}")
+        q = Path(raw).resolve()
+        if base != q and base not in q.parents:
+            raise HTTPException(400, f"pad moet in de container onder {base} liggen (bv. wat /api/uploads teruggeeft); "
+                                     f"een pad op de host of de game-pc werkt niet. Gebruik de knop Uploaden.")
+        if not q.is_file():
+            raise HTTPException(404, f"bestand niet gevonden onder {base}: {q.name}")
+        p = str(q)
         with open(p, "rb") as fh:
             data = fh.read(MAX_DOWNLOAD + 1)
         if len(data) > MAX_DOWNLOAD:

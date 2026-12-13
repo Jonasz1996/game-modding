@@ -134,6 +134,9 @@ def upscale(image: UploadFile = File(...), scale: int = Form(2)):  # sync: draai
         _busy = True
         try:
             out = run(img)
+        except torch.cuda.OutOfMemoryError:
+            unload()  # VRAM vrijgeven; ModLab zet de taak terug in de wachtrij
+            raise HTTPException(503, "CUDA out of memory: te weinig vrij VRAM (andere processen op de GPU?)")
         finally:
             _busy = False
     want = (img.width * scale, img.height * scale)

@@ -45,6 +45,7 @@ small,.muted{color:#8d869c}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color
  <div class="panel"><h3 data-i18n="provLocal"></h3>
   <label data-i18n="ollamaUrl"></label><input id="ollamaUrl" style="width:100%;box-sizing:border-box">
   <label data-i18n="keepAlive"></label><input id="keepAlive" style="width:6em"> <small data-i18n="keepAliveHint"></small>
+  <label data-i18n="numCtx"></label><input id="numCtx" type="number" min="1024" max="131072" step="1024" style="width:7em"> <small data-i18n="numCtxHint"></small>
   <div class="row" style="margin-top:.6rem"><button onclick="loadOllama()" data-i18n="showModels"></button><button onclick="unloadOllama()" data-i18n="unloadAll"></button></div>
   <div id="ollamaInfo" class="muted"></div>
   <div class="row"><input id="pullName" placeholder="llama3.1:8b" style="width:12em"><button onclick="pullModel()" data-i18n="pull"></button></div>
@@ -59,12 +60,14 @@ small,.muted{color:#8d869c}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color
  <div class="panel"><h3 data-i18n="worker"></h3>
   <label data-i18n="workerUrl"></label><input id="workerUrl" placeholder="http://192.168.10.151:7860" style="width:100%;box-sizing:border-box">
   <div class="row" style="margin-top:.6rem"><button onclick="loadWorker()" data-i18n="workerStatus"></button><button onclick="workerAct('unload')" data-i18n="freeVram"></button></div>
+  <label data-i18n="minFree"></label><input id="minFree" type="number" min="0" max="48000" step="100" style="width:7em"> <small data-i18n="minFreeHint"></small>
   <div id="workerInfo" class="muted"></div>
   <div class="row"><select id="workerModel"></select><button onclick="workerAct('model',{name:$('workerModel').value})" data-i18n="useModel"></button></div>
  </div>
  <div class="panel"><h3 data-i18n="gpuWindow"></h3>
-  <label data-i18n="winMode"></label><select id="winMode"><option value="always" data-i18n="wAlways"></option><option value="hours" data-i18n="wHours"></option><option value="never" data-i18n="wNever"></option></select>
+  <label data-i18n="winMode"></label><select id="winMode"><option value="always" data-i18n="wAlways"></option><option value="hours" data-i18n="wHours"></option><option value="minutes" data-i18n="wMinutes"></option><option value="never" data-i18n="wNever"></option></select>
   <div class="row"><label style="margin:0" data-i18n="from"></label><input id="winStart" type="time"><label style="margin:0" data-i18n="to"></label><input id="winEnd" type="time"></div>
+  <div class="row"><label style="margin:0" data-i18n="minutesL"></label><input id="winMinutes" placeholder="15-20,35-45" style="width:10em"></div>
   <label class="row"><input type="checkbox" id="freeVram" style="width:auto"> <span data-i18n="freeVramOpt"></span></label>
   <small data-i18n="winHint"></small>
  </div>
@@ -130,15 +133,18 @@ I18N.add({
  recheck:{nl:'Opnieuw controleren',en:'Check again'},pause:{nl:'⏸ AI pauzeren (gamen)',en:'⏸ Pause AI (gaming)'},resume:{nl:'▶ AI hervatten',en:'▶ Resume AI'},
  pauseHint:{nl:'Gepauzeerd: GPU-taken wachten in de wachtrij tot je hervat.',en:'Paused: GPU tasks wait in the queue until you resume.'},
  tManage:{nl:'Beheer',en:'Settings'},tReshade:{nl:'ReShade-generator',en:'ReShade generator'},tAudio:{nl:'Motorgeluid',en:'Engine sound'},tTextures:{nl:'Textures',en:'Textures'},tQueue:{nl:'Wachtrij',en:'Queue'},
- provLocal:{nl:'Lokaal: Ollama (standaard)',en:'Local: Ollama (default)'},ollamaUrl:{nl:'Adres van Ollama',en:'Ollama address'},keepAlive:{nl:'Model in geheugen houden',en:'Keep model loaded'},keepAliveHint:{nl:'bv. 5m; 0 = meteen vrijgeven',en:'e.g. 5m; 0 = free right away'},
- showModels:{nl:'Modellen tonen',en:'Show models'},unloadAll:{nl:'Alles uit VRAM halen',en:'Unload all from VRAM'},pull:{nl:'Model downloaden',en:'Download model'},
+ provLocal:{nl:'Lokaal: Ollama (standaard)',en:'Local: Ollama (default)'},ollamaUrl:{nl:'Adres van Ollama',en:'Ollama address'},keepAlive:{nl:'Model in geheugen houden',en:'Keep model loaded'},minFree:{nl:'Minimaal vrij VRAM vóór een worker-taak (MB)',en:'Minimum free VRAM before a worker task (MB)'},minFreeHint:{nl:'te weinig: de taak wacht (0 = niet controleren)',en:'too little: the task waits (0 = no check)'},
+ numCtx:{nl:'Contextlengte (num_ctx)',en:'Context length (num_ctx)'},numCtxHint:{nl:'standaard 8192; Ollama knipt anders af op 2048',en:'default 8192; Ollama otherwise cuts at 2048'},
+ wMinutes:{nl:'Minuten van elk uur',en:'Minutes of every hour'},minutesL:{nl:'minuten',en:'minutes'},ownMark:{nl:'ModLab',en:'ModLab'},otherMark:{nl:'andere dienst',en:'other service'},
+ keepAliveHint:{nl:'bv. 5m; 0 = meteen vrijgeven',en:'e.g. 5m; 0 = free right away'},
+ showModels:{nl:'Modellen tonen',en:'Show models'},unloadAll:{nl:'ModLab-modellen uit VRAM halen',en:'Unload ModLab models from VRAM'},pull:{nl:'Model downloaden',en:'Download model'},
  provCloud:{nl:'Cloud (optioneel)',en:'Cloud (optional)'},cloudType:{nl:'Soort',en:'Type'},cloudUrl:{nl:'Adres (leeg = standaard)',en:'Address (empty = default)'},cloudModel:{nl:'Standaardmodel',en:'Default model'},
  apiKey:{nl:'API-sleutel (wordt versleuteld bewaard en nooit getoond)',en:'API key (stored encrypted, never shown)'},saveKey:{nl:'Sleutel bewaren',en:'Save key'},clearKey:{nl:'Wissen',en:'Clear'},
  keySet:{nl:'Sleutel ingesteld: {k}',en:'Key set: {k}'},keyNone:{nl:'Geen sleutel ingesteld',en:'No key set'},
  worker:{nl:'AI-worker (GPU-taken)',en:'AI worker (GPU tasks)'},workerUrl:{nl:'Adres van de worker',en:'Worker address'},workerStatus:{nl:'Status',en:'Status'},freeVram:{nl:'VRAM vrijgeven',en:'Free VRAM'},useModel:{nl:'Dit model gebruiken',en:'Use this model'},
  gpuWindow:{nl:'GPU-venster',en:'GPU window'},winMode:{nl:'Wanneer mogen GPU-taken draaien?',en:'When may GPU tasks run?'},wAlways:{nl:'Altijd',en:'Always'},wHours:{nl:'Alleen tussen',en:'Only between'},wNever:{nl:'Nooit (alleen cloud)',en:'Never (cloud only)'},
  from:{nl:'van',en:'from'},to:{nl:'tot',en:'to'},freeVramOpt:{nl:'VRAM vrijmaken tussen taken (Ollama ↔ worker)',en:'Free VRAM between tasks (Ollama ↔ worker)'},
- winHint:{nl:'Taken buiten het venster wachten in de wachtrij; met "Nu uitvoeren" in de wachtrij ga je er één keer overheen.',en:'Tasks outside the window wait in the queue; "Run now" in the queue overrides it once.'},
+ winHint:{nl:'Taken buiten het venster wachten in de wachtrij; met "Nu uitvoeren" in de wachtrij ga je er één keer overheen. Minuten van elk uur: bv. 15-20,35-45 (einde niet inbegrepen, 60 = tot het volle uur) voor een GPU die met andere diensten gedeeld wordt.',en:'Tasks outside the window wait in the queue; "Run now" in the queue overrides it once. Minutes of every hour: e.g. 15-20,35-45 (end excluded, 60 = up to the full hour) for a GPU shared with other services.'},
  pluginsT:{nl:'Welke plugins gebruiken AI?',en:'Which plugins use AI?'},pluginsHint:{nl:'Per plugin: aan/uit, provider, model (leeg = eerste model van Ollama of het cloud-standaardmodel) en een vaste instructie die bij elke vraag meegaat.',en:'Per plugin: on/off, provider, model (empty = first Ollama model or the cloud default) and a fixed instruction sent with every request.'},
  plugin:{nl:'Plugin',en:'Plugin'},on:{nl:'Aan',en:'On'},provider:{nl:'Provider',en:'Provider'},model:{nl:'Model',en:'Model'},instruction:{nl:'Vaste instructie',en:'Fixed instruction'},
  p_reshade:{nl:'ReShade-generator',en:'ReShade generator'},p_audio:{nl:'Motorgeluid',en:'Engine sound'},p_textures:{nl:'Textures (opschalen)',en:'Textures (upscaling)'},
@@ -187,7 +193,8 @@ function tab(t){document.querySelectorAll('.tab').forEach(e=>e.classList.toggle(
 $('tabs').onclick=e=>{const b=e.target.closest('button[data-tab]');if(b)tab(b.dataset.tab)};
 // ---------------- status
 function dot(ok,warn){return `<span class="dot ${ok?'ok':(warn?'warn':'bad')}"></span>`}
-function reasonT(r){return I18N.t('r_'+r)!=='r_'+r?I18N.t('r_'+r):r}
+function reasonT(r){if(I18N.t('r_'+r)!=='r_'+r)return I18N.t('r_'+r);const m=/^te weinig vrij VRAM \((\d+) MB vrij, (\d+) MB nodig\)/.exec(r||'');
+ if(m)return I18N.pick(r,`not enough free VRAM (${m[1]} MB free, ${m[2]} MB needed)`);if(/^te weinig vrij VRAM/.test(r||''))return I18N.pick(r,'not enough free VRAM (CUDA out of memory); the task waits and retries');return r}
 async function loadStatus(fresh){try{ST=await api('/api/ai/status'+(fresh?'?fresh=1':''));renderStatus()}catch(e){$('statusRow').textContent=e.message}}
 function renderStatus(){if(!ST)return;const o=ST.ollama,w=ST.worker,c=ST.cloud,win=ST.window;
  const wtxt=win.open?I18N.t('open'):I18N.t(win.reason||'never');
@@ -204,10 +211,10 @@ function renderStatus(){if(!ST)return;const o=ST.ollama,w=ST.worker,c=ST.cloud,w
 async function togglePause(){try{await api('/api/ai/window/pause',J({paused:!(ST&&ST.window.paused)}));loadStatus()}catch(e){alert(e.message)}}
 // ---------------- beheer
 async function loadCfg(){CFG=await api('/api/ai/config');fillCfg()}
-function fillCfg(){const c=CFG;$('ollamaUrl').value=c.ollama.url;$('keepAlive').value=c.ollama.keep_alive;
+function fillCfg(){const c=CFG;$('ollamaUrl').value=c.ollama.url;$('keepAlive').value=c.ollama.keep_alive;$('numCtx').value=c.ollama.num_ctx||8192;$('winMinutes').value=c.window.minutes||'';
  $('cloudType').value=c.cloud.type;$('cloudUrl').value=c.cloud.url;$('cloudModel').value=c.cloud.model;
  $('keyState').textContent=c.cloud.key_set?I18N.t('keySet',{k:c.cloud.key_last4}):I18N.t('keyNone');
- $('workerUrl').value=c.worker.url;$('winMode').value=c.window.mode;$('winStart').value=c.window.start;$('winEnd').value=c.window.end;$('freeVram').checked=!!c.free_vram;
+ $('workerUrl').value=c.worker.url;$('minFree').value=c.worker.min_free_mb??2500;$('winMode').value=c.window.mode;$('winStart').value=c.window.start;$('winEnd').value=c.window.end;$('freeVram').checked=!!c.free_vram;
  $('plugRows').innerHTML=['reshade','audio','textures'].map(n=>{const p=c.plugins[n];const tx=n==='textures';
   const prov=tx?`<select data-k="provider"><option value="worker">worker</option></select>`:`<select data-k="provider"><option value="ollama">Ollama</option><option value="cloud">Cloud</option></select>`;
   const model=tx?`<span class="muted">${esc(p.model||'')}</span><select data-k="scale"><option value="4">4x</option><option value="2">2x</option></select>`:`<input data-k="model" list="ollamaList" value="${esc(p.model)}" placeholder="${esc(OLL[0]||'')}">`;
@@ -217,15 +224,15 @@ function fillCfg(){const c=CFG;$('ollamaUrl').value=c.ollama.url;$('keepAlive').
  $('rsMax').value=c.plugins.reshade.max_effects||8}
 async function saveCfg(){try{const plugins={};document.querySelectorAll('#plugRows tr').forEach(tr=>{const o={};tr.querySelectorAll('[data-k]').forEach(e=>{o[e.dataset.k]=e.type==='checkbox'?e.checked:e.value});plugins[tr.dataset.p]=o});
  CFG=await api('/api/ai/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-  ollama:{url:$('ollamaUrl').value.trim(),keep_alive:$('keepAlive').value.trim()},worker:{url:$('workerUrl').value.trim()},
+  ollama:{url:$('ollamaUrl').value.trim(),keep_alive:$('keepAlive').value.trim(),num_ctx:+$('numCtx').value||8192},worker:{url:$('workerUrl').value.trim(),min_free_mb:$('minFree').value===''?2500:+$('minFree').value},
   cloud:{type:$('cloudType').value,url:$('cloudUrl').value.trim(),model:$('cloudModel').value.trim()},
-  window:{mode:$('winMode').value,start:$('winStart').value||'01:00',end:$('winEnd').value||'17:00'},free_vram:$('freeVram').checked,plugins})});
+  window:{mode:$('winMode').value,start:$('winStart').value||'01:00',end:$('winEnd').value||'17:00',minutes:$('winMinutes').value.trim()||'15-20,35-45'},free_vram:$('freeVram').checked,plugins})});
  fillCfg();$('saveState').textContent=I18N.t('saved');$('saveState').className='ok';loadStatus(true)}catch(e){$('saveState').textContent=e.message;$('saveState').className='bad'}}
 async function saveKey(){try{const k=$('apiKey').value.trim();if(!k)return;const d=await api('/api/ai/key',J({key:k}));$('apiKey').value='';$('keyState').textContent=I18N.t('keySet',{k:d.key_last4});loadStatus(true)}catch(e){$('keyState').textContent=e.message}}
 async function clearKey(){try{await api('/api/ai/key',J({key:''}));$('keyState').textContent=I18N.t('keyNone');loadStatus(true)}catch(e){$('keyState').textContent=e.message}}
 function unreachMsg(d){return I18N.pick(d.msg_nl,d.msg_en)}
 async function loadOllama(){$('ollamaInfo').textContent=I18N.t('working');try{const d=await api('/api/ai/ollama');if(!d.reachable){$('ollamaInfo').innerHTML=`<span class="bad">${I18N.t('unreachable')}</span>`;return}
- OLL=d.models;$('ollamaInfo').innerHTML=`${I18N.t('models')}: ${d.models.map(esc).join(', ')||I18N.t('none')}<br>${I18N.t('loaded')}: ${d.loaded.map(m=>esc(m.name)+' ('+Math.round((m.vram||0)/2**20)+' MB)').join(', ')||I18N.t('none')}`;fillCfg()}catch(e){$('ollamaInfo').textContent=e.message}}
+ OLL=d.models;$('ollamaInfo').innerHTML=`${I18N.t('models')}: ${d.models.map(esc).join(', ')||I18N.t('none')}<br>${I18N.t('loaded')}: ${d.loaded.map(m=>esc(m.name)+' ('+Math.round((m.vram||0)/2**20)+' MB, '+I18N.t(m.own?'ownMark':'otherMark')+')').join(', ')||I18N.t('none')}`;fillCfg()}catch(e){$('ollamaInfo').textContent=e.message}}
 async function unloadOllama(){try{const d=await api('/api/ai/ollama/unload',J({}));$('ollamaInfo').textContent=d.ok?'✓ '+(d.unloaded||[]).join(', '):unreachMsg(d)}catch(e){$('ollamaInfo').textContent=e.message}}
 async function pullModel(){try{const m=$('pullName').value.trim();const d=await api('/api/ai/ollama/pull',J({model:m}));$('ollamaInfo').textContent=d.ok?'✓ '+I18N.t('tQueue'):unreachMsg(d)}catch(e){$('ollamaInfo').textContent=e.message}}
 async function loadWorker(){$('workerInfo').textContent=I18N.t('working');try{const d=await api('/api/ai/worker');if(!d.reachable){$('workerInfo').innerHTML=`<span class="${d.configured?'bad':'muted'}">${I18N.t(d.configured?'unreachable':'notSet')}</span>`;return}
