@@ -764,15 +764,15 @@ def register(app, C):
                         "files": [x.get("target") for x in files.values()], "count": len(files),
                         "size": sum(int(x.get("size") or 0) for x in files.values()),
                         "when": max((x.get("installed") or 0) for x in files.values()) or None,
-                        "actions": ["revert", "delete"],
+                        "actions": ["revert", "delete"], "origin": f"texturen: {len(files)} bestand(en)",
                         "note": "terugzetten laat de klaargezette texturen op de server staan; verwijderen ook die"})
         return out
 
-    def oc_revert(src, dry_run=True):
+    def oc_revert(src, dry_run=True, **_):
         r = uninstall({"src": src, "dry_run": dry_run})
         return {"files": r.get("files", []), "game_running": r.get("game_running"), "log": r.get("log", [])}
 
-    def oc_delete(src, dry_run=True):
+    def oc_delete(src, dry_run=True, **_):
         r = oc_revert(src, dry_run)
         if not dry_run:
             n = unstage({"src": src, "all": True})["removed"]

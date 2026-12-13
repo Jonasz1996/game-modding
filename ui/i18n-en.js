@@ -1246,5 +1246,15 @@ I18N.phrases({
 "# eigen decal(s)": "# own decal(s)",
 "niets te doen: er staat geen eigen Decals.zip in mediapc": "nothing to do: there is no own Decals.zip in mediapc",
 "Mijn eigen kopieën": "My own copies",
-"alle kopieën per auto bekijken, terugzetten of verwijderen": "view, restore or delete all copies per car"
+"alle kopieën per auto bekijken, terugzetten of verwijderen": "view, restore or delete all copies per car",
+"kloon van": "clone of",
+"kopie van": "copy of",
+"geen waarde in media/": "no value in media/",
+"staat niet in media/: geen game-origineel": "is not in media/: no game original",
+"niets te doen": "nothing to do",
+"staat al zo": "is already like that",
+"eigen kopie terug naar media-origineel": "own copy back to media original",
+"paint jobs: eigen decals": "paint jobs: own decals",
+"gevonden in mediapc (van vóór de lijst)": "found in mediapc (from before the list)",
+"verwijderen kan niet, terugzetten lukt niet": "cannot delete, restoring is not possible"
 });
