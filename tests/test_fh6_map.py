@@ -72,13 +72,18 @@ def world(size):
     return Image.fromarray(a, "RGBA")
 
 
+MF0 = ('<?xml version="1.0" encoding="utf-8"?>\r\n<ZipFiles version="1">\r\n'
+       '  <Zip version="1" path="game:\\mediapc\\audio\\enginesynth\\iets.zip" priority="80" dirstart="1" dirsize="2" direntries="3" />\r\n'
+       '</ZipFiles>\r\n').encode()
+
+
 def make_game(tmp):
     game = tmp / "share" / "Games" / "FH6"
     d = game / "media" / "UI" / "Textures" / "Data_Bound"
     d.mkdir(parents=True)
     (game / "mediapc").mkdir()
     (game / "forzahorizon6.exe").write_bytes(b"MZ")
-    (game / "zipmanifest.user.xml").write_text("<ZipManifest>\n</ZipManifest>\n")
+    (game / "zipmanifest.user.xml").write_bytes(MF0)
     full = world(S * 8)
     for season in ("Summer", "Winter"):
         with zipfile.ZipFile(d / f"Map_Brio_{season}.zip", "w", zipfile.ZIP_DEFLATED) as z:
@@ -155,7 +160,7 @@ def main():
 
         @staticmethod
         def backup_to_game(rels, label):
-            if any(not str(r).startswith("mediapc/") for r in rels):     # zoals de echte Back-up alles
+            if any(not str(r).startswith("mediapc/") and r != "zipmanifest.user.xml" for r in rels):  # zoals Back-up alles
                 raise AssertionError(f"gerichte back-up alleen voor mediapc: {rels}")
             backups.append({"label": label, "rels": list(rels)})
             return {"id": f"2026_{len(backups)}", "where": "game-pc"}
@@ -194,7 +199,7 @@ def main():
         time.sleep(0.1)
     check(j["state"] == "klaar" and j["done"] == 85, f"85 tegels klaargezet ({j.get('error')})")
     check(not (game / "mediapc" / "UI").exists(), "klaarzetten schrijft niets naar de game")
-    plan = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"]}).json()
+    plan = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"], "mode": "loose"}).json()
     check(plan["dry_run"] and plan["files"] == 85, "proefrun: 85 bestanden")
     tgt = plan["results"][0]["files"][0]["target"]
     check(tgt.startswith("mediapc/UI/Textures/Data_Bound/Map_Brio_Summer/"), "doel: losse bestanden onder mediapc")
@@ -208,17 +213,17 @@ def main():
     G.game_running = real
 
     orig_zip = (game / "media/UI/Textures/Data_Bound/Map_Brio_Summer.zip").read_bytes()
-    r = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"], "dry_run": False}).json()
+    r = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"], "dry_run": False, "mode": "loose"}).json()
     out = game / "mediapc/UI/Textures/Data_Bound/Map_Brio_Summer"
     check(len(list(out.glob("*.swatchbin"))) == 85 and r["backups"], "85 tegels in mediapc, met back-up")
     ob = data / "map" / "originals" / r["orig_backup"] / "media/UI/Textures/Data_Bound/Map_Brio_Summer.zip"
     check(ob.is_file() and ob.read_bytes() == orig_zip, "eerst back-up van de originele kaart-zip (op de server)")
     st = cl.get("/api/map/info").json()["parts"]
-    check(st["map"] == {"staged": ["Summer"], "installed": ["Summer"]}, "status: kaart klaargezet en geïnstalleerd")
+    check(st["map"] == {"staged": ["Summer"], "installed": ["Summer"], "installed_as": {"Summer": "loose"}}, "status: kaart klaargezet en geïnstalleerd")
     t = T.parse((out / "2-1-3.swatchbin").read_bytes())
     check((t["width"], t["height"], t["format"], t["mips"]) == (S, S, "BC1", 1), "tegel: zelfde formaat (BC1, 1 mip)")
     check((game / "media/UI/Textures/Data_Bound/Map_Brio_Summer.zip").read_bytes() == orig_zip, "media/ onaangeroerd")
-    check((game / "zipmanifest.user.xml").read_text() == "<ZipManifest>\n</ZipManifest>\n", "zipmanifest onaangeroerd")
+    check((game / "zipmanifest.user.xml").read_bytes() == MF0, "zipmanifest onaangeroerd")
     check(any(k == "texture" and "Map_Brio_Summer" in n[0] for k, n, _ in registered), "gemeld in Mijn eigen kopieën")
     check(not (game / "mediapc/UI/Textures/Data_Bound/Map_Brio_Winter").exists(), "alleen het gekozen seizoen")
 
@@ -254,9 +259,55 @@ def main():
     st = cl.get("/api/map/info").json()["parts"]
     check(st["map"]["installed"] == [] and st["map"]["staged"] == ["Summer"], "na terugzetten blijft de kopie klaargezet")
     n = len(backups)
-    r = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"], "dry_run": False}).json()
+    r = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"], "dry_run": False, "mode": "loose"}).json()
     check(len(list(out.glob("*.swatchbin"))) == 85 and not r["orig_backup"], "met één klik weer aan, zonder opnieuw te bouwen")
     check(len(list((data / "map" / "originals").iterdir())) == 1, "originelen maar één keer geback-upt")
+
+    # --- kaart als volledige zip (fix zwarte kaart 13-12-2026): losse tegels gaan weg, zip + manifestregel erbij
+    zt = game / "mediapc/UI/Textures/Data_Bound/Map_Brio_Summer.zip"
+    p = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"]}).json()
+    check(p["dry_run"] and p["mode"] == "zip" and p["files"][0]["target"] == "mediapc/UI/Textures/Data_Bound/Map_Brio_Summer.zip"
+          and p["files"][0]["loose"] == 85 and not zt.exists(), "proefrun zip: doel en losse tegels gemeld, niets geschreven")
+    G.game_running = lambda fs: True
+    check(cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"], "dry_run": False}).status_code == 409,
+          "zip: geweigerd als de game draait")
+    G.game_running = real
+    nb = len(backups)
+    r = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"], "dry_run": False}).json()
+    check(zt.is_file() and r["backup"] and "zipmanifest.user.xml" in backups[nb]["rels"]
+          and "mediapc/UI/Textures/Data_Bound/Map_Brio_Summer.zip" in backups[nb]["rels"], "zip geschreven, eerst back-up (zip + manifest)")
+    check(not list(out.glob("*.swatchbin")) and r["loose_removed"] == 85, "losse tegels weggehaald")
+    zo, zn = zipfile.ZipFile(io.BytesIO(orig_zip)), zipfile.ZipFile(zt)
+    check([i.filename for i in zn.infolist()] == [i.filename for i in zo.infolist()]
+          and all(i.compress_type == zipfile.ZIP_DEFLATED for i in zn.infolist()), "zelfde 85 namen, volgorde en methode")
+    staged = data / "textures" / "staged" / "UI/Textures/Data_Bound/Map_Brio_Summer"
+    check(all(zn.read(n) == (staged / n).read_bytes() for n in zn.namelist()), "alle tegels zijn de klaargezette")
+    check(zn.read("0-0-0.swatchbin") != zo.read("0-0-0.swatchbin"), "tegels verschillen van het origineel")
+    mf = (game / "zipmanifest.user.xml").read_bytes()
+    path, line = M.manifest_entry(zt.read_bytes(), "mediapc/UI/Textures/Data_Bound/Map_Brio_Summer.zip")
+    check(path == "game:\\mediapc\\ui\\textures\\data_bound\\map_brio_summer.zip" and line.encode() in mf
+          and mf.startswith(MF0[:-len(b"</ZipFiles>\r\n")]) and mf.endswith(b"</ZipFiles>\r\n") and mf.count(b"<Zip ") == 2,
+          "zipmanifest: alleen één regel toegevoegd, rest letterlijk")
+    e = zt.read_bytes().rfind(b"PK\x05\x06")
+    n_, size_, off_ = __import__("struct").unpack_from("<HII", zt.read_bytes(), e + 10)
+    check(f'dirstart="{off_}" dirsize="{size_ + 22}" direntries="{n_}"' in line and n_ == 85, "manifestregel klopt met de zip")
+    check((game / "media/UI/Textures/Data_Bound/Map_Brio_Summer.zip").read_bytes() == orig_zip, "media/ onaangeroerd (zip)")
+    st = cl.get("/api/map/info").json()["parts"]["map"]
+    check(st["installed"] == ["Summer"] and st["installed_as"] == {"Summer": "zip"}, "status: geïnstalleerd als zip")
+    r = cl.post("/api/map/install", json={"what": "map", "seasons": ["Summer"], "dry_run": False}).json()
+    check((game / "zipmanifest.user.xml").read_bytes().count(b"<Zip ") == 2 and r["manifest_added"] == 0,
+          "opnieuw installeren: geen dubbele regel")
+    p = cl.post("/api/map/uninstall", json={"what": "map", "seasons": ["Summer"]}).json()
+    check(p["dry_run"] and p["results"][0]["files"][0]["action"] == "remove" and zt.exists(), "proefrun terugzetten zip")
+    cl.post("/api/map/uninstall", json={"what": "map", "seasons": ["Summer"], "dry_run": False})
+    check(not zt.exists() and (game / "zipmanifest.user.xml").read_bytes() == MF0, "zip weg, eigen regel weg, manifest als voorheen")
+    try:
+        M.build_zip(orig_zip, {"9-9-9.swatchbin": b"x"})
+        check(False, "onbekende tegel geweigerd")
+    except Exception as ex:
+        check(getattr(ex, "status_code", 0) == 400, "onbekende tegel geweigerd")
+    html = (ROOT / "ui/fh6-map.html").read_text()
+    check("zipmanifest" in html, "pagina legt de zip-manier uit")
     print("\nalle FH6 Kaart-tests geslaagd")
 
 
