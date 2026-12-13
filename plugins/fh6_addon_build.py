@@ -27,7 +27,7 @@ PAGE = "mediapc/UI/Scenes/Anthem/A_Placeholder.xaml"
 FILES = (PAUSE, MENU, PAGE)
 MARK = "ModLab FH6 Addon"
 
-MAX_ITEMS = 5          # + Back = 6 transitions (a..f), zoveel als de Season Changer bewezen gebruikt
+MAX_ITEMS = 9          # + Back = 10 transitions (a..j); andere menu-mods gebruiken er ook zoveel
 MAX_PAGES = 6
 MAX_TILES = 10
 ICONS = ("spring", "summer", "autumn", "winter", "none")
@@ -47,7 +47,21 @@ PAGE_ACTIONS = {
     "horn": "horn",
     "stats": "stats",
     "back_to_game": "unpause_and_exit_to_hud",
+    # weer, tijd en verkeer: eigen knopenreeksen (WORLD hieronder), alleen buiten een netwerksessie
+    "weather_clear": None, "weather_cloudy": None, "weather_rain": None, "weather_storm": None,
+    "world_live": None, "traffic_off": None, "traffic_on": None, "plates": None,
 }
+# weer: (atmosferische preset uit media/Weather/Presets.xml, ernst, atmosferische natheid, natte weg, neerslag)
+WEATHER = {
+    "weather_clear": ("Clear", "Clear", "0", "0", "0"),
+    "weather_cloudy": ("CloudyA", "Cloudy", "0", "0", "0"),
+    "weather_rain": ("ThreateningStormACloudyB", "Threatening", "0.5", "0.5", "0.4"),
+    "weather_storm": ("StormBCloudyB", "Storm", "1", "1", "1"),
+}
+TIME_RE = re.compile(r"time:([01]\d|2[0-3]):([0-5]\d)")
+TIME_CHOICES = ["time:05:30", "time:07:00", "time:09:00", "time:12:00", "time:15:00", "time:18:00",
+                "time:19:30", "time:21:00", "time:23:00", "time:02:00"]
+TRAFFIC_BLOCKER = "ModLabAddon"
 # tegels in de pauzetab -> bestaand commando van de pauzepagina
 TILE_ACTIONS = {
     "addon_page": "LabyrinthCommand",
@@ -97,14 +111,44 @@ def default_config(lang="nl"):
             {"id": "main", "items": [
                 {"label": L("SEIZOENEN", "SEASONS"), "action": "page:seasons", "icon": "spring",
                  "desc": L("Lente, zomer, herfst, winter", "Spring, summer, autumn, winter")},
-                {"label": L("WEER EN TIJD", "WEATHER AND TIME"), "action": "weather_time", "icon": "summer",
-                 "desc": L("Via fotomodus", "Through photo mode")},
+                {"label": L("WEER", "WEATHER"), "action": "page:weer", "icon": "autumn",
+                 "desc": L("Helder tot storm (offline)", "Clear to storm (offline)")},
+                {"label": L("TIJD", "TIME"), "action": "page:tijd", "icon": "summer",
+                 "desc": L("Tijd van de dag (offline)", "Time of day (offline)")},
+                {"label": L("VERKEER UIT", "TRAFFIC OFF"), "action": "traffic_off", "icon": "none",
+                 "desc": L("Lege wegen (offline)", "Empty roads (offline)")},
+                {"label": L("VERKEER AAN", "TRAFFIC ON"), "action": "traffic_on", "icon": "none",
+                 "desc": L("Verkeer terug", "Traffic back")},
+                {"label": L("FOTOMODUS", "PHOTO MODE"), "action": "weather_time", "icon": "winter",
+                 "desc": L("Weer en tijd fijn instellen", "Fine-tune weather and time")},
                 {"label": "DRONE", "action": "drone", "icon": "autumn",
                  "desc": L("Vrije camera", "Free camera")},
-                {"label": L("FOTOS", "PHOTOS"), "action": "photos", "icon": "winter",
-                 "desc": L("Je fotogalerij", "Your photo gallery")},
+                {"label": L("NUMMERPLAAT", "LICENSE PLATE"), "action": "plates", "icon": "none",
+                 "desc": L("Plaat aanpassen", "Change the plate")},
                 {"label": L("TERUG NAAR GAME", "BACK TO GAME"), "action": "back_to_game", "icon": "none",
                  "desc": L("Pauze sluiten", "Close the pause menu")},
+            ]},
+            {"id": "weer", "items": [
+                {"label": L("HELDER", "CLEAR"), "action": "weather_clear", "icon": "summer",
+                 "desc": L("Zon, droge weg", "Sun, dry road")},
+                {"label": L("BEWOLKT", "CLOUDY"), "action": "weather_cloudy", "icon": "autumn",
+                 "desc": L("Grijze lucht", "Grey sky")},
+                {"label": L("REGEN", "RAIN"), "action": "weather_rain", "icon": "spring",
+                 "desc": L("Regen of sneeuw", "Rain or snow")},
+                {"label": "STORM", "action": "weather_storm", "icon": "winter",
+                 "desc": L("Zware storm", "Heavy storm")},
+                {"label": L("LIVE WEER", "LIVE WEATHER"), "action": "world_live", "icon": "none",
+                 "desc": L("Weer en tijd van de game", "The game's weather and time")},
+            ]},
+            {"id": "tijd", "items": [
+                {"label": L("ZONSOPGANG", "SUNRISE"), "action": "time:05:30", "icon": "spring",
+                 "desc": "05:30"},
+                {"label": L("MIDDAG", "NOON"), "action": "time:12:00", "icon": "summer", "desc": "12:00"},
+                {"label": L("ZONSONDERGANG", "SUNSET"), "action": "time:19:30", "icon": "autumn",
+                 "desc": "19:30"},
+                {"label": L("NACHT", "NIGHT"), "action": "time:23:00", "icon": "winter", "desc": "23:00"},
+                {"label": L("LIVE TIJD", "LIVE TIME"), "action": "world_live", "icon": "none",
+                 "desc": L("Tijd loopt weer", "Time runs again")},
             ]},
             {"id": "seasons", "items": [
                 {"label": L("LENTE", "SPRING"), "action": "season_spring", "icon": "spring",
@@ -197,7 +241,7 @@ def validate(cfg):
                 if sub in parent:
                     raise BuildError(f"{where}: pagina '{sub}' wordt al vanaf een andere kaart geopend")
                 parent[sub] = p["id"]
-            elif a not in PAGE_ACTIONS:
+            elif a not in PAGE_ACTIONS and not TIME_RE.fullmatch(a):
                 raise BuildError(f"{where}: onbekende actie '{a}'")
             label = " ".join(str(it.get("label") or "").upper().split())
             if not LABEL_RE.fullmatch(label) or label == "BACK":
@@ -255,9 +299,79 @@ def _season_nodes(prefix, forced, resets):
     return out
 
 
+def _chain(prefix, states, last="unpause_and_exit_to_hud"):
+    """Knopen die elkaar met een expliciete exit opvolgen: [(state, attributen), ...]."""
+    out = []
+    for i, (st, attrs) in enumerate(states):
+        nxt = f"{prefix}_{i + 1}" if i + 1 < len(states) else last
+        a = "".join(f' {k}="{v}"' for k, v in attrs)
+        out.append(f'<node id="{prefix}_{i}" state="{st}"{a}><exit target="{nxt}" /></node>')
+    return out
+
+
+def _world_nodes(action, prefix):
+    """Weer, tijd, verkeer of nummerplaat. Eerst de pauze verlaten (zoals bij de seizoenen), dan alleen offline
+    de wereld aanpassen; in een netwerksessie gebeurt er niets."""
+    out = [f'<node id="{prefix}" state="pause_cinematic_exit"><exit target="{prefix}_net" /></node>',
+           f'<node id="{prefix}_net" state="network.is_in_network_session">'
+           f'<exit id="in_network_session" target="unpause_and_exit_to_hud" />'
+           f'<exit id="not_in_network_session" target="{prefix}_0" /></node>']
+    detach = [("global.end_time_of_day_network_sync", []),
+              ("destination_hub.set_weather_universe", [("universe_id", "Invalid")]),
+              ("global.module_method_call", [("module_id", "WeatherModule"), ("method", "PauseWeatherScript")])]
+    m = TIME_RE.fullmatch(action)
+    if action in WEATHER:
+        pr, sev, aw, ew, prec = WEATHER[action]
+        steps = detach + [("ml_weather_control", [("enable", "true"), ("preset", pr), ("severity", sev),
+                                                  ("atmospheric_wetness", aw), ("environmental_wetness", ew),
+                                                  ("precipitation", prec)]),
+                          ("global.wait_for_weather_ready", [("reason", "ml_addon_weather")])]
+    elif m:
+        steps = detach + [("global.stop_time", []), ("global.pause_weather", []),
+                          ("global.clear_target_time_of_day", []),
+                          ("global.set_time_of_day", [("hours", str(int(m.group(1)))), ("minutes", str(int(m.group(2))))]),
+                          ("global.stop_time", [])]
+    elif action == "world_live":
+        steps = [("ml_weather_control", [("enable", "false")]),
+                 ("global.module_method_call", [("module_id", "WeatherModule"), ("method", "EndControlOfWeather")]),
+                 ("global.clear_sky_preset", []), ("global.clear_sky", []), ("global.unpause_weather", []),
+                 ("global.module_method_call", [("module_id", "WeatherModule"), ("method", "ResumeWeatherScript")]),
+                 ("global.start_time", []),
+                 ("network.jump_to_weather_universe", [("universe", "OnlineFreeroam")]),
+                 ("global.wait_for_weather_ready", [("reason", "ml_addon_live")])]
+    elif action == "traffic_off":
+        steps = [("global.unload_traffic_cars", []),
+                 ("global.ai_spawning_disable_traffic", [("blocker_id", TRAFFIC_BLOCKER)])]
+    elif action == "traffic_on":
+        steps = [("global.ai_spawning_unblock_traffic", [("blocker_id", TRAFFIC_BLOCKER)]),
+                 ("global.request_load_all_traffic", [("max_wait_time", "0.0")]),
+                 ("global.start_load_all_traffic", []), ("global.ai_spawning_instant_spawn_traffic", [])]
+    elif action == "plates":
+        out[1] = out[1].replace(f'target="{prefix}_0"', f'target="{prefix}_show"')
+        out.append(f'<node id="{prefix}_show" state="ui_screens.show_license_plate_customisation">'
+                   f'<exit id="back" target="unpause_and_exit_to_hud" /></node>')
+        return out
+    else:
+        raise BuildError(f"onbekende actie {action}")
+    return out + _chain(prefix, steps)
+
+
+WEATHER_STATE = """  <!-- {mark}: weer instellen (gedrag SetWeatherControl van de game) -->
+  <private_state id="ml_weather_control">
+    <parameter id="enable" type="bool" value="true" />
+    <parameter id="preset" type="string" value="Clear" />
+    <parameter id="severity" type="string" value="Clear" />
+    <parameter id="atmospheric_wetness" type="float" value="0" />
+    <parameter id="environmental_wetness" type="float" value="0" />
+    <parameter id="precipitation" type="float" value="0" />
+    <behavior id="SetWeatherControl" enable="{{enable}}" atmospheric_preset="{{preset}}" atmospheric_severity="{{severity}}" atmospheric_wetness="{{atmospheric_wetness}}" environmental_wetness="{{environmental_wetness}}" precipitation_level="{{precipitation}}" />
+  </private_state>
+"""
+
+
 def _flow_block(cfg, ind="    "):
     lines = [f"<!-- {MARK} begin (plugins/fh6_addon.py); niet met de hand aanpassen -->"]
-    actions = []
+    actions, world = [], []
     for p in cfg["pages"]:
         pid = f"ml_page_{p['id']}"
         lines.append(f'<node id="{pid}" state="{pid}_page">')
@@ -269,6 +383,10 @@ def _flow_block(cfg, ind="    "):
                 target = f"ml_ss_{a[7:]}"
                 if target not in actions:
                     actions.append(target)
+            elif a in WEATHER or a in ("world_live", "traffic_off", "traffic_on", "plates") or TIME_RE.fullmatch(a):
+                target = "ml_w_" + re.sub(r"[^a-z0-9]", "", a.replace(":", "_"))
+                if (a, target) not in world:
+                    world.append((a, target))
             else:
                 target = PAGE_ACTIONS[a]
             lines.append(f'  <exit id="{it["exit"]}" target="{target}" />')
@@ -278,6 +396,8 @@ def _flow_block(cfg, ind="    "):
     for t in actions:
         s = t[len("ml_ss_"):]
         lines += _season_nodes(t, SEASONS.get("season_" + s), cfg["live_resets_weather"])
+    for a, t in world:
+        lines += _world_nodes(a, t)
     lines.append(f"<!-- {MARK} end -->")
     return "".join(f"{ind}{x}\n" for x in lines)
 
@@ -302,7 +422,7 @@ def _page_states(cfg):
                     '      <transition id="onReady" target=".Back" />', "    </behavior>"]
         out.append("  </private_state>")
     out.append(f"  <!-- {MARK} end -->")
-    return "\n".join(out) + "\n"
+    return "\n".join(out) + "\n" + WEATHER_STATE.format(mark=MARK)
 
 
 def _one(rx, text, what, flags=re.S):
@@ -559,6 +679,16 @@ def build_page(base, cfg):
                   r'(?:(?!</Grid>).)*?Text="RESTORE LIVE SEASON"(?:(?!</Grid>).)*?</Grid>[ \t]*\n', t, re.S)
     if m:
         t = t[:m.start()] + t[m.end():]
+    # 4. kaartenrij in een Viewbox: tot 5 kaarten op ware grootte, meer kaarten worden kleiner zodat alles past
+    m = _one(r'<ListBox x:Name="PART_List"[^>]*?/>', t, "A_Placeholder.xaml: ListBox PART_List")
+    lb = m.group(0)
+    pos = re.search(r'\s*HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,320,0,0"', lb)
+    if not pos:
+        raise BuildError("A_Placeholder.xaml: positie van PART_List niet gevonden")
+    lb = lb[:pos.start()] + lb[pos.end():]
+    t = (t[:m.start()] + f'<Viewbox HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,320,0,0" '
+         f'Width="1742" Height="540" Stretch="Uniform" StretchDirection="DownOnly"><!-- {MARK} -->\n'
+         + lb + "\n</Viewbox>" + t[m.end():])
     return t
 
 
@@ -577,4 +707,5 @@ def detect(texts):
         "addon_installed": any(x and MARK in x for x in (p, m, g)),
         "weather_tweak": bool(p and re.search(r'<exit id="yes" target="(dm|ml)_keep_weather_check"', p)),
         "skin": bool(g and 'x:Key="SS_ItemVis"' in g),
+        "foreign_menu": bool(p and "_dvs_" in p) or bool(g and "DM_DEVMENU_SKIN" in g),
     }
