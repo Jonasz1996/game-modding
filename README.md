@@ -21,6 +21,10 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   Knop "rustig optrekken 1000–3500 rpm" (uitgelicht bij turbo's: volgas-opnames zijn daar vaak pas vanaf ~3700 rpm
   bruikbaar): zoekt ook "POV drive", score "Acc laag" na download, en zo'n stuk gaat met het vinkje "als extra stuk
   voor laag toerental" als extra Acc-stuk mee in de build (naast het volgas-stuk uit een andere opname).
+  Modelnaam en fabriekswaarde (pk) worden per auto bewaard (standaard uit de startlijst, anders afgeleid uit de
+  autocode; de game-database is versleuteld en wordt niet gelezen). Tuning kost punten in de voor-score: stage 1-3,
+  remap, E85 en een vermogen in de titel boven de fabriekswaarde −20, een andere uitlaat (ook een kanaal van een
+  uitlaatmerk als Armytrix of Akrapovic) −30; het vinkje "ook aftermarket" haalt die strafpunten weg.
   Test: `python tests/test_fh6_recsearch.py` en `python tests/test_ui_recsearch.py`.
 - **FH6 Handling** (`plugins/fh6_handling.py`): live telemetrie via de officiële Data Out (UDP) met
   tuning-advies, editor voor grip/stuurgevoel per ondergrond (`NatalSurfaceTypes.xml`) en force feedback per

@@ -1,10 +1,10 @@
 {
-  "_comment": "Startlijst voor 'Opname zoeken' (testronde 4, deel 2): YouTube-video's die al gebruikt of beoordeeld zijn, per auto. Alleen metadata (geen audio). verdict per rol: goed / gebruikt / matig / kandidaat (gevonden, niet gedownload) / onbruikbaar. regio's in seconden zoals in stap 04; usable = bruikbare cycli (n van totaal).",
+  "_comment": "Startlijst voor 'Opname zoeken' (testronde 4, deel 2): YouTube-video's die al gebruikt of beoordeeld zijn, per auto. Alleen metadata (geen audio). verdict per rol: goed / gebruikt / matig / kandidaat (gevonden, niet gedownload) / onbruikbaar. regio's in seconden zoals in stap 04; usable = bruikbare cycli (n van totaal). hp per auto = fabriekswaarde in pk (hp): een hoger vermogen in een videotitel telt als tuning (R6-2).",
   "cars": [
-    {"match": "^FER_458", "model": "Ferrari 458 Speciale", "name": "Ferrari 458 Speciale"},
-    {"match": "^BMW_M3_2[0-9]", "model": "BMW M3 G80", "name": "BMW M3 G80 (2021)"},
-    {"match": "^MER_AMGGTR", "model": "Mercedes-AMG GT R", "name": "Mercedes-AMG GT R (2017)"},
-    {"match": "^MER_C63AMGCoupe", "model": "Mercedes-AMG C63 S Coupe", "name": "Mercedes-AMG C63 S Coupé (2016)"}
+    {"match": "^FER_458", "model": "Ferrari 458 Speciale", "hp": 597, "name": "Ferrari 458 Speciale"},
+    {"match": "^BMW_M3_2[0-9]", "model": "BMW M3 G80", "hp": 503, "name": "BMW M3 G80 (2021)"},
+    {"match": "^MER_AMGGTR", "model": "Mercedes-AMG GT R", "hp": 577, "name": "Mercedes-AMG GT R (2017)"},
+    {"match": "^MER_C63AMGCoupe", "model": "Mercedes-AMG C63 S Coupe", "hp": 503, "name": "Mercedes-AMG C63 S Coupé (2016)"}
   ],
   "videos": [
     {"id": "Io7DZgJpUAs", "car": "^FER_458", "channel": "Gumbal", "dur": 385,
