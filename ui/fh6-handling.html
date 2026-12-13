@@ -255,7 +255,7 @@ async function loadSurf(){try{say('surfStatus','Game-map lezen…','muted');cons
  const m=d.mediapc;let st=`Bron: ${esc(d.source)} · ${SURF.length} ondergronden. `;
  if(!m.exists)st+='<span class="ok">Geen eigen versie in mediapc: de game gebruikt het origineel.</span>';
  else if(m.valid)st+=`<span class="warn">Er staat al een eigen versie in <code>${esc(m.path)}</code>; die waarden zie je in de kolom "nu".</span>`;
- else st+=`<span class="bad">De versie in <code>${esc(m.path)}</code> is kapot (${esc(m.error)}). Installeren vervangt hem door een geldige versie; "Eigen versie verwijderen" zet het origineel terug.</span>`;
+ else st+=`<span class="bad">De versie in <code>${esc(m.path)}</code> is kapot (${esc(m.error)}): de game leest dan mogelijk geen grip-waarden. Installeren vervangt hem door een geldige versie; "Eigen versie verwijderen" zet het origineel terug (met back-up).</span> <button class="danger" onclick="surfRemove()">Kapotte versie weghalen</button>`;
  say('surfStatus',st,'');renderSurf()}catch(e){say('surfStatus',esc(e.message),'bad')}}
 $('surfAll').onchange=()=>renderSurf();
 function renderSurf(){if(!SURF)return;const all=$('surfAll').checked;const list=SURF.filter(s=>all||s.driving);

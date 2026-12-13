@@ -73,6 +73,8 @@ def cmd_build(a):
         for k in ('Acc', 'Dec'):
             ccfg[k]['sweep'] = rel(ccfg[k]['sweep'])
             ccfg[k]['loops_from'] = {r: rel(p) for r, p in ccfg[k].get('loops_from', {}).items()}
+            for e in ccfg[k].get('extra_sweeps') or []:
+                e['sweep'] = rel(e['sweep'])
         if 'Idle' in ccfg:
             ccfg['Idle']['file'] = rel(ccfg['Idle']['file'])
         pk = cfg.get('peak_db')
