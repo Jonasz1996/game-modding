@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModLab · FH6 Lichten</title>
+<script src="/i18n.js" data-phrases></script>
+<style>
+:root{color-scheme:dark;--bg:#111018;--panel:#1b1924;--panel2:#242130;--line:#393447;--ac:#ff7a3c;--muted:#a9a2b6;--ok:#78d16b;--warn:#ffc45e;--bad:#ff6b6b;--sky:#7fb6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eee;font:14px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:1200px;margin:auto;padding:20px}a{color:#ffad83}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 8px}h3{font-size:14px;margin:12px 0 6px;color:var(--ac)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+button,input,select{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:6px 9px}
+button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+button.mini{padding:2px 8px;font-size:12px}button:disabled{opacity:.5;cursor:default}button.on{background:var(--ac);border-color:var(--ac);color:#1a1010;font-weight:700}
+.section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+.muted,small{color:var(--muted)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-weight:600}
+td input[type=number]{width:70px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px 18px}
+.ctl{display:flex;flex-direction:column;gap:2px}.ctl .lbl{display:flex;justify-content:space-between;gap:8px}.ctl input[type=range]{width:100%;padding:0}
+.ctl small{line-height:1.3}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.preset{background:#17151f;border:1px solid var(--line);border-radius:10px;padding:10px;cursor:pointer;text-align:left}
+.preset b{display:block;font-size:15px}.preset.on{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac) inset;background:#2a1e1a}
+.badge{font-size:11px;border:1px solid var(--warn);color:var(--warn);border-radius:9px;padding:0 6px;margin-left:6px}
+.badge.ok{border-color:var(--ok);color:var(--ok)}
+.special{border:1px solid var(--line);border-radius:10px;padding:10px;background:#17151f}
+.special h4{margin:0 0 6px;font-size:14px;display:flex;align-items:center;gap:6px}
+pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:360px;overflow:auto;font-size:12px}
+.note{border-left:3px solid var(--ac);padding:6px 10px;margin:8px 0;background:#211e2b;border-radius:0 8px 8px 0;font-size:13px}
+.sticky{position:sticky;bottom:0;background:var(--panel);padding:10px 0;border-top:1px solid var(--line);margin-top:10px;z-index:2}
+.chg{color:var(--warn);font-weight:600}
+.preset.on{color:#eee;font-weight:400}
+</style></head><body><main>
+<div class="top"><div><h1>💡 <span data-i18n="title"></span></h1><div class="muted" data-i18n="subtitle"></div></div>
+<div class="row"><span id="langsw"></span><a href="/fh6.html" data-i18n="back"></a></div></div>
+
+<div id="stat" class="section muted">…</div>
+<details class="section"><summary><b data-i18n="howT"></b></summary><div data-i18n-html="howB" style="margin-top:8px"></div></details>
+
+<div class="section">
+ <h2 data-i18n="presetsT"></h2>
+ <div class="presets" id="presets"></div>
+</div>
+
+<div class="section">
+ <h2>🔆 <span data-i18n="brT"></span></h2>
+ <small data-i18n="brHelp"></small>
+ <div class="grid2" style="margin-top:10px" id="brctl"></div>
+</div>
+
+<div class="section">
+ <h2>💡 <span data-i18n="slewT"></span></h2>
+ <small data-i18n="slewHelp"></small>
+ <div class="grid2" style="margin-top:10px" id="slewctl"></div>
+ <h3 data-i18n="blinkT"></h3>
+ <div class="grid2" id="blinkctl"></div>
+</div>
+
+<div class="section">
+ <h2>🚨 <span data-i18n="bpT"></span></h2>
+ <div class="row"><label><span data-i18n="mode"></span> <select id="bpmode">
+  <option value="original" data-i18n="bpOrig"></option><option value="tune" data-i18n="bpTune"></option>
+  <option value="all" data-i18n="bpAll"></option><option value="off" data-i18n="bpOff"></option></select></label>
+  <small id="bpHelp"></small></div>
+ <div class="grid2" style="margin-top:10px" id="bpctl"></div>
+</div>
+
+<div class="section sticky">
+ <div class="row">
+  <button id="bprev" data-i18n="preview"></button>
+  <button id="binst" class="pri" data-i18n="install"></button>
+  <button id="buninst" data-i18n="uninstall"></button>
+  <label class="row"><input type="checkbox" id="rebase"> <small data-i18n="rebase"></small></label>
+  <span id="msg"></span>
+ </div>
+</div>
+<div id="pv" class="section" style="display:none"></div>
+
+<div class="section">
+ <h2>📦 <span data-i18n="zipT"></span></h2>
+ <small data-i18n-html="zipHelp"></small>
+ <div class="row" style="margin-top:8px"><input type="file" id="zfile" accept=".zip"><button id="bzinsp" data-i18n="inspect"></button><button id="bzinst" class="pri" data-i18n="zipInstall" disabled></button><button id="bzun" data-i18n="zipUninstall"></button></div>
+ <div id="zout"></div>
+</div>
+
+<div class="section">
+ <h2>💾 <span data-i18n="bakT"></span></h2>
+ <table><thead><tr><th data-i18n="when"></th><th data-i18n="what"></th><th></th></tr></thead><tbody id="bak"></tbody></table>
+</div>
+
+<script>
+I18N.add({
+ title:{nl:'FH6 Lichten',en:'FH6 Lights'},
+ subtitle:{nl:'Koplampen, remlichten en knipperlichten van alle auto\'s: helderheid, LED of gloeilamp, knippertempo en noodremlicht',en:'Headlights, brake lights and indicators of all cars: brightness, LED or bulb, blink rate and emergency brake light'},
+ back:{nl:'← FH6-plugins',en:'← FH6 plugins'},
+ howT:{nl:'Hoe werkt het, en wat kan wel en niet?',en:'How does it work, and what is and isn\'t possible?'},
+ howB:{nl:`<p>Alle auto's in FH6 gebruiken één gewoon XML-bestand voor hun lampen: <code>Cars/_library/DefaultLightControllers.xml</code>. Per lichtkanaal (remlicht, dimlicht, grootlicht, knipperlicht, ...) staat daar een klein programma dat uit de toestand van de auto (rempedaal, koplampen aan, snelheid) berekent hoe fel de lamp brandt, plus hoe snel hij aan en uit gaat (<i>slew</i>: 0 = LED, 0,1 = gloeilamp). Het origineel in <code>media/</code> blijft staan; ModLab schrijft een eigen kopie in <code>mediapc/Cars/_library/</code>, eerst met een back-up, en weigert als de game draait. De eerste keer wordt het bestand zoals het nu is de <b>basis</b>; elke installatie bouwt daarop verder.</p>
+<p><b>Kan:</b> helderheid per lampgroep (ook uitzetten met 0), LED of gloeilamp, knippertempo, het noodremlicht (knipperend remlicht bij hard remmen: drempel, minimale snelheid, tempo, uit) en dat noodremlicht op <b>alle</b> remlichten (standaard knippert alleen het aparte noodremlicht-kanaal, dat weinig auto's hebben).</p>
+<p><b>Niet hier:</b> de <b>kleur</b> van de lampen (xenon-wit, geel, ...). Die staat per auto in de auto-zip (<code>LightPresets.bin</code> en de modelbins) en vraagt een eigen kopie van de hele auto; dat is een volgende stap. Hoe fel "2×" er in-game uitziet hangt ook af van de belichting (HDR): test even 's nachts.</p>`,
+ en:`<p>All cars in FH6 use one plain XML file for their lamps: <code>Cars/_library/DefaultLightControllers.xml</code>. Per light channel (brake, low beam, high beam, indicator, ...) it holds a small program that computes from the car's state (brake pedal, headlights on, speed) how bright the lamp is, plus how fast it turns on and off (<i>slew</i>: 0 = LED, 0.1 = bulb). The original in <code>media/</code> stays; ModLab writes its own copy to <code>mediapc/Cars/_library/</code>, with a backup first, and refuses while the game is running. The first time, the file as it is now becomes the <b>basis</b>; every install builds on that.</p>
+<p><b>Possible:</b> brightness per lamp group (also off with 0), LED or bulb, blink rate, the emergency brake light (flashing brake light under hard braking: threshold, minimum speed, rate, off) and that emergency light on <b>all</b> brake lights (by default only the separate emergency channel flashes, which few cars have).</p>
+<p><b>Not here:</b> the <b>colour</b> of the lamps (xenon white, yellow, ...). That is per car in the car zip (<code>LightPresets.bin</code> and the modelbins) and needs an own copy of the whole car; that is a next step. How bright "2×" looks in-game also depends on the lighting (HDR): test at night.</p>`},
+ presetsT:{nl:'Presets',en:'Presets'},
+ p_original:{nl:'Origineel',en:'Original'},p_original_d:{nl:'Niets aanpassen (zoals de basis)',en:'Change nothing (same as the basis)'},
+ p_bright:{nl:'Feller',en:'Brighter'},p_bright_d:{nl:'Alle lampen 1,5×',en:'All lamps 1.5×'},
+ p_double:{nl:'Dubbel zo fel',en:'Twice as bright'},p_double_d:{nl:'Alle lampen 2×, grootlicht 3×',en:'All lamps 2×, high beam 3×'},
+ p_bulb:{nl:'Gloeilamp',en:'Filament bulb'},p_bulb_d:{nl:'Lampen gloeien zacht aan en uit (geen LED-schakeling)',en:'Lamps fade on and off softly (no LED switching)'},
+ p_emergency:{nl:'Noodremlicht overal',en:'Emergency brake light everywhere'},p_emergency_d:{nl:'Alle remlichten knipperen bij een noodstop boven 29 km/u',en:'All brake lights flash during an emergency stop above 29 km/h'},
+ p_nopulse:{nl:'Geen noodremlicht',en:'No emergency brake light'},p_nopulse_d:{nl:'Remlichten knipperen nooit, ook niet bij een noodstop',en:'Brake lights never flash, not even in an emergency stop'},
+ custom:{nl:'eigen instellingen',en:'custom settings'},
+ brT:{nl:'Helderheid per lampgroep',en:'Brightness per lamp group'},
+ brHelp:{nl:'× de helderheid in de basis. 0 = uit. Boven 3 wordt het snel verblindend.',en:'× the brightness in the basis. 0 = off. Above 3 it quickly gets blinding.'},
+ g_headlight:{nl:'Dimlicht (koplampen)',en:'Low beam (headlights)'},g_highbeam:{nl:'Grootlicht',en:'High beam'},g_drl:{nl:'Dagrijverlichting',en:'Daytime running lights'},
+ g_sidelight:{nl:'Stadslicht / zijlampen',en:'Side lights'},g_tail:{nl:'Achterlichten',en:'Tail lights'},g_brake:{nl:'Remlichten',en:'Brake lights'},
+ g_reverse:{nl:'Achteruitrijlicht',en:'Reverse light'},g_fog:{nl:'Mistlampen',en:'Fog lights'},g_indicator:{nl:'Knipperlichten',en:'Indicators'},
+ slewT:{nl:'LED of gloeilamp',en:'LED or bulb'},
+ slewHelp:{nl:'Hoe lang een lamp erover doet om aan of uit te gaan, in seconden. 0 = meteen (LED), 0,1–0,2 = gloeilamp. Vinkje uit = zoals de basis.',en:'How long a lamp takes to turn on or off, in seconds. 0 = instant (LED), 0.1–0.2 = bulb. Unticked = like the basis.'},
+ s_lamps:{nl:'Alle lampen',en:'All lamps'},s_indicator:{nl:'Knipperlichten',en:'Indicators'},
+ blinkT:{nl:'Knippertempo',en:'Blink rate'},b_on:{nl:'Aan (s)',en:'On (s)'},b_off:{nl:'Uit (s)',en:'Off (s)'},
+ keep:{nl:'aanpassen',en:'change'},
+ bpT:{nl:'Noodremlicht',en:'Emergency brake light'},mode:{nl:'Stand',en:'Mode'},
+ bpOrig:{nl:'Zoals de basis',en:'Like the basis'},bpTune:{nl:'Afstellen (alleen het noodremlicht-kanaal)',en:'Tune (emergency channel only)'},bpAll:{nl:'Op alle remlichten',en:'On all brake lights'},bpOff:{nl:'Uit',en:'Off'},
+ h_original:{nl:'In FH6 knippert het aparte noodremlicht-kanaal bij remmen > 90% boven 3,6 km/u.',en:'In FH6 the separate emergency channel flashes when braking > 90% above 3.6 km/h.'},
+ h_tune:{nl:'Zelfde kanaal, eigen drempel, snelheid en tempo.',en:'Same channel, own threshold, speed and rate.'},
+ h_all:{nl:'Elk remlicht van elke auto knippert bij een noodstop; gewoon remmen blijft gewoon branden.',en:'Every brake light of every car flashes in an emergency stop; normal braking stays steady.'},
+ h_off:{nl:'Remlichten knipperen nooit.',en:'Brake lights never flash.'},
+ c_threshold:{nl:'Drempel rempedaal',en:'Brake pedal threshold'},c_threshold_h:{nl:'Vanaf hoeveel rempedaal (0–1) het knippert',en:'From how much brake pedal (0–1) it flashes'},
+ c_speed:{nl:'Minimale snelheid (km/u)',en:'Minimum speed (km/h)'},c_speed_h:{nl:'Onder deze snelheid gewoon branden',en:'Below this speed just stay on'},
+ c_period:{nl:'Knippertempo (s aan / s uit)',en:'Flash rate (s on / s off)'},c_period_h:{nl:'0,1 = 5× per seconde',en:'0.1 = 5 times per second'},
+ preview:{nl:'Voorbeeld',en:'Preview'},install:{nl:'Installeren',en:'Install'},uninstall:{nl:'Verwijderen (basis terug)',en:'Uninstall (restore basis)'},
+ rebase:{nl:'huidige versie als nieuwe basis',en:'use current version as new basis'},
+ working:{nl:'bezig…',en:'working…'},
+ src:{nl:'Bron',en:'Source'},running:{nl:'⚠ de game draait: installeren wordt geweigerd',en:'⚠ the game is running: installing will be refused'},
+ inst:{nl:'Eigen lichtregeling geïnstalleerd',en:'Custom light setup installed'},notInst:{nl:'Eigen lichtregeling niet geïnstalleerd',en:'Custom light setup not installed'},
+ basisAt:{nl:'basis van {d}',en:'basis from {d}'},changedElse:{nl:'Door iets anders veranderd sinds de installatie: {f}',en:'Changed by something else since the install: {f}'},
+ fromPc:{nl:'mediapc (eigen kopie/mod)',en:'mediapc (own copy/mod)'},fromMedia:{nl:'media (origineel)',en:'media (original)'},
+ levels:{nl:'Helderheid nu (rem half ingetrapt, alle lampen aan)',en:'Brightness now (brake half pressed, all lamps on)'},
+ pulseNow:{nl:'Noodremlicht',en:'Emergency brake light'},pulseOn:{nl:'werkt (drempel {t})',en:'works (threshold {t})'},pulseOffS:{nl:'uit',en:'off'},pulseAll:{nl:'op {n} extra kanalen',en:'on {n} extra channels'},
+ slewNow:{nl:'Slew',en:'Slew'},blinkNow:{nl:'Knipper aan/uit',en:'Blink on/off'},
+ modzipOn:{nl:'Licht-mod uit zip geïnstalleerd: {n}',en:'Light mod from zip installed: {n}'},
+ before:{nl:'Basis',en:'Basis'},after:{nl:'Na installeren',en:'After install'},
+ a_keep:{nl:'blijft zoals het is',en:'stays as is'},a_write:{nl:'wordt overschreven (eigen kopie)',en:'is overwritten (own copy)'},a_create:{nl:'nieuwe eigen kopie',en:'new own copy'},a_remove:{nl:'eigen kopie wordt verwijderd (game gebruikt media/)',en:'own copy is removed (game uses media/)'},
+ logT:{nl:'Wat er verandert',en:'What changes'},diffT:{nl:'Verschil met de basis',en:'Difference from the basis'},
+ done:{nl:'Klaar. Back-up: {b}',en:'Done. Backup: {b}'},confirmInst:{nl:'Deze lichtregeling installeren in de game?',en:'Install this light setup into the game?'},confirmUn:{nl:'De basis terugzetten (eigen lichtregeling verwijderen)?',en:'Restore the basis (uninstall the custom light setup)?'},
+ zipT:{nl:'Licht-mod uit een zip',en:'Light mod from a zip'},
+ zipHelp:{nl:'Een gedownloade licht-mod (bv. van Nexus) ongewijzigd installeren, met back-up. Alleen <code>DefaultLightControllers.xml</code> (in de root of onder <code>(mediapc/)Cars/_library/</code>). Kan niet samen met de eigen lichtregeling (zelfde bestand). Lees de toestemmingen van de maker.',en:'Install a downloaded light mod (e.g. from Nexus) unchanged, with backup. Only <code>DefaultLightControllers.xml</code> (in the root or under <code>(mediapc/)Cars/_library/</code>). Cannot be combined with the custom light setup (same file). Read the author\'s permissions.'},
+ inspect:{nl:'Bekijken',en:'Inspect'},zipInstall:{nl:'Installeren',en:'Install'},zipUninstall:{nl:'Verwijderen (back-up terug)',en:'Uninstall (restore backup)'},
+ exists:{nl:'bestaat al (wordt eerst geback-upt)',en:'already exists (backed up first)'},isNew:{nl:'nieuw',en:'new'},problems:{nl:'Problemen',en:'Problems'},
+ bakT:{nl:'Back-ups',en:'Backups'},when:{nl:'Wanneer',en:'When'},what:{nl:'Wat',en:'What'},restore:{nl:'Terugzetten',en:'Restore'},confirmRestore:{nl:'Deze back-up terugzetten?',en:'Restore this backup?'},
+});
+const T=(k,v)=>I18N.t(k,v);const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function errText(d){if(d&&typeof d==='object'&&(d.nl||d.en))return I18N.pick(d.nl,d.en);if(Array.isArray(d))return d.map(x=>x.msg||JSON.stringify(x)).join('; ');return I18N.err(String(d))}
+async function api(u,o){const r=await fetch(u,o);const t=await r.text();let j;try{j=JSON.parse(t)}catch{j=t}if(!r.ok)throw new Error(errText((j&&j.detail)||t||String(r.status)));return j}
+const post=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+$('langsw').innerHTML=I18N.switcher();
+let META=null,CFG=null,STAT=null;
+const GROUPS=['headlight','highbeam','drl','sidelight','tail','brake','reverse','fog','indicator'];
+const fmt=v=>(+v).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE',{maximumFractionDigits:2});
+function ctl(id,label,help,v,min,max,step,dis){return `<div class="ctl"><div class="lbl"><span>${esc(label)}</span><b id="${id}_v">${fmt(v)}</b></div><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${v}"${dis?' disabled':''}><small>${esc(help)}</small></div>`}
+function opt(id,label,v,def,min,max,step,help){const on=v!==null&&v!==undefined;return `<div class="ctl"><div class="lbl"><label class="row"><input type="checkbox" id="${id}_on"${on?' checked':''}> ${esc(label)}</label><b id="${id}_v">${on?fmt(v):'—'}</b></div><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${on?v:def}"${on?'':' disabled'}><small>${esc(help||'')}</small></div>`}
+function render(){
+ if(!CFG)return;
+ $('presets').innerHTML=META.presetOrder.map(p=>`<button class="preset${CFG.preset===p?' on':''}" data-p="${p}"><b>${esc(T('p_'+p))}</b><small>${esc(T('p_'+p+'_d'))}</small></button>`).join('')+(META.presetOrder.includes(CFG.preset)?'':`<div class="muted" style="align-self:center">${esc(T('custom'))}</div>`);
+ $('brctl').innerHTML=GROUPS.map(g=>ctl('br_'+g,T('g_'+g),'',CFG.brightness[g],0,5,0.05)).join('');
+ $('slewctl').innerHTML=opt('sl_lamps',T('s_lamps'),CFG.slew.lamps,0.1,0,0.5,0.01)+opt('sl_indicator',T('s_indicator'),CFG.slew.indicator,0.1,0,0.5,0.01);
+ $('blinkctl').innerHTML=opt('bl_on',T('b_on'),CFG.blink.on,0.36,0.1,1.5,0.01)+opt('bl_off',T('b_off'),CFG.blink.off,0.33,0.1,1.5,0.01);
+ const B=CFG.brakepulse;$('bpmode').value=B.mode;$('bpHelp').textContent=T('h_'+B.mode);
+ const dis=B.mode==='original'||B.mode==='off';
+ $('bpctl').innerHTML=ctl('bp_threshold',T('c_threshold'),T('c_threshold_h'),B.threshold,0.3,1,0.01,dis)+ctl('bp_speed',T('c_speed'),T('c_speed_h'),Math.round(B.min_speed*3.6),0,150,1,dis)+ctl('bp_period',T('c_period'),T('c_period_h'),B.period,0.03,0.5,0.01,dis);
+}
+function readForm(){
+ GROUPS.forEach(g=>{const e=$('br_'+g);if(e)CFG.brightness[g]=+e.value});
+ const o=(id)=>$(id+'_on')&&$(id+'_on').checked?+$(id).value:null;
+ CFG.slew={lamps:o('sl_lamps'),indicator:o('sl_indicator')};CFG.blink={on:o('bl_on'),off:o('bl_off')};
+ const B=CFG.brakepulse;B.mode=$('bpmode').value;
+ if($('bp_threshold')){B.threshold=+$('bp_threshold').value;B.min_speed=Math.round(+$('bp_speed').value/3.6*100)/100;B.period=+$('bp_period').value}
+}
+document.addEventListener('input',e=>{const v=$(e.target.id+'_v');if(v&&e.target.type==='range')v.textContent=fmt(e.target.value);
+ if(e.target.closest('#brctl,#slewctl,#blinkctl,#bpctl')&&CFG.preset!=='custom'){readForm();CFG.preset='custom';render()}});
+document.addEventListener('change',e=>{if(e.target.id==='bpmode'||(e.target.id||'').endsWith('_on')){readForm();CFG.preset='custom';render()}});
+$('presets').addEventListener('click',e=>{const b=e.target.closest('[data-p]');if(!b)return;CFG=JSON.parse(JSON.stringify(META.presets[b.dataset.p]));render()});
+
+function lv(c){if(!c||!c.levels)return'—';return GROUPS.filter(g=>g in c.levels).map(g=>`${T('g_'+g)} ${fmt(c.levels[g])}`).join(' · ')}
+function pulse(c){if(!c)return'—';let s=c.pulse_works?T('pulseOn',{t:fmt(c.pulse_threshold)}):T('pulseOffS');if(c.pulse_everywhere)s+=', '+T('pulseAll',{n:c.pulse_everywhere});return s}
+function renderStatus(){const s=STAT;if(!s)return;
+ if(s.error){$('stat').innerHTML=`<span class="bad">${esc(errText(s.error))}</span>`;return}
+ const f=Object.entries(s.files).map(([r,x])=>`<div><code>${esc(r)}</code> · ${x.mediapc?esc(T('fromPc')):esc(T('fromMedia'))}${x.is_installed?' <span class="badge ok">ModLab</span>':''}</div>`).join('');
+ const c=s.current||{};
+ $('stat').innerHTML=`<div>${esc(T('src'))}: <code>${esc(s.source||'')}</code>${s.game_running?` · <span class="warn">${esc(T('running'))}</span>`:''}</div>
+ <div class="row" style="margin-top:4px">${s.installed?`<span class="ok">✓ ${esc(T('inst'))}</span>`:`<span>${esc(T('notInst'))}</span>`}${s.basis?` · <small>${esc(T('basisAt',{d:I18N.date(s.basis_at)}))}</small>`:''}${s.modzip?` · <span class="warn">${esc(T('modzipOn',{n:s.modzip.name}))}</span>`:''}</div>
+ ${s.changed_elsewhere&&s.changed_elsewhere.length?`<div class="warn">${esc(T('changedElse',{f:s.changed_elsewhere.join(', ')}))}</div>`:''}
+ <div style="margin-top:6px">${f}</div>
+ <div style="margin-top:6px">${esc(T('levels'))}: <small>${esc(lv(c))}</small></div>
+ <div>${esc(T('pulseNow'))}: <b>${esc(pulse(c))}</b> · ${esc(T('slewNow'))}: <code>${esc((c.slew||[]).join(', '))}</code> · ${esc(T('blinkNow'))}: <code>${esc(c.indicator_on||'?')} / ${esc(c.indicator_off||'?')}</code></div>`;
+ render();
+}
+async function refresh(){try{STAT=await api('/api/lights/status')}catch(e){STAT={error:e.message}}renderStatus();loadBackups()}
+function sumTable(b,a){const row=(lab,x,y)=>`<tr><td>${esc(lab)}</td><td>${esc(x)}</td><td class="${x!==y?'chg':''}">${esc(y)}</td></tr>`;
+ let h=`<table><thead><tr><th></th><th>${esc(T('before'))}</th><th>${esc(T('after'))}</th></tr></thead><tbody>`;
+ GROUPS.forEach(g=>{const f=z=>z&&z.levels&&g in z.levels?fmt(z.levels[g]):'—';if(f(b)!=='—'||f(a)!=='—')h+=row(T('g_'+g),f(b),f(a))});
+ h+=row(T('pulseNow'),pulse(b),pulse(a));h+=row(T('slewNow'),((b&&b.slew)||[]).join(', '),((a&&a.slew)||[]).join(', '));
+ h+=row(T('blinkNow'),b?`${b.indicator_on} / ${b.indicator_off}`:'—',a?`${a.indicator_on} / ${a.indicator_off}`:'—');
+ return h+'</tbody></table>'}
+$('bprev').onclick=async()=>{readForm();$('msg').textContent=T('working');try{const r=await post('/api/lights/preview',{config:CFG,rebase:$('rebase').checked});
+ $('pv').style.display='';$('pv').innerHTML=`<h2>${esc(T('preview'))}</h2>${(r.warnings||[]).map(w=>`<div class="warn">${esc(I18N.pick(w.nl,w.en))}</div>`).join('')}
+ ${r.game_running?`<div class="warn">${esc(T('running'))}</div>`:''}
+ <div>${Object.entries(r.files).map(([k,x])=>`<div><code>${esc(x.target)}</code>: ${esc(T('a_'+x.action))}</div>`).join('')}</div>
+ ${sumTable(r.before,r.after)}
+ ${r.log&&r.log.length?`<h3>${esc(T('logT'))}</h3><pre>${esc(r.log.map(x=>I18N.pick(x.nl,x.en)).join('\n'))}</pre>`:''}
+ ${r.diff?`<details><summary>${esc(T('diffT'))}</summary><pre>${esc(r.diff)}</pre></details>`:''}`;$('msg').textContent=''}catch(e){$('msg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('binst').onclick=async()=>{readForm();if(!confirm(T('confirmInst')))return;$('msg').textContent=T('working');
+ try{const r=await post('/api/lights/install',{config:CFG,rebase:$('rebase').checked});$('msg').innerHTML=`<span class="ok">${esc(T('done',{b:r.backup}))}</span>`;$('rebase').checked=false;refresh()}catch(e){$('msg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('buninst').onclick=async()=>{if(!confirm(T('confirmUn')))return;$('msg').textContent=T('working');
+ try{const r=await post('/api/lights/uninstall');$('msg').innerHTML=`<span class="ok">${esc(T('done',{b:r.backup}))}</span>`;refresh()}catch(e){$('msg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+
+async function zipCall(u){const f=$('zfile').files[0];if(!f)return null;const fd=new FormData();fd.append('file',f);return api(u,{method:'POST',body:fd})}
+$('bzinsp').onclick=async()=>{try{const r=await zipCall('/api/lights/modzip/inspect');if(!r)return;
+ $('zout').innerHTML=`<table style="margin-top:8px">${r.files.map(x=>`<tr><td><code>${esc(x.rel)}</code></td><td>${x.size} B</td><td>${esc(x.exists?T('exists'):T('isNew'))}</td></tr>`).join('')}</table>
+ ${r.problems.length?`<div class="bad">${esc(T('problems'))}: ${r.problems.map(esc).join('<br>')}</div>`:''}
+ ${(r.notes||[]).map(n=>`<h3>${esc(n.name)}</h3><pre>${esc(n.text)}</pre>`).join('')}`;$('bzinst').disabled=!!r.problems.length}catch(e){$('zout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('bzinst').onclick=async()=>{if(!confirm(T('confirmInst')))return;try{const r=await zipCall('/api/lights/modzip/install');$('zout').innerHTML=`<span class="ok">${esc(T('done',{b:r.backup}))}</span>`;refresh()}catch(e){$('zout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('bzun').onclick=async()=>{if(!confirm(T('confirmRestore')))return;try{const r=await post('/api/lights/modzip/uninstall');$('zout').innerHTML=`<span class="ok">${esc(T('done',{b:r.auto_backup}))}</span>`;refresh()}catch(e){$('zout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+async function loadBackups(){try{const l=await api('/api/lights/backups');$('bak').innerHTML=l.map(b=>`<tr><td>${esc(I18N.date(b.created))}</td><td>${esc(b.label)}<br><small>${b.files.concat(b.absent.map(a=>a+' (–)')).map(esc).join(', ')}</small></td><td><button class="mini" data-rest="${esc(b.id)}">${esc(T('restore'))}</button></td></tr>`).join('')||'<tr><td colspan="3" class="muted">—</td></tr>'}catch(e){$('bak').innerHTML=`<tr><td colspan="3" class="bad">${esc(e.message)}</td></tr>`}}
+$('bak').addEventListener('click',async e=>{const b=e.target.closest('[data-rest]');if(!b||!confirm(T('confirmRestore')))return;try{await post('/api/lights/restore',{id:b.dataset.rest});refresh()}catch(err){alert(err.message)}});
+I18N.onchange(()=>{document.title='ModLab · '+T('title');if(CFG){readForm();}renderStatus();if(!STAT)render();loadBackups()});
+(async()=>{try{const c=await api('/api/lights/config');META={...c,presetOrder:Object.keys(c.presets)};CFG=c.config}catch(e){$('stat').innerHTML=`<span class="bad">${esc(e.message)}</span>`}
+ I18N.apply();document.title='ModLab · '+T('title');render();refresh()})();
+</script>
+</main></body></html>
