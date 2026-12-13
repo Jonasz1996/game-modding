@@ -72,10 +72,10 @@ const tcol=c=>c==null?'#222':c<60?'#2a64d8':c<75?'#2aa0b8':c<100?'#2bb34a':c<115
 function gdraw(gx,gy){const c=$('gc').getContext('2d');c.clearRect(0,0,150,150);c.strokeStyle='#333';c.lineWidth=1;
  for(const r of [25,50,70]){c.beginPath();c.arc(75,75,r,0,7);c.stroke()}c.beginPath();c.moveTo(5,75);c.lineTo(145,75);c.moveTo(75,5);c.lineTo(75,145);c.stroke();
  const k=35;c.fillStyle='#ff7a3c';c.beginPath();c.arc(75+Math.max(-2,Math.min(2,gx||0))*k,75-Math.max(-2,Math.min(2,gy||0))*k,7,0,7);c.fill()}
-let lastPkt=0;
+let lastPkt=0,live=false;
 function draw(d){
  const st=d.status||{};
- if(!d.car){$('msg').hidden=false;$('msg').textContent=I18N.t('wait',{p:st.port||5685});$('wrap').classList.add('stale');return}
+ if(!d.car){$('msg').hidden=false;$('msg').textContent=I18N.t('wait',{p:st.port||5685});$('wrap').classList.add('stale');return false}
  const stale=d.age_s!=null&&d.age_s>2;$('wrap').classList.toggle('stale',stale);$('msg').hidden=!stale;if(stale)$('msg').textContent=I18N.t('paused');
  const frac=d.rpm_frac||0,sh=(+$('shift').value||92)/100;
  const on=Math.round(Math.min(1,frac/sh)*LEDS);
@@ -91,12 +91,17 @@ function draw(d){
  $('tires').innerHTML=['FL','FR','RL','RR'].map(w=>`<div style="background:${tcol(d.tires_c[w])}">${d.tires_c[w]??'–'}°</div>`).join('');
  $('pt').style.height=(d.accel/2.55)+'%';$('pb').style.height=(d.brake/2.55)+'%';$('pc').style.height=(d.clutch/2.55)+'%';
  gdraw(d.g_lat,d.g_long);
+ live=!stale;
  const c=d.car;$('info').textContent=(c.name?c.name+' · ':'')+c.class+' '+c.pi+' · '+c.drivetrain+(d.race&&d.race.on?` · P${d.race.position}`:'')+(d.session?` · ${d.session.dist_km} km`:'');
 }
+// alleen snel (12,5x/s) als er echt telemetrie binnenkomt; zonder gegevens 1x per 2 s, verborgen tabblad 1x per 10 s
 async function loop(){
  const t0=performance.now();
- try{const r=await fetch('/api/tele/live',{cache:'no-store'});if(r.ok)draw(await r.json())}catch(e){}
- setTimeout(loop,Math.max(0,80-(performance.now()-t0)));
+ try{const r=await fetch('/api/tele/live',{cache:'no-store'});if(r.ok){if(draw(await r.json())===false)live=false}else live=false}catch(e){live=false}
+ const every=document.visibilityState==='hidden'?10000:live?80:2000;
+ timer=setTimeout(loop,Math.max(0,every-(performance.now()-t0)));
 }
+let timer=null;
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){clearTimeout(timer);loop()}});
 loop();
 </script></body></html>

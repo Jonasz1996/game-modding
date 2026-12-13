@@ -365,7 +365,10 @@ def register(app, C):
         return {"cars": rows, "pools": pools, "seed": st["seed"], "levels": st["levels"],
                 "all_synth": bool(st.get("all_synth")),
                 "types": dict(sorted(types.items())), "scanned": d.get("scanned"), "source": d.get("source"),
-                "changed_cars": sum(1 for r in rows if r["changed"]), "extra_xmls": len(extra_sources())}
+                "changed_cars": sum(1 for r in rows if r["changed"]), "extra_xmls": len(extra_sources()),
+                # webronde 3 punt 6: auto's met een eigen auto-xml in mediapc (een geïnstalleerde mod) en wanneer
+                # de autolijst na een installatie of controle het laatst bijgewerkt is
+                "modded_cars": sum(1 for r in rows if r["source"] == "mediapc"), "updated": d.get("updated")}
 
     # ---------------------------------------------------------------- toewijzen
     @app.post("/api/sounds/assign")

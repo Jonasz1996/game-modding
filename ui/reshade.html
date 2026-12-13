@@ -1,5 +1,5 @@
 <!doctype html><html lang="nl"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>ReShade Editor</title><script src="/i18n.js" data-auto></script>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ReShade-editor</title><script src="/i18n.js" data-auto></script>
 <style>
 :root{--bg:#14121a;--pnl:#1d1a26;--ln:#332f40;--ac:#ff7a3c;--ok:#6cc24a;--bad:#ff5d5d}
 *{box-sizing:border-box}
@@ -31,11 +31,13 @@ a{color:var(--ac)}small{color:#8d869c}#msg{color:var(--ac)}
 .tabs button.on{background:var(--ac);color:#1a1010;border-color:var(--ac)}
 textarea{width:100%;font-family:monospace;font-size:.75rem;resize:vertical}
 #vseek{flex:1;min-width:120px}
+@media (max-width:900px){.cols{grid-template-columns:1fr;height:auto}.panel{max-height:none}}
 </style>
-<h1>ReShade Editor <small>— effects uit .fx op de server, preview is een browser-benadering</small></h1>
+<h1>ReShade-editor <small>— effecten uit .fx-bestanden op de server; de voorbeeldweergave is een benadering in de browser</small></h1>
 <div class="row"><a href="/">← ModLab</a><span id="msg"></span>
  <a href="/reshade-ingame.html">🎮 In-game testen (diepte, bloom, beweging)</a>
- <button onclick="loadEffects()">⟳ Effects laden</button>
+ <button onclick="loadEffects()">⟳ Effecten laden</button>
+ <button onclick="loadActive(false)" title="Laad de preset die ReShade in de game nu gebruikt (PresetPath in ReShade.ini)">⬇ Actieve preset uit de game</button>
  <select id="pack"><option value="">alle packs</option></select>
  <input id="q" placeholder="zoek effect…" style="width:150px" oninput="renderCatalog()">
 </div>
@@ -53,23 +55,23 @@ textarea{width:100%;font-family:monospace;font-size:.75rem;resize:vertical}
    <input type="file" id="srcfile" accept="image/*,video/*" onchange="if(this.files[0])loadFile(this.files[0])">
    <button onclick="saveToFiles()">💾 bewaar in bestanden</button>
    <button onclick="rtab(2)">uit bestanden</button>
-   <label style="margin:0"><input type="checkbox" id="showsplit" checked onchange="paint()"> before/after</label>
+   <label style="margin:0"><input type="checkbox" id="showsplit" checked onchange="paint()"> voor/na</label>
    <button title="split omdraaien" onclick="SPLITDIR*=-1;paint()">⇄</button>
    <label style="margin:0">kwaliteit
     <select id="qual" onchange="QUAL=+this.value;resetup()">
      <option value="480">480p</option><option value="720">720p</option>
-     <option value="960" selected>960p</option><option value="1600">vol</option></select></label>
+     <option value="960" selected>960p</option><option value="1600">volledig</option></select></label>
    <button onclick="process()">⟳</button>
   </div>
   <div class="row" id="videobar" style="display:none">
    <button id="playbtn" onclick="togglePlay()">▶</button>
    <input type="range" id="vseek" step="0.05" value="0" oninput="seek(+this.value)">
    <span id="vtime">0.0s</span><span id="vdur"></span>
-   <label style="margin:0"><input type="checkbox" id="vloop" onchange="if(MEDIA)MEDIA.el.loop=this.checked"> loop</label>
-   <button id="recbtn" onclick="toggleRec()">⏺ record</button>
+   <label style="margin:0"><input type="checkbox" id="vloop" onchange="if(MEDIA)MEDIA.el.loop=this.checked"> herhalen</label>
+   <button id="recbtn" onclick="toggleRec()">⏺ opnemen</button>
   </div>
   <div id="cvwrap"><canvas id="cv"></canvas><div id="split" style="left:50%"></div></div>
-  <small>Sleep de witte lijn voor before/after, ⇄ draait de kanten om. Effecten met diepte of beweging (MXAO, DOF, fog, motion blur) en LUT
+  <small>Sleep de witte lijn voor voor/na, ⇄ draait de kanten om. Effecten met diepte of beweging (MXAO, DOF, fog, motion blur) en LUT
   hebben hier geen preview: test die via In-game testen. Video: effecten draaien live per frame op preview-kwaliteit.</small>
  </div>
  <!-- RECHTS: ini + bestanden -->
@@ -78,8 +80,8 @@ textarea{width:100%;font-family:monospace;font-size:.75rem;resize:vertical}
    <button id="t2" onclick="rtab(2)">Bestanden</button></div>
   <div id="rp1">
    <div class="row"><button class="pri" onclick="regen()">Genereer</button>
-    <button onclick="saveINI()">💾 Save</button>
-    <button onclick="loadINIFile()">📂 Load</button>
+    <button onclick="saveINI()">💾 Opslaan</button>
+    <button onclick="loadINIFile()">📂 Laden</button>
     <label style="margin:0"><input type="checkbox" id="auto" checked> auto</label>
     <button onclick="lintINI()" title="Dubbele technieken, ontbrekende .fx, diepte-instellingen">🔍 Controleer</button>
     <button onclick="pushINI()" title="Schrijf deze preset naar de ReShade-map op de game-pc">→ game-pc</button></div>
@@ -188,7 +190,7 @@ async function loadEffects(){
  EFFECTS=await (await fetch('/api/reshade/effects')).json();
  $('pack').innerHTML='<option value="">alle packs</option>'+
   [...new Set(EFFECTS.map(e=>e.pack))].map(p=>`<option>${p}</option>`).join('');
- renderCatalog();say(`${EFFECTS.length} effects geladen`);
+ renderCatalog();say(`${EFFECTS.length} effecten geladen`);
 }
 /* effecten die de browserpreview niet kan tonen: diepte of beweging nodig -> in-game testen */
 const DEPTH_RE=/mxao|ssao|hbao|ssdo|ambientocclusion|dof|depthoffield|bokeh|fog|rtgi|ssr|reflection|displaydepth|depth|haze|glamarye|immerse|tiltshift/i;
@@ -423,5 +425,16 @@ document.addEventListener('mousemove',e=>{if(!dragS)return;
  $('split').style.left=(SPLITX*100)+'%';paint()});
 document.addEventListener('mouseup',()=>dragS=false);
 
-loadEffects();refreshTree();
+/* webronde 3 punt 12: bij openen de actieve preset uit de game laden (stil als er geen game-bron of preset is) */
+async function loadActive(auto){
+ try{
+  const st=await (await fetch('/api/reshade/game/status')).json();
+  const n=st.preset_path;
+  if(!n){if(!auto)say(st.preset_external?'De actieve preset staat buiten de ReShade-map: '+st.preset_external:'Geen actieve preset gevonden (PresetPath ontbreekt in ReShade.ini)');return}
+  const r=await fetch('/api/reshade/game/preset?name='+encodeURIComponent(n));const j=await r.json();
+  if(!r.ok){if(!auto)say(I18N.err(j.detail));return}
+  applyINI(j.content);$('ini').value=j.content;manual=true;say('Actieve preset uit de game geladen: '+n);
+ }catch(e){if(!auto)say(I18N.err(e.message))}
+}
+loadEffects().then(()=>{if(!ACTIVE.length)loadActive(true)});refreshTree();
 </script></html>

@@ -29,6 +29,7 @@ th{color:#b9b3c6;font-weight:500}
 textarea{width:100%;font-family:monospace;font-size:.75rem}
 .issue{margin:.2rem 0}
 details summary{cursor:pointer;color:var(--ac)}
+@media (max-width:760px){.grid2,.kv{grid-template-columns:1fr}}
 </style></head><body>
 <div class="row"><a href="/reshade.html" data-i18n="back"></a><span id="langsw"></span><span id="msg" style="color:var(--ac)"></span></div>
 <h1 data-i18n="title"></h1>
@@ -135,6 +136,7 @@ I18N.add({
  sSource:{nl:'Game-bron',en:'Game source'}, sRunning:{nl:'FH6 draait',en:'FH6 running'},
  sIni:{nl:'ReShade.ini',en:'ReShade.ini'}, sPair:{nl:'Screenshotpaar (before/after)',en:'Screenshot pair (before/after)'},
  sPresetFile:{nl:'Preset bij screenshot',en:'Preset with screenshot'}, sShots:{nl:'Screenshotmap',en:'Screenshot folder'},
+ confirmShot:{nl:'ReShade.ini aanpassen? ModLab zet SaveBeforeShot=1 en SavePresetFile=1 (en zo nodig SavePath en FileFormat=PNG). Er wordt eerst een back-up van ReShade.ini gemaakt. De game moet dicht zijn.',en:'Change ReShade.ini? ModLab sets SaveBeforeShot=1 and SavePresetFile=1 (and SavePath and FileFormat=PNG if needed). A backup of ReShade.ini is made first. The game must be closed.'},
  sActive:{nl:'Actieve preset',en:'Active preset'},sNoActive:{nl:'geen (PresetPath ontbreekt in ReShade.ini; kies een preset in de overlay)',en:'none (PresetPath missing in ReShade.ini; pick a preset in the overlay)'}, sKeys:{nl:'Toetsen',en:'Keys'},
  sSkip:{nl:'SkipLoadingDisabledEffects',en:'SkipLoadingDisabledEffects'},
  yes:{nl:'ja',en:'yes'}, no:{nl:'nee',en:'no'}, unknown:{nl:'onbekend (lokale bron)',en:'unknown (local source)'},
@@ -256,7 +258,7 @@ function renderStatus(){const s=ST,sc=s.screenshot||{},yn=v=>v==='1'?`<span clas
  $('status').innerHTML=h;
 }
 async function saveDir(){try{await post('/api/reshade/game/config',{dir:$('rdir').value});say(T('pushed'));loadStatus()}catch(e){say(e.message)}}
-async function shotSetup(){try{const j=await post('/api/reshade/game/shotsetup');say('✓ '+Object.entries(j.set).map(([k,v])=>k+'='+v).join(', ')+' — back-up: '+j.backup);loadStatus()}catch(e){say(e.message)}}
+async function shotSetup(){if(!confirm(T('confirmShot')))return;try{const j=await post('/api/reshade/game/shotsetup');say('✓ '+Object.entries(j.set).map(([k,v])=>k+'='+v).join(', ')+' — back-up: '+j.backup);loadStatus()}catch(e){say(e.message)}}
 
 /* ---------- 2. presets ---------- */
 let SELP=null;

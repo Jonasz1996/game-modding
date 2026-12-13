@@ -35,7 +35,7 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
 .segtab{width:auto;margin:.5rem 0}.segtab td,.segtab th{border:0;padding:.2rem .5rem .2rem 0}
 .segtab input{width:90px}.segtab button.sel{border-color:var(--ac);color:var(--ac)}
 </style>
-<h1>Auto-mod — zoeken, knippen, bouwen</h1><p><a href="/audio-library.html">🎧 Audiobibliotheek — originele en gemodde bestanden beheren</a></p>
+<h1>✂️ Auto-mod: zoeken, knippen, bouwen</h1><p><a href="/fh6.html">← Forza Horizon 6</a> · <a href="/">ModLab</a> · <a href="/audio-library.html">🎧 Audiobibliotheek: originele en gemodde bestanden beheren</a></p>
 <div id="msg"></div>
 
 <div class="panel">
@@ -54,7 +54,7 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
  <h2>2 · Bron-opname</h2>
  <div class="row">
   <input type="file" id="srcFile">
-  <button onclick="uplSrc()">Upload</button>
+  <button onclick="uplSrc()">Opname uploaden</button>
   <span id="srcInfo">— geen bron geladen</span>
  </div>
  <div id="splitter" style="display:none">
@@ -64,7 +64,7 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
    <button onclick="loadRpmCurve()">RPM-curve berekenen</button>
    <button class="pri" onclick="autoDetect()">Auto-detecteer idle/acc/dec</button>
    <button onclick="playFull()">▶ volledig</button>
-   <button onclick="stopAudio()">■ Stop</button>
+   <button onclick="stopAudio()">■ Stoppen</button>
   </div>
   <div class="wfwrap" id="wfwrap">
    <canvas class="wf" id="wfc"></canvas>
@@ -138,7 +138,7 @@ canvas.rpm{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:
 </div>
 
 <div class="panel" id="out" style="display:none">
- <h2>Job</h2><div id="stat"></div><pre id="log"></pre>
+ <h2>Taak</h2><div id="stat"></div><pre id="log"></pre>
  <h2>Resultaat</h2><div id="files"></div>
 </div>
 

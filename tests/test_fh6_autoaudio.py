@@ -43,11 +43,18 @@ VIDEOS = [
 HIGH = [{"id": "fffffffffff", "title": "Nissan Skyline GT-R R34 stock dyno pull", "channel": "d", "dur": 200}]
 
 
+SUPRA = dict(CAR, code="TOY_SupraRZHE_98", Exhaust_Race="G_I6RST_TOY_2JZ_Race_1_Exh",
+             parts=[dict(CAR["parts"][0]), dict(CAR["parts"][1], name="G_I6RST_TOY_2JZ_Race_1_Exh")])
+SUPRA_VIDEO = {"id": "sssssssssss", "title": "Toyota Supra MK4 2JZ stock exhaust sound acceleration", "channel": "AutoTopNL",
+               "dur": 400}
+YT = {"fn": None, "queries": []}
+
+
 def score_res(path):
     if "ffff" in path:   # dyno: lange trek tot de begrenzer
         return {"summary": "Acc 90", "roles": {"Acc": {"score": 90, "start": 80.0, "end": 85.0, "usable": {"n": 50},
                                                        "alts": [{"score": 50, "start": 90.0, "end": 91.0, "usable": {"n": 9}}]}}}
-    good = "aaaa" in path
+    good = "aaaa" in path or "ssss" in path
     return {"summary": "Acc 60 · Dec 55 · Idle 70" if good else "Acc 20 · Dec 10 · Idle 40",
             "roles": {
                 "Acc": {"score": 60 if good else 20, "start": 10.0, "end": 13.0, "rpm_start": 1000, "rpm_end": 6000,
@@ -66,6 +73,8 @@ def main():
 
     @app.get("/api/cars/{code}")
     def car(code: str):
+        if code == SUPRA["code"]:
+            return SUPRA
         if code != CAR["code"]:
             raise HTTPException(404, "auto niet gevonden")
         return CAR
@@ -73,14 +82,16 @@ def main():
     @app.get("/api/youtube/search")
     def yt(q: str, n: int = 10):
         calls.setdefault("queries", []).append(q)
+        YT["queries"].append(q)
         if "dyno pull" in q or "autobahn" in q:   # aanvulling hoog toerengebied
             return {"results": HIGH if calls.get("hf") else []}
-        return {"results": VIDEOS}
+        return {"results": YT["fn"](q) if YT["fn"] else VIDEOS}
 
     @app.post("/api/youtube/fetch")
     def fetch(body: dict):
         calls["fetch"].append(body["id"])
-        return {"path": f"/data/uploads/yt{body['id']}.wav", "title": next(v["title"] for v in VIDEOS + HIGH if v["id"] == body["id"]),
+        return {"path": f"/data/uploads/yt{body['id']}.wav",
+                "title": next(v["title"] for v in VIDEOS + HIGH + [SUPRA_VIDEO] if v["id"] == body["id"]),
                 "url": "u", "channel": "c"}
 
     @app.post("/api/recsearch/score")
@@ -194,6 +205,18 @@ def run_all(cl, app, calls, Hook, region, job):
             time.sleep(0.05)
         raise AssertionError("taak blijft lopen")
 
+    # --- R3-1: trimcodes uit de game (RZHE) eruit, wens telt mee
+    check(A.simplify_name("Toyota Supra RZHE 1998") == "Toyota Supra 1998"
+          and A.simplify_name("BMW M3 E46 CSL 2003") == "BMW M3 E46 CSL 2003", "trimcode weg, merk/CSL blijven")
+    check(A.wish_terms("Supra MK4 (A80) met 2JZ-GTE") == ["Supra", "MK4", "A80", "2JZ-GTE"], "wens: namen/codes")
+    rq = A.rule_queries("Toyota", "Toyota Supra RZHE 1998", "")
+    check(rq and all("RZHE" not in q for q in rq), f"regels zoeken zonder trimcode: {rq}")
+    rq = A.rule_queries("Toyota", "Toyota Supra RZHE 1998", "Supra MK4 (A80) met 2JZ-GTE")
+    check(rq[0] == "Toyota Supra MK4 A80 2JZ-GTE exhaust sound", f"wens telt mee voor de regels: {rq}")
+    t = {"title": "Toyota Supra MK4 2JZ cold start", "dur": 300}
+    check(A.title_score(t, ["toyota"], "Supra MK4 met 2JZ") > A.title_score(t, ["toyota"], ""), "wens in titelscore")
+    check(A.invented_numbers("Acc 94/273, 600 pk", '{"n": 94, "of": 273}') == ["600"], "verzonnen getallen herkend")
+
     # --- met AI
     check(cl.post("/api/autoaudio/start", json={"code": "XXX_Nope_99"}).status_code == 404, "onbekende auto: 404")
     check(cl.post("/api/autoaudio/start", json={"code": "bad code"}).status_code == 400, "ongeldige code: 400")
@@ -233,6 +256,34 @@ def run_all(cl, app, calls, Hook, region, job):
     check(calls["install"] and all(x.get("dry_run") is True for x in calls["install"]), "installatie alleen als proefrun")
     check(len(j["install_plan"]["files"]) == 2 and j["summary"]["nl"] == "Samenvatting NL.", "proefrun + AI-samenvatting")
     check(j["quality"]["granules"]["Exh Dec"]["n"] == 111, "kwaliteit in de taak")
+
+    # --- R3-9: AI-uitleg met verzonnen getallen -> sjabloon
+    orig_ask = Hook.ask
+
+    def lying(plugin, system, user):
+        if "summary" in system:
+            return '{"nl": "Deze R34 heeft 650 pk en een Akrapovic-uitlaat.", "en": "650 hp."}'
+        return orig_ask(plugin, system, user)
+    Hook.ask = staticmethod(lying)
+    j = wait(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "max_videos": 1}).json()["id"])
+    check(j["state"] == "done" and "Gebouwd voor" in j["summary"]["nl"] and "uitleg" not in j["ai_used"]
+          and any("getallen" in x["nl"] for x in j["log"]), "verzonnen uitleg geweigerd, sjabloon gebruikt")
+    Hook.ask = staticmethod(orig_ask)
+
+    # --- R3-1: Supra RZHE zonder wens: AI en regels vinden niets met RZHE -> eenvoudiger zoeken
+    YT["fn"] = lambda q: [] if "RZHE" in q or "2JZ" not in q and "Supra 1998" not in q else [SUPRA_VIDEO]
+    YT["queries"].clear()
+    mode = Hook.mode
+    Hook.mode = "fail"
+    j = wait(cl.post("/api/autoaudio/start", json={"code": SUPRA["code"], "max_videos": 1}).json()["id"])
+    check(j["state"] == "done", f"Supra zonder wens: klaar ({j.get('error')}), zoekopdrachten {YT['queries']}")
+    check(not any("RZHE" in q for q in YT["queries"]), f"nooit op RZHE gezocht: {YT['queries']}")
+    YT["fn"] = lambda q: []
+    j = wait(cl.post("/api/autoaudio/start", json={"code": SUPRA["code"], "max_videos": 1}).json()["id"])
+    check(j["state"] == "error" and "wens" in j["error"] and any("eenvoudiger" in x["nl"] for x in j["log"]),
+          f"echt niets: terugval geprobeerd en tip over de wens: {j.get('error')}")
+    YT["fn"] = None
+    Hook.mode = mode
 
     # --- AI faalt -> regels
     Hook.mode = "fail"
@@ -321,7 +372,7 @@ def run_all(cl, app, calls, Hook, region, job):
     j = wait(jid)
     check(j["state"] == "cancelled", "gestopt")
     lst = cl.get("/api/autoaudio/jobs").json()
-    check(len(lst) == 9 and lst[0]["id"] == jid, "lijst eerdere taken")
+    check(len(lst) >= 10 and lst[0]["id"] == jid, f"lijst eerdere taken ({len(lst)})")
     html = (ROOT / "ui/fh6-autoaudio.html").read_text()
     check("/api/autoaudio/start" in html and "I18N.add" in html, "pagina NL/EN")
     check("fh6-autoaudio.html" in (ROOT / "ui/fh6.html").read_text()

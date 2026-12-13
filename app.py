@@ -217,7 +217,9 @@ def health():
 
 @app.get("/api/plugins")
 def plugins():
-    return [{k: getattr(p, k) for k in ("ID", "NAME", "OPS")} for p in C.plugins]
+    # niet elke plugin heeft OPS/NAME (bv. audio_workbench): nooit een 500 om een ontbrekend attribuut
+    return [{"ID": getattr(p, "ID", p.__name__.rsplit(".", 1)[-1]), "NAME": getattr(p, "NAME", getattr(p, "ID", "")),
+             "OPS": getattr(p, "OPS", [])} for p in C.plugins]
 
 
 @app.post("/api/uploads")

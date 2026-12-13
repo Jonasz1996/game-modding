@@ -3,7 +3,7 @@
 Stappen (achtergrondtaak, voortgang via /api/autoaudio/jobs/{id}):
   1. auto     — autogegevens uit de game-index; de lokale AI (optioneel) maakt er de echte auto/motor en
                 zoekopdrachten van (bv. TOY_SupraRZHE_98 -> "Toyota Supra MK4 RZ 2JZ-GTE"). Zonder AI: regels.
-  2. zoeken   — YouTube; video's van 1-10 min; AI (optioneel) beoordeelt de titels (stock/getuned/onboard/muziek),
+  2. zoeken   — YouTube; video's van 1-15 min; AI (optioneel) beoordeelt de titels (stock/getuned/onboard/muziek),
                 anders trefwoordregels. Max. 3 video's verder.
   3. ophalen  — downloaden + opnamescore (bestaande RPM-analyse) per video.
   4. knippen  — beste Idle/Acc/Dec over alle video's; Acc/Dec alleen als genoeg cycli bruikbaar zijn (anders het
@@ -45,7 +45,7 @@ NAME = "Automatische audiomod"
 OPS = []
 
 MAX_VIDEOS = 3
-MIN_DUR, MAX_DUR = 60, 10 * 60      # langer: de opnamescore heeft dan >1,6 GB RAM nodig (CT 130 heeft 2 GB)
+MIN_DUR, MAX_DUR = 60, 15 * 60      # langer: de opnamescore heeft dan te veel RAM nodig (CT 130 heeft 4 GB)
 MIN_USABLE = 8          # minimaal aantal bruikbare cycli voor een Acc/Dec-stuk
 MAX_EXTRA = 3
 LEVELS = ["Stock", "Street", "Sport"]
@@ -109,15 +109,67 @@ def wish_en(wish):
     return " ".join(out)
 
 
+# Hoofdletterwoorden die YouTube-titels wel gebruiken; andere (RZHE, SRZ, ...) zijn meestal interne trim-/chassiscodes.
+KEEP_CAPS = {"GT", "GTR", "GTS", "GTI", "GTO", "GTV", "RS", "RSR", "SS", "SL", "SLS", "SLR", "AMG", "NSX", "STI", "WRX",
+             "SRT", "SVR", "SVJ", "TT", "TTS", "TTRS", "GTA", "LP", "SV", "CSL", "CS", "MX", "RX", "RZ", "XJ", "XK",
+             "DB", "SF", "SLC", "GLE", "SUV", "TRD", "NISMO", "JCW", "TYPE", "ST", "POV", "LFA", "GTE", "JDM", "AWD", "RWD", "RS3", "RS4", "RS6", "Z", "M"}
+WISH_STOP = {"met", "de", "het", "een", "en", "van", "voor", "zonder", "graag", "geluid", "motor", "auto", "versie",
+             "of", "die", "dat", "is", "als", "wil", "ik", "niet", "geen", "op", "in", "the", "with", "and", "sound",
+             "engine", "car", "please", "a", "an", "of", "for", "no"}
+
+
+MAKE_CAPS = {"BMW", "MINI", "AMC", "KTM", "RUF", "TVR", "GMC", "VW", "DS", "MG", "BAC", "AC", "SSC", "HSV", "FPV",
+             "JDM", "VUHL", "MCLAREN", "RAM", "GMA", "ATS", "RJ"}
+
+
+def simplify_name(name, keep=()):
+    """'Toyota Supra RZHE 1998' -> 'Toyota Supra 1998': trimcodes van de game (alleen hoofdletters, geen cijfers,
+    niet in KEEP_CAPS) eruit, want YouTube-titels gebruiken ze niet. Het eerste woord (merk) blijft altijd."""
+    keep = {k.upper() for k in keep}
+    ws = name.split()
+    words = ws[:1] + [w for w in ws[1:] if not (re.fullmatch(r"[A-Z]{3,6}", w) and w not in KEEP_CAPS
+                                                  and w not in MAKE_CAPS and w not in keep)]
+    return " ".join(words) or name
+
+
+def wish_terms(wish):
+    """Namen/codes uit een vrije wens ('Supra MK4 (A80) met 2JZ-GTE' -> ['Supra', 'MK4', 'A80', '2JZ-GTE']):
+    woorden met een hoofdletter of cijfer, zonder Nederlandse vulwoorden. Gewone Nederlandse woorden gaan via wish_en."""
+    out = []
+    for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9-]*", wish or ""):
+        if w.lower() in WISH_STOP or w.lower() in WISH_EN or len(w) < 2:
+            continue
+        if (re.search(r"\d", w) or w[0].isupper()) and w not in out:
+            out.append(w)
+    return out[:6]
+
+
 def rule_queries(make, name, wish=""):
-    base = re.sub(r"\b(19|20)\d\d\b", "", name).strip()
+    base = re.sub(r"\b(19|20)\d\d\b", "", simplify_name(name)).strip()
     year = (re.search(r"\b(19|20)\d\d\b", name) or [""])[0]
     w = wish_en(wish)
     q = [f"{base} {year} stock exhaust sound acceleration".replace("  ", " "),
          f"{base} cold start revving", f"{base} onboard POV"]
     if w and w != "stock":
         q.insert(1, f"{base} {w} exhaust"[:100])
-    return q[:3]
+    ids = [t for t in wish_terms(wish) if t.lower() not in base.lower()]
+    if ids:  # de wens noemt generatie/motor: die zoekopdracht eerst
+        q.insert(0, f"{make} {' '.join(t for t in wish_terms(wish) if t.lower() not in make.lower())} exhaust sound"[:100])
+    return q[:4] if ids else q[:3]
+
+
+def fallback_queries(make, name, model=""):
+    """Als niets bruikbaars gevonden is: steeds eenvoudiger zoeken."""
+    base = re.sub(r"\b(19|20)\d\d\b", "", simplify_name(name)).strip()
+    year = (re.search(r"\b(19|20)\d\d\b", name) or [""])[0]
+    words = base.split()
+    out = []
+    if model and model.lower() != name.lower():
+        out.append(f"{model} exhaust sound")
+    out += [f"{base} {year} exhaust sound".replace("  ", " "), f"{base} sound"]
+    if len(words) > 2:
+        out.append(f"{' '.join(words[:2])} {year} sound".replace("  ", " "))
+    return list(dict.fromkeys(q.strip() for q in out))
 
 
 def title_score(r, make_words, wish="", year=None):
@@ -146,6 +198,9 @@ def title_score(r, make_words, wish="", year=None):
     w = wish_en(wish)
     if w and any(x in t for x in w.split()):
         s += 0.5
+    ids = [x.lower() for x in wish_terms(wish)]
+    if ids:  # generatie/motor uit de wens in de titel (MK4, A80, 2JZ)
+        s += min(2.0, 1.0 * sum(x in t for x in ids))
     return max(0.0, min(10.0, s))
 
 
@@ -257,7 +312,11 @@ def ai_car(ask, info, wish):
             "na/turbo/biturbo/supercharged/electric, \"queries\": [3 YouTube search strings for a STOCK car: make, "
             "model, engine, and words like exhaust, acceleration, onboard, cold start], \"avoid\": [words that mark "
             "tuned or wrong videos]}. The bank names and burble/backfire presets hint at layout and origin; "
-            "a bank name like I6TC = inline-6 turbo, V8NM = V8 naturally aspirated, RST = recorded sound.")
+            "a bank name like I6TC = inline-6 turbo, V8NM = V8 naturally aspirated, RST = recorded sound. "
+            "name_from_code often contains an internal game trim/chassis code (e.g. RZHE, SRZ) that YouTube titles "
+            "never use: leave such codes OUT of the queries and use the name people search for, with generation and "
+            "engine (e.g. TOY_SupraRZHE_98 -> 'Toyota Supra MK4 A80 2JZ-GTE'). Keep each query short (3-7 words). "
+            "If a wish is given, it names the wanted version: follow it.")
     user = json.dumps({"code": info["code"], "name_from_code": info["name"], "year": info.get("year"),
                        "banks": info.get("banks"), "props": info.get("props"), "wish": wish}, ensure_ascii=False)
     j = llm_json(ask, sys_, user)
@@ -288,11 +347,29 @@ def ai_rank(ask, model, results, wish):
 def ai_summary(ask, facts):
     sys_ = ("Write a short summary of an automatically built engine sound mod for the user. Answer ONLY with JSON: "
             "{\"nl\": 2-4 Dutch sentences, \"en\": the same in English}. Mention the recording used, what is good and "
-            "the weak point (rpm range or loops corrected), and that installing is one click in FH6 Audio → Install.")
-    j = llm_json(ask, sys_, json.dumps(facts, ensure_ascii=False)[:6000])
+            "the weak point (rpm range or loops corrected), and that installing is one click in FH6 Audio → Install. "
+            "Use ONLY the facts given: no horsepower, exhaust brands, history, sound character or numbers that are "
+            "not in the facts. When unsure, leave it out.")
+    raw = json.dumps(facts, ensure_ascii=False)
+    j = llm_json(ask, sys_, raw[:6000])
     if not isinstance(j, dict) or not j.get("nl"):
         raise ValueError("geen samenvatting")
-    return {"nl": str(j["nl"])[:900], "en": str(j.get("en") or "")[:900]}
+    out = {"nl": str(j["nl"])[:900], "en": str(j.get("en") or "")[:900]}
+    bad = invented_numbers(out["nl"] + " " + out["en"], raw)
+    if bad:
+        raise ValueError("samenvatting noemde getallen die niet in de gegevens staan (" + ", ".join(bad[:3]) + ")")
+    return out
+
+
+def invented_numbers(text, facts_raw):
+    """Getallen (2+ cijfers) in de AI-tekst die nergens in de gegevens staan = verzonnen."""
+    known = set(re.findall(r"\d+", facts_raw))
+    for f in re.findall(r"\d+(?:\.\d+)?", facts_raw):  # ook afgeronde waarden (12.4 -> 12)
+        try:
+            known.add(str(round(float(f))))
+        except ValueError:
+            pass
+    return [n for n in dict.fromkeys(re.findall(r"\d{2,}", text.replace(".", "").replace(",", ""))) if n not in known]
 
 
 def template_summary(f):
@@ -433,7 +510,12 @@ def register(app, C):
             model = str(aic.get("model") or name)[:80]
             mw = [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9-]+", make)] or [make.lower()]
             mw += [a for w in list(mw) for a in MAKE_ALIAS.get(w, [])]
-            queries = [q for q in (aic.get("queries") or []) if isinstance(q, str) and any(w in q.lower() for w in mw)][:3]
+            queries = [simplify_name(q.strip(), mw) for q in (aic.get("queries") or [])
+                       if isinstance(q, str) and any(w in q.lower() for w in mw)][:3]
+            if queries and wish_terms(j["wish"]):  # wens telt ook mee als de AI zoekopdrachten gaf
+                rq = rule_queries(make, name, j["wish"])[0]
+                if rq.lower() not in (q.lower() for q in queries):
+                    queries = [rq] + queries[:3]
             if not queries:
                 queries = rule_queries(make, name, j["wish"])
             try:
@@ -445,6 +527,7 @@ def register(app, C):
             cyl = cyl or 8
             j["car"] = {"code": code, "name": name, "model": model, "engine": str(aic.get("engine") or "")[:80],
                         "cyl": cyl, "banks": banks, "queries": queries}
+            sname = model if aic.get("model") else simplify_name(name)   # zoeknaam zonder trimcode (RZHE e.d.)
             engine_type = "diesel" if str(car.get("fuel") or "").upper().startswith("D") else "petrol"
             step("auto", f"{model} · {cyl} cilinders · zoekt: " + " | ".join(queries),
                  f"{model} · {cyl} cylinders · searching: " + " | ".join(queries), done=True)
@@ -476,20 +559,33 @@ def register(app, C):
                 step("ophalen", f"{len(scores)} opname(s) gescoord", f"{len(scores)} recording(s) scored", done=True)
             else:
                 # 2. zoeken -----------------------------------------------------
-                seen, results = set(), []
-                for q in queries:
-                    try:
-                        res = yt(q=q, n=10).get("results") or []
-                    except HTTPException as e:
-                        step("zoeken", f"zoeken '{q}' mislukt: {e.detail}", f"search '{q}' failed: {e.detail}")
-                        continue
-                    for r in res:
-                        if r["id"] not in seen:
-                            seen.add(r["id"])
-                            results.append(r)
-                results = [r for r in results if not r.get("dur") or MIN_DUR <= r["dur"] <= MAX_DUR]
+                seen, results, tried = set(), [], set()
+
+                def search(qs):
+                    for q in qs:
+                        if q.lower() in tried:
+                            continue
+                        tried.add(q.lower())
+                        try:
+                            res = yt(q=q, n=10).get("results") or []
+                        except HTTPException as e:
+                            step("zoeken", f"zoeken '{q}' mislukt: {e.detail}", f"search '{q}' failed: {e.detail}")
+                            continue
+                        for r in res:
+                            if r["id"] not in seen and (not r.get("dur") or MIN_DUR <= r["dur"] <= MAX_DUR):
+                                seen.add(r["id"])
+                                results.append(r)
+
+                search(queries)
+                if not any(title_score(r, mw, j["wish"], year) >= 3 for r in results):
+                    fb = fallback_queries(make, name, model)
+                    step("zoeken", "niets bruikbaars gevonden, eenvoudiger zoeken: " + " | ".join(fb),
+                         "nothing usable found, simpler search: " + " | ".join(fb))
+                    search(fb)
+                    j["car"]["queries"] = queries + [q for q in fb if q.lower() in tried]
                 if not results:
-                    raise HTTPException(404, "geen bruikbare video's gevonden (1-10 min)")
+                    raise HTTPException(404, "geen bruikbare video's gevonden (1-15 min), ook niet met eenvoudiger "
+                                             "zoektermen: geef bij 'wens' de gangbare naam (bv. 'Supra MK4 A80 2JZ-GTE')")
                 for r in results:
                     r["rule"] = title_score(r, mw, j["wish"], year)
                 results.sort(key=lambda r: -r["rule"])
@@ -504,6 +600,7 @@ def register(app, C):
                                for r in results[:10]]
                 step("zoeken", f"{len(results)} video's, gekozen: " + " | ".join((r.get('title') or '')[:50] for r in pick),
                      f"{len(results)} videos, picked: " + " | ".join((r.get('title') or '')[:50] for r in pick), done=True)
+
 
                 # 3. ophalen + score -------------------------------------------
                 scores = []
@@ -565,7 +662,7 @@ def register(app, C):
                 acc_all = [chosen["Acc"]["main"]] + chosen["Acc"]["extra"]
                 top = max(float(c["rpm_end"] or 0) for c in acc_all)
                 hi_cands = []
-                for hq in (f"{model} dyno pull", f"{model} autobahn"):
+                for hq in (f"{sname} dyno pull", f"{sname} autobahn"):
                     try:
                         res = [r for r in (yt(q=hq, n=8).get("results") or [])
                                if not r.get("dur") or MIN_DUR <= r["dur"] <= MAX_DUR]
@@ -621,7 +718,7 @@ def register(app, C):
             idle_cands = list(cands["Idle"][:4])
             if j["opts"]["cold_start"]:
                 cold = []
-                cq = f"{model} cold start"
+                cq = f"{sname} cold start"
                 try:
                     res = [r for r in (yt(q=cq, n=10).get("results") or []) if is_cold_title(r.get("title"))
                            and (not r.get("dur") or COLD_MIN_DUR <= r["dur"] <= MAX_DUR)]

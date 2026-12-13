@@ -383,11 +383,14 @@ def register(app, C, carindex, fsmod):
             raise fs_error(e)
 
     # ---------------------------------------------------------- scan
-    def build_record(code, tree, rel, fs):
-        txt = fs.read_bytes(rel).decode("utf-8-sig", errors="replace")
+    def build_record(code, tree, rel, fs, size=None):
+        raw = fs.read_bytes(rel)
+        txt = raw.decode("utf-8-sig", errors="replace")
         p = carindex.parse_car_xml(txt)
         make, _, rest = code.partition("_")
         car = {"code": code, "make_code": make, "model_code": rest, "source": tree, "xml_rel": rel,
+               # webronde 3 punt 6: grootte zoals in de maplijst, zodat /api/cars/refresh wijzigingen ziet zonder te lezen
+               "xml_size": size if size is not None else len(raw),
                "rst_mod": p["rst"], "rpm_scalar": p.get("rpm_scalar", {}).get("Stock", ""), "props": p["props"]}
         parts = {}
         for ch in CHANNELS:
@@ -427,7 +430,7 @@ def register(app, C, carindex, fsmod):
                 if d:
                     for e in fs.listdir(d):
                         if not e.is_dir and e.name.endswith("-Engine.xml"):
-                            xmls[e.name[:-len("-Engine.xml")]] = (tree, f"{d}/{e.name}")
+                            xmls[e.name[:-len("-Engine.xml")]] = (tree, f"{d}/{e.name}", e.size)
             for tree in TREES:
                 d = dirs[tree]["engsynth"]
                 if not d:
@@ -441,9 +444,9 @@ def register(app, C, carindex, fsmod):
             with lock:
                 SCAN.update(total=len(xmls), done=0, message="auto-xml's lezen")
             cars, errs = [], []
-            for i, (code, (tree, rel)) in enumerate(sorted(xmls.items())):
+            for i, (code, (tree, rel, size)) in enumerate(sorted(xmls.items())):
                 try:
-                    cars.append(build_record(code, tree, rel, fs))
+                    cars.append(build_record(code, tree, rel, fs, size))
                 except Exception as e:
                     errs.append(f"{code}: {type(e).__name__}: {str(e)[:120]}")
                 with lock:
@@ -908,6 +911,7 @@ def register(app, C, carindex, fsmod):
                     changed = True
                     break
         if changed:
+            d["updated"] = time.time()  # webronde 3: 'bijgewerkt' naast 'gescand' tonen
             with lock:
                 tmp = IDX_FILE.with_suffix(".tmp")
                 tmp.write_text(json.dumps(d))
@@ -915,6 +919,71 @@ def register(app, C, carindex, fsmod):
         return changed
 
     C.reindex_paths = reindex_paths
+    refresh_lock = threading.Lock()
+
+    def refresh_index(fs):
+        """Webronde 3 punt 6: snelle controle zonder volledige scan. Twee maplijsten (mediapc ModularCars en
+        EngineSynth) tegen de autolijst: auto-xml's en motorbestanden die erbij kwamen, verdwenen of een andere
+        grootte hebben (installaties, Vortex, met de hand) worden opnieuw gelezen via reindex_paths."""
+        try:
+            d = json.loads(IDX_FILE.read_text())
+        except (OSError, ValueError):
+            raise HTTPException(404, "nog geen autolijst: klik eerst op 'Scan autolijst'")
+        now = {}
+        mc = fs.find("mediapc/Audio/ModularCars")
+        for e in fs.listdir(mc) if mc else []:
+            if not e.is_dir and e.name.endswith("-Engine.xml"):
+                now[e.name[:-len("-Engine.xml")].lower()] = (f"{mc}/{e.name}", e.size)
+        cars_rels = []
+        for c in d.get("cars") or []:
+            code = str(c.get("code") or "")
+            got = now.get(code.lower())
+            if c.get("source") == "mediapc":
+                if not got:  # niet meer in mediapc: de auto gebruikt weer de media-versie
+                    cars_rels.append(f"mediapc/Audio/ModularCars/{code}-Engine.xml")
+                elif c.get("xml_size") != got[1]:
+                    cars_rels.append(got[0])
+            elif got:
+                cars_rels.append(got[0])
+        eng_rels = []
+        eng = d.get("engsynth") or {}
+        have = {}
+        es = fs.find("mediapc/Audio/EngineSynth")
+        for e in fs.listdir(es) if es else []:
+            low = e.name.lower()
+            if not e.is_dir and low.endswith((".zip", ".xml")):
+                have[(low[:-4], low[-3:])] = (f"{es}/{e.name}", e.size)
+        for (key, ext), (rel, size) in have.items():
+            if ((((eng.get(key) or {}).get(ext)) or {}).get("mediapc") or {}).get("size") != size:
+                eng_rels.append(rel)
+        for key, ent in eng.items():
+            for ext in ("zip", "xml"):
+                if "mediapc" in (ent.get(ext) or {}) and (key, ext) not in have:
+                    eng_rels.append(f"mediapc/Audio/EngineSynth/{ent.get('name') or key}.{ext}")
+        if cars_rels or eng_rels:
+            reindex_paths(fs, cars_rels + eng_rels)
+        return {"changed_cars": len(cars_rels), "changed_files": len(eng_rels), "checked": time.time(),
+                "mediapc_cars": len(now)}
+
+    @app.post("/api/cars/refresh")
+    def cars_refresh():
+        if not IDX_FILE.is_file():
+            raise HTTPException(404, "nog geen autolijst: klik eerst op 'Scan autolijst'")
+        with lock:
+            if SCAN["state"] == "running":
+                return {"skipped": True, "changed_cars": 0, "changed_files": 0}
+        if not refresh_lock.acquire(blocking=False):
+            return {"skipped": True, "changed_cars": 0, "changed_files": 0}
+        try:
+            fs = game_fs()
+            try:
+                return refresh_index(fs)
+            except HTTPException:
+                raise
+            except Exception as e:
+                raise fs_error(e)
+        finally:
+            refresh_lock.release()
 
     @app.post("/api/game/install")
     def game_install(body: dict):
