@@ -708,7 +708,7 @@ def register(app, C):
                 raise ValueError("motortype moet petrol, diesel of highrev zijn")
             if not 1 <= cyl <= 16:
                 raise ValueError("cilinders moet tussen 1 en 16 liggen")
-            if method != "new":
+            if method not in ("new", "blip"):
                 raise ValueError("de score werkt alleen met de nieuwe herkenning")
             rpm_max = A.rpm_max_arg(body.get("rpm_max"))
             octave = body.get("octave") or "auto"
