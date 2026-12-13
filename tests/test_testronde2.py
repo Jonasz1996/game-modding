@@ -164,5 +164,17 @@ try:
 finally:
     modlab.C.cars_export_for_base = old_export
 
+# ---------------------------------------------------------------- R3-8: vastgelopen jobs na een herstart
+modlab.C.newjob("0123456789ab", "audio_workbench", "workbench-build", ["X"])
+(TMP / "data" / "jobs" / "0123456789ab").mkdir(parents=True, exist_ok=True)
+modlab.C.newjob("ba9876543210", "audio_workbench", "workbench-build", ["Y"])
+modlab.C.setstatus("ba9876543210", "done", 0)
+got = modlab.mark_orphaned_jobs()
+js = {j["id"]: j for j in client.get("/api/jobs").json()}
+check("R3-8: queued-job na herstart -> onderbroken", "0123456789ab" in got and js["0123456789ab"]["status"] == "interrupted",
+      str(js.get("0123456789ab")))
+check("R3-8: afgeronde job blijft klaar", js["ba9876543210"]["status"] == "done")
+check("R3-8: log meldt de herstart", "onderbroken" in (TMP / "data" / "jobs" / "0123456789ab" / "log.txt").read_text())
+
 print("\n" + ("Alles OK" if not fails else f"{len(fails)} FOUT: {fails}"))
 sys.exit(1 if fails else 0)

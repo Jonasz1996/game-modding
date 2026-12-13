@@ -73,12 +73,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   check('U8: Eng/Exh/Int aangevinkt', JSON.stringify(res.boxes) === JSON.stringify(['Eng', 'Exh', 'Int']), JSON.stringify(res));
   check('U8: melding noemt referentie', /Referentie: G_V8_Tst_Eng/.test(res.msg || ''), res.msg);
 
+  check('R3-8: datum in NL (dag eerst)', await page.evaluate(() => /^13\/12\/2026/.test(I18N.date(Date.UTC(2026, 11, 13, 15, 5) / 1000))));
   // EN: nieuwe teksten vertaald
   await page.evaluate(() => I18N.set('en'));
   await page.evaluate(() => pollJob('abcabcabcabc'));
   await page.waitForFunction(() => /Done · build/.test(document.getElementById('buildState').textContent), null, { timeout: 5000 }).catch(() => {});
   const en = await page.evaluate(() => ({ bs: document.getElementById('buildState').textContent, btn: document.querySelector('button[data-rec-unused]').textContent, bulk: document.querySelector('button[data-rec-delunused]').textContent }));
   check('EN: eindstatus en knoppen vertaald', /Done · build .* finished after/.test(en.bs) && /You can now compare or install/.test(en.bs) && en.btn === 'Use anyway' && /Remove all unused recordings/.test(en.bulk), JSON.stringify(en));
+  check('R3-8: datum in EN (dag eerst, geen VS-formaat)', await page.evaluate(() => /^13\/12\/2026/.test(I18N.date(Date.UTC(2026, 11, 13, 15, 5) / 1000))));
+  await page.request.post(URL + '/api/jobs', { data: { plugin: 'fh6_audio', op: 'inspect', params: { zip: path } } });
+  const home = await ctx.newPage();
+  await home.goto(URL + '/');
+  await home.waitForFunction(() => /\d{4}/.test(document.getElementById('jobs').textContent), null, { timeout: 8000 }).catch(() => {});
+  const jt = await home.evaluate(() => document.getElementById('jobs').textContent);
+  check('R3-8: startpagina toont datum dag-eerst', /\d{2}\/\d{2}\/\d{4}/.test(jt) && !/(AM|PM)/.test(jt), jt.slice(0, 160));
   check('geen JavaScript-fouten op de pagina', !errors.length, errors.join(' | '));
   await browser.close();
   console.log(fails.length ? fails.length + ' FOUT: ' + fails.join(', ') : 'Alles OK');

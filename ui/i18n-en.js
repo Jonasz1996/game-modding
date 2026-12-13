@@ -967,5 +967,6 @@ I18N.phrases({
 "Niet gelukt": "Failed",
 "Geen Motor-, Uitlaat- of Inlaatonderdeel gevonden voor": "No Engine, Exhaust or Intake part found for",
 "van de server, laatst bewaard": "from the server, last saved",
-"Dit geldt ook voor je andere toestellen": "This also applies to your other devices"
+"Dit geldt ook voor je andere toestellen": "This also applies to your other devices",
+"onderbroken (server herstart) na": "interrupted (server restarted) after"
 });

@@ -36,6 +36,12 @@
       this.lang = l; localStorage.setItem('modlab-lang', l); this.apply(); this.cbs.forEach(f => { try { f(l); } catch (e) { console.error(e); } });
     },
     onchange(f) { this.cbs.push(f); },
+    // datum/tijd in de paginataal (NL: 13-12-2026 16:05, EN: 13/12/2026, 16:05); t = seconden, milliseconden of Date
+    date(t, opts) {
+      const d = t instanceof Date ? t : new Date(+t < 1e11 ? +t * 1000 : +t);
+      if (isNaN(d)) return '';
+      return d.toLocaleString(this.lang === 'en' ? 'en-GB' : 'nl-BE', opts || { dateStyle: 'short', timeStyle: 'short' });
+    },
     switcher() {
       return `<span class="i18n-sw"><button data-lang="nl" onclick="I18N.set('nl')">NL</button><button data-lang="en" onclick="I18N.set('en')">EN</button></span>`;
     },
