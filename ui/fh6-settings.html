@@ -323,7 +323,9 @@ function renderFile(k){
   // algemene namen ('Aan', 'Intensiteit') krijgen het element erbij, zodat duidelijk is waarover het gaat
   const owner=(p.length?p[p.length-1]:last).replace(/^\w+\[|\]$/g,'').split('.').pop();
   const ctx=!last.startsWith('property[')&&last.includes('[')?last.slice(last.indexOf('[')+1,-1):'';
-  const lab=ctx?`${label}: ${ctx}`:GENERIC.test(label)?`${label} — ${owner}`:label;
+  const num=(x.path.slice().reverse().find(s=>/ #\d+$/.test(s))||'').match(/#\d+$/);
+  let lab=ctx?`${label}: ${ctx}`:GENERIC.test(label)?`${label} — ${owner}`:label;
+  if(num)lab+=` (${num[0]})`;
   h.push(row(k,x,lab,help,tech,i,false,withOrig));n++;
  }
  h.push('</tbody></table>');

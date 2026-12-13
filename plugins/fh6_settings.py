@@ -86,7 +86,7 @@ def _label(tag, attrs):
 def scan(text: str):
     """Alle bewerkbare attributen: [{key, path, tag, attr, value, kind, line, section}].
     key = '<elementnummer>.<attribuutnummer>' en blijft gelijk zolang de structuur niet verandert."""
-    fields, stack, n, section = [], [], 0, ""
+    fields, stack, n, section, top = [], [], 0, "", {}
     for m in TOKEN.finditer(text):
         if m.group("comment") is not None:
             c = " ".join(m.group("comment").split())
@@ -107,6 +107,10 @@ def scan(text: str):
             g = 2 if am.group(2) is not None else 3
             attrs.append((am.group(1), am.group(g), a0 + am.start(g), a0 + am.end(g)))
         label = _label(tag, attrs)
+        if label == tag and tag in ("element", "Element", "item", "Item", "Level", "level"):
+            cnt = stack[-1][2] if stack else top
+            cnt[tag] = cnt.get(tag, 0) + 1
+            label = f"{tag} #{cnt[tag]}"  # lijsten (bv. schaduwcascades) nummeren
         path = [s[1] for s in stack] + [label]
         line = text.count("\n", 0, m.start()) + 1
         for ai, (a, v, s, e) in enumerate(attrs):
@@ -115,7 +119,7 @@ def scan(text: str):
             fields.append({"key": f"{n}.{ai}", "path": path, "tag": tag, "attr": a, "value": v,
                            "kind": kind_of(v), "line": line, "section": section, "span": (s, e)})
         if not m.group("self"):
-            stack.append((tag, label))
+            stack.append((tag, label, {}))
         n += 1
     return fields
 

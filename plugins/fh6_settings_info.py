@@ -107,6 +107,28 @@ FILES = {
     "ocean.xml": ("water", "De zee.", "The sea."),
     "oceansettings.xml": ("water", "Golven en kleur van de zee.", "Waves and colour of the sea."),
     "puddledetector.xml": ("water", "Plassen op de weg.", "Puddles on the road."),
+    "presentation.xml": ("detail", "Algemene beeldopbouw: regen en opspattend water, natte wegen, wind in bomen, "
+                                   "texturgeheugen en dynamische resolutie.",
+                         "General presentation: rain and water spray, wet roads, wind in trees, texture memory and "
+                         "dynamic resolution."),
+    "gamedriveneffects.xml": ("beeld", "Effecten die de game aanstuurt, zoals regen op het scherm en hoe snel die "
+                                       "opdroogt.", "Game-driven effects such as rain on the screen and how fast it dries."),
+    "sss.xml": ("licht", "Subsurface scattering: licht dat door huid en bladeren schijnt.",
+                "Subsurface scattering: light shining through skin and leaves."),
+    "materialidproperties.xml": ("techniek", "Eigenschappen per materiaal.", "Properties per material."),
+    "materialsystemutil.xml": ("techniek", "Hulpinstellingen voor materialen.", "Material helper settings."),
+    "renderingapi.xml": ("techniek", "Instellingen van de grafische API.", "Graphics API settings."),
+    "renderdatabase.xml": ("techniek", "Renderdatabase.", "Render database."),
+    "renderdatabasetools.xml": ("techniek", "Hulpmiddelen voor de renderdatabase (ontwikkelaars).",
+                                "Render database tools (developers)."),
+    "renderdatatest.xml": ("techniek", "Testinstellingen (ontwikkelaars).", "Test settings (developers)."),
+    "earlydepthprocessor.xml": ("techniek", "Vroege dieptestap (prestaties).", "Early depth pass (performance)."),
+    "assettypes.xml": ("techniek", "Soorten objecten.", "Asset types."),
+    "decalmanager.xml": ("detail", "Stickers en sporen op de weg.", "Decals and marks on the road."),
+    "globalrenderpaths.xml": ("techniek", "Renderpaden.", "Render paths."),
+    "gameparticlesparameters.xml": ("detail", "Algemene deeltjesparameters.", "General particle parameters."),
+    "optimisationzones.xml": ("techniek", "Zones met extra optimalisatie.", "Zones with extra optimisation."),
+    "partitioning.xml": ("techniek", "Opdeling van de wereld (prestaties).", "World partitioning (performance)."),
     "frame.xml": ("techniek", "Volgorde van de renderstappen per beeld. Alleen aanpassen als je weet wat je doet.",
                   "Order of the render passes per frame. Only change if you know what you are doing."),
     "renderinit.xml": ("techniek", "Geheugenreservering van de GPU bij het starten.", "GPU memory allocation at start-up."),
@@ -395,3 +417,249 @@ def mod_notes(text):
         if re.search(r"made by|tweak|base:|mod\b", c, re.I) and len(c) < 300:
             out.append(c)
     return out[:5]
+
+
+# =====================================================================================================
+# Aanvulling 13-12: de overige Rendering-bestanden uit mediapc (talya1412-mod en eigen tweaks)
+# =====================================================================================================
+SETTINGS.update({
+    # ---------------------------------------------------------- CarRendering
+    "carrendering.xml:DriverCullDistance": S("Bestuurder zichtbaar tot", "Driver visible up to", "Tot hoeveel meter je de "
+        "bestuurder in andere auto's ziet.", "Distance in metres at which drivers in other cars are drawn.", 0, 200),
+    "carrendering.xml:GlossScaleAmount": S("Glans van de lak", "Paint gloss", "Hoe glanzend de lak is. Lager = "
+        "matter.", "How glossy the paint is. Lower = more matte.", 0, 1),
+    "carrendering.xml:DisableCarDamage": S("Schade uit", "Disable damage", "true = auto's krijgen geen zichtbare "
+        "schade.", "true = cars show no visual damage."),
+    "carrendering.xml:DisableWindshieldRain": S("Geen regen op voorruit", "No rain on windshield",
+        "true = geen regendruppels op de voorruit in de cockpit.", "true = no rain drops on the windshield in cockpit."),
+    "carrendering.xml:DisableWindshieldReflection": S("Geen voorruitreflectie", "No windshield reflection",
+        "true = geen spiegeling van het dashboard in de voorruit.", "true = no dashboard reflection in the windshield."),
+    "carrendering.xml:ForcePristineCar": S("Altijd schone auto", "Always pristine car", "true = je auto wordt nooit "
+        "vuil of beschadigd.", "true = your car never gets dirty or damaged."),
+    "carrendering.xml:WindshieldRefractionEnabled": S("Voorruit-breking", "Windshield refraction", "Lichte vervorming "
+        "door het glas van de voorruit. De mod zet dit uit voor een helder cockpitbeeld.", "Slight distortion through "
+        "the windshield glass. The mod turns it off for a clear cockpit view."),
+    "carrendering.xml:HeadlightRefractionEnabled": S("Koplamp-breking", "Headlight refraction", "Lichtbreking in het "
+        "glas van de koplampen.", "Light refraction in the headlight glass.", simple=False),
+    "carrendering.xml:AllowShadowCastingForNonPlayerCarLights": S("Schaduw van andermans koplampen",
+        "Shadows from other cars' lights", "Koplampen van andere auto's werpen ook schaduw. Mooier, iets zwaarder.",
+        "Other cars' headlights also cast shadows. Nicer, slightly heavier."),
+    "MaxDustThicknessPercentageFront": S("Max. stof voorkant", "Max dust front", "Hoe vuil de voorkant maximaal wordt "
+        "(0 tot 1).", "How dirty the front can get (0 to 1).", 0, 1),
+    "MaxDustThicknessPercentageBottom": S("Max. stof onderkant", "Max dust bottom", "Hoe vuil de onderkant maximaal "
+        "wordt (0 tot 1).", "How dirty the bottom can get (0 to 1).", 0, 1),
+    # ---------------------------------------------------------- GI
+    "FoliageIndirectScale": S("Indirect licht op bladeren", "Indirect light on foliage", "Hoe sterk bomen en struiken "
+        "terugkaatsend licht krijgen.", "How much bounced light trees and bushes receive.", 0, 2),
+    "FoliageGIScale": S("Belichting bladeren", "Foliage lighting", "Algemene lichtsterkte op begroeiing.",
+                        "Overall light level on vegetation.", 0, 2),
+    "CarSpecAOIntensity": S("Schaduw in de lak", "Shadowing in paint", "Hoe donker de reflecties in hoeken en "
+        "naden van de auto zijn. Lager = zachter.", "How dark reflections are in the car's corners and seams. "
+        "Lower = softer.", 0, 1.5),
+    "SnowReflection": S("Reflectie van sneeuw", "Snow reflection", "Hoeveel licht sneeuw terugkaatst.",
+                        "How much light snow reflects.", 0, 1),
+    "FoamReflection": S("Reflectie van schuim", "Foam reflection", "Hoeveel licht schuim op water terugkaatst.",
+                        "How much light foam on water reflects.", 0, 1),
+    "SkyContributionScale": S("Licht uit de lucht", "Sky light", "Hoeveel de lucht de wereld verlicht.",
+                              "How much the sky lights the world.", 0, 2),
+    "SkidLumScale": S("Helderheid remsporen", "Skid mark brightness", "Hoe licht of donker remsporen zijn.",
+                      "How light or dark skid marks are.", 0, 3),
+    "SkidAlphaScale": S("Zichtbaarheid remsporen", "Skid mark visibility", "Hoe duidelijk remsporen zijn.",
+                        "How visible skid marks are.", 0, 1.5),
+    # ---------------------------------------------------------- GroundReflection / Ocean / PuddleDetector
+    "groundreflection.xml:Resolution": S("Resolutie grondreflectie", "Ground reflection resolution", "Deler van de "
+        "resolutie: lager getal = scherpere reflectie op natte weg, zwaarder.", "Resolution divisor: lower number = "
+        "sharper reflection on wet road, heavier.", 1, 16),
+    "EnableBlur": S("Vervagen", "Blur", "Reflectie licht vervagen (natuurlijker).", "Slightly blur the reflection "
+                    "(more natural)."),
+    "MirrorReflectionScale": S("Sterkte waterreflectie", "Water reflection strength", "Hoe sterk de omgeving in het "
+        "water spiegelt.", "How strongly the surroundings mirror in the water.", 0, 3),
+    "WaterPrePassOpaqueAlpha": S("Doorzichtigheid water", "Water transparency", "Lager = helderder, doorzichtiger "
+        "water.", "Lower = clearer, more transparent water.", 0, 1),
+    "PuddleSlopeMultiply": S("Plassen op hellingen", "Puddles on slopes", "Hoe makkelijk plassen ontstaan op "
+        "schuine stukken.", "How easily puddles form on slopes.", 0, 1),
+    "RainMaskInfluence": S("Invloed regen op plassen", "Rain influence on puddles", "Hoe sterk regen de plassen "
+        "bepaalt.", "How strongly rain drives puddles.", 0, 1),
+    "puddledetector.xml:Height": S("Plashoogte", "Puddle height", "Hoe hoog plassen komen. Hoger = meer en grotere "
+        "plassen.", "How high puddles fill. Higher = more and bigger puddles.", 0, 1),
+    # ---------------------------------------------------------- Presentation
+    "StreamingPoolSizeMB": S("Texturgeheugen (MB)", "Texture memory (MB)", "Geheugen voor het streamen van texturen. "
+        "Hoger = minder wazige texturen, meer VRAM.", "Memory for texture streaming. Higher = fewer blurry textures, "
+        "more VRAM.", 512, 8192),
+    "RainEmissionScale_ExteriorDay": S("Regen overdag (buiten)", "Rain by day (outside)", "Hoeveel regendruppels "
+        "overdag in de buitencamera's.", "Amount of rain drops by day in outside cameras.", 0, 5),
+    "RainEmissionScale_ExteriorNight": S("Regen 's nachts (buiten)", "Rain at night (outside)", "Hoeveel "
+        "regendruppels 's nachts in de buitencamera's.", "Amount of rain drops at night in outside cameras.", 0, 5),
+    "RainEmissionScale_InteriorDay": S("Regen overdag (cockpit)", "Rain by day (cockpit)", "Hoeveel regen overdag in "
+        "de cockpit.", "Amount of rain by day in cockpit.", 0, 5),
+    "RainEmissionScale_InteriorNight": S("Regen 's nachts (cockpit)", "Rain at night (cockpit)", "Hoeveel regen 's "
+        "nachts in de cockpit.", "Amount of rain at night in cockpit.", 0, 5),
+    "WaterSplashEmissionScale_ExteriorDay": S("Opspattend water", "Water spray", "Hoeveel water opspat achter "
+        "banden.", "How much water sprays behind tyres.", 0, 8),
+    "WindIntensityScale_Trees": S("Wind in bomen", "Wind in trees", "Hoe sterk bomen bewegen in de wind.",
+                                  "How strongly trees move in the wind.", 0, 3),
+    "SimpleWetifyPBR_GlossScale": S("Glans natte weg", "Wet road gloss", "Hoe glanzend wegen worden als ze nat "
+        "zijn.", "How glossy roads get when wet.", 0, 10),
+    "DisableSkidMarks": S("Geen remsporen", "No skid marks", "true = geen remsporen op de weg.",
+                          "true = no skid marks on the road."),
+    "DisableWaterOnLensEffects": S("Geen water op lens", "No water on lens", "true = geen druppels op het scherm.",
+                                   "true = no drops on the screen."),
+    "AllowDynamicResolution": S("Dynamische resolutie", "Dynamic resolution", "De game mag de resolutie verlagen als "
+        "het zwaar wordt.", "The game may lower the resolution when it gets heavy."),
+    # ---------------------------------------------------------- Shadows
+    "EnableShadows": S("Schaduwen", "Shadows", "Alle schaduwen aan of uit.", "All shadows on or off."),
+    "EnableGameplayNightShadows": S("Schaduwen 's nachts", "Night shadows", "Schaduwen van koplampen en lampen 's "
+        "nachts.", "Shadows from headlights and lamps at night."),
+    "shadows.xml:NumLevels": S("Schaduwlagen (cascades)", "Shadow cascades", "Aantal schaduwlagen. Meer = scherpe "
+        "schaduwen verder weg.", "Number of shadow layers. More = sharp shadows further away.", 1, 6),
+    "shadows.xml:Radius": S("Schaduwbereik", "Shadow range", "Hoe ver de scherpe schaduwen reiken (meter).",
+                            "How far sharp shadows reach (metres).", 10, 200),
+    "shadows.xml:Resolution": S("Schaduwresolutie", "Shadow resolution", "Scherpte van de schaduwen (bv. "
+        "RESOLUTION_1536, RESOLUTION_2048).", "Shadow sharpness (e.g. RESOLUTION_1536, RESOLUTION_2048)."),
+    "shadows.xml:Mode": S("Schaduwfilter", "Shadow filter", "Hoe randen van schaduwen verzacht worden (bv. "
+        "PCF_16Tap).", "How shadow edges are softened (e.g. PCF_16Tap).", simple=False),
+    "MaxShadowedLights": S("Lampen met schaduw", "Lights with shadows", "Hoeveel lampen tegelijk schaduw werpen.",
+                           "How many lights cast shadows at once.", 0, 32),
+    "MaxShadowedLightDistance": S("Afstand lampschaduw", "Light shadow distance", "Tot hoe ver lampen schaduw werpen "
+        "(meter).", "How far lights cast shadows (metres).", 0, 500),
+    "EnableWind": S("Wind in schaduwen", "Wind in shadows", "Schaduwen van bomen bewegen mee met de wind.",
+                    "Tree shadows move with the wind."),
+    # ---------------------------------------------------------- SSS / Hair
+    "NoofSamples": S("Kwaliteit huid/bladeren", "Skin/foliage quality", "Aantal samples voor licht dat door huid en "
+        "bladeren schijnt.", "Samples for light shining through skin and leaves.", 5, 50),
+    "sss.xml:Width": S("Breedte doorschijnen", "Scattering width", "Hoe ver licht door huid en bladeren schijnt.",
+                       "How far light scatters through skin and leaves.", 0, 0.1),
+    # ---------------------------------------------------------- CloseContactShadows
+    "closecontactshadows.xml:NumSteps": S("Kwaliteit contactschaduw", "Contact shadow quality", "Meer stappen = "
+        "nauwkeuriger kleine schaduwen.", "More steps = more accurate small shadows.", 4, 32),
+    "MaxTraceDistance": S("Lengte contactschaduw", "Contact shadow length", "Hoe lang de kleine schaduwen zijn.",
+                          "How long the small shadows are.", 0, 0.1),
+    # ---------------------------------------------------------- Cubemap
+    "cubemap.xml:CarsEnabled": S("Auto's in reflecties", "Cars in reflections", "Andere auto's zichtbaar in je lak en "
+        "ramen. Mooier, zwaarder.", "Other cars visible in your paint and windows. Nicer, heavier."),
+    "cubemap.xml:CrowdEnabled": S("Publiek in reflecties", "Crowds in reflections", "Publiek zichtbaar in "
+        "reflecties.", "Crowds visible in reflections."),
+    "cubemap.xml:ParticlesEnabled": S("Rook in reflecties", "Particles in reflections", "Rook en stof zichtbaar in "
+        "reflecties.", "Smoke and dust visible in reflections."),
+    "cubemap.xml:HighQualityProceduralsEnabled": S("Bomen in reflecties (HQ)", "Vegetation in reflections (HQ)",
+        "Begroeiing in hoge kwaliteit in reflecties.", "High-quality vegetation in reflections."),
+    "cubemap.xml:CarInteriorEnabled": S("Interieur in reflecties", "Interior in reflections", "Het interieur van de "
+        "auto in de reflecties.", "The car interior in reflections."),
+    "GlobalEmissiveScale": S("Lichtgevende delen in reflecties", "Emissive in reflections", "Hoe fel lampen en "
+        "verlichte borden in reflecties zijn.", "How bright lights and lit signs are in reflections.", 0, 2),
+    "LODDistanceScale": S("Detailafstand", "Detail distance", "Hoe ver objecten met veel detail getekend worden. "
+        "Hoger = mooier, zwaarder.", "How far objects are drawn in high detail. Higher = nicer, heavier.", 0.25, 4),
+    # ---------------------------------------------------------- DistantTrees
+    "distanttrees.xml:MaxDistance": S("Bomen tot (m)", "Trees up to (m)", "Tot hoe ver bomen in de verte getekend "
+        "worden.", "How far distant trees are drawn.", 5000, 50000),
+    "distanttrees.xml:MidDistance": S("Bomen middenafstand (m)", "Trees mid distance (m)", "Vanaf waar de "
+        "bomendichtheid daalt.", "Where tree density starts dropping.", 1000, 20000),
+    "DensityAtMaxDistance": S("Dichtheid ver weg", "Density far away", "Hoeveel bomen er ver weg nog staan (0 tot 1).",
+                              "How many trees remain far away (0 to 1).", 0, 1),
+    "DensityAtMidDistance": S("Dichtheid middenafstand", "Density mid distance", "Hoeveel bomen op middenafstand "
+        "(0 tot 1).", "How many trees at mid distance (0 to 1).", 0, 1),
+    # ---------------------------------------------------------- DXR
+    "dxr_t10.xml:CarCullDistance": S("Ray tracing auto's tot (m)", "RT cars up to (m)", "Tot hoe ver auto's in "
+        "ray-traced reflecties zitten.", "How far cars appear in ray-traced reflections.", 0, 500),
+    "MaxRayLength": S("Max. straallengte", "Max ray length", "Hoe ver ray-traced reflecties kijken (meter).",
+                      "How far ray-traced reflections look (metres).", 0, 1000),
+    "dxr_t10.xml:QualityLevel": S("Ray tracing-kwaliteit", "Ray tracing quality", "Algemene kwaliteit van de "
+        "ray-traced reflecties.", "Overall quality of ray-traced reflections.", 0, 5),
+    "RTGIEnabled": S("Ray-traced indirect licht", "Ray-traced GI", "Ray tracing voor indirect licht (zwaar).",
+                     "Ray tracing for indirect light (heavy)."),
+    "PathTracerEnabled": S("Path tracing", "Path tracing", "Volledige path tracing (experimenteel, zeer zwaar).",
+                           "Full path tracing (experimental, very heavy)."),
+    # ---------------------------------------------------------- Lights / LightGlow
+    "LightGlowsEnabled": S("Gloed rond lampen", "Light glows", "Gloed rond koplampen en straatlantaarns.",
+                           "Glow around headlights and street lights."),
+    "DrawFlares": S("Flares van lampen", "Light flares", "Lens flares van lampen.", "Lens flares from lights."),
+    "DrawStreaks": S("Strepen van lampen", "Light streaks", "Lichtstrepen rond lampen.", "Light streaks around lights."),
+    "WaterReflectionGlowIntensity": S("Gloed in waterreflectie", "Glow in water reflection", "Hoe fel lampgloed in "
+        "water spiegelt.", "How bright light glow is in water reflections.", 0, 10),
+    "MaxGlows": S("Max. aantal gloeiende lampen", "Max light glows", "Hoeveel lampgloeden tegelijk.",
+                  "How many light glows at once.", 1000, 100000, simple=False),
+    # ---------------------------------------------------------- IndirectLight / SSIL
+    "BounceScale": S("Sterkte teruggekaatst licht", "Bounce light strength", "Hoe sterk licht terugkaatst van de "
+        "omgeving.", "How strongly light bounces off the surroundings.", 0, 3),
+    "indirectlight.xml:AOScale": S("Omgevingsschaduw", "Ambient occlusion", "Hoe donker hoeken en spleten zijn.",
+                                   "How dark corners and crevices are.", 0, 2),
+    "indirectlight.xml:EmissiveScale": S("Licht van lichtgevende delen", "Emissive light", "Hoeveel licht verlichte "
+        "borden en lampen op de omgeving geven.", "How much light lit signs and lamps cast on the surroundings.", 0, 30),
+    "screenspaceindirectlight.xml:Radius": S("SSGI-bereik", "SSGI radius", "Hoe ver indirect licht op het scherm "
+        "reikt.", "How far screen-space indirect light reaches.", 0, 16),
+    "screenspaceindirectlight.xml:NumSteps": S("SSGI-kwaliteit", "SSGI quality", "Meer stappen = nauwkeuriger, "
+        "zwaarder.", "More steps = more accurate, heavier.", 1, 16),
+    # ---------------------------------------------------------- Mirror / Particles
+    "mirror.xml:RenderCrowds": S("Publiek in spiegel", "Crowds in mirror", "Publiek zichtbaar in de spiegels.",
+                                 "Crowds visible in the mirrors."),
+    "mirror.xml:RenderLightGlows": S("Lampgloed in spiegel", "Light glows in mirror", "Gloed van lampen in de "
+        "spiegels.", "Light glows in the mirrors."),
+    "mirror.xml:MinLOD": S("Detail in spiegel", "Mirror detail", "Laagste detailniveau in de spiegel. Lager getal = "
+        "meer detail.", "Lowest detail level in the mirror. Lower number = more detail.", 0, 5),
+    "EmissionRate": S("Hoeveelheid deeltjes", "Particle amount", "Meer of minder rook, stof en spatten "
+        "(1 = normaal).", "More or less smoke, dust and splashes (1 = normal).", 0, 3),
+    "particles.xml:QualityLevel": S("Deeltjeskwaliteit", "Particle quality", "Low, Medium of High.",
+                                    "Low, Medium or High."),
+    "MaxBillboards": S("Max. deeltjes", "Max particles", "Maximum aantal deeltjes tegelijk.",
+                       "Maximum number of particles at once.", 10000, 200000, simple=False),
+    # ---------------------------------------------------------- SSR
+    "ssr_fullscreen.xml:MaxIterations": S("SSR-kwaliteit", "SSR quality", "Stappen per reflectiestraal. Meer = "
+        "nauwkeuriger, zwaarder.", "Steps per reflection ray. More = more accurate, heavier.", 16, 256),
+    "ssr_fullscreen.xml:Checkerboard": S("Dambordpatroon", "Checkerboard", "Reflecties op halve dichtheid berekenen: "
+        "sneller, iets minder scherp.", "Compute reflections at half density: faster, slightly less sharp."),
+    "ssr_fullscreen.xml:EndFade": S("SSR-afstand", "SSR distance", "Tot hoe ver schermreflecties zichtbaar zijn.",
+                                    "How far screen-space reflections stay visible.", 50, 2000),
+    # ---------------------------------------------------------- Livery / Megatexture / SmoothLOD / Crowd / terrain
+    "PlayerCarLiveryResolution": S("Livery-resolutie eigen auto", "Own car livery resolution", "Scherpte van je eigen "
+        "lak en stickers.", "Sharpness of your own paint and decals.", 1024, 8192),
+    "OpponentCarLiveryResolution": S("Livery-resolutie tegenstanders", "Opponent livery resolution", "Scherpte van "
+        "lak en stickers van anderen.", "Sharpness of others' paint and decals.", 512, 8192),
+    "LiveryHighResolutionDecals": S("Stickers hoge resolutie", "High-res decals", "Stickers in hoge resolutie.",
+                                    "Decals in high resolution."),
+    "BudgetScale": S("Streamingbudget grond", "Ground streaming budget", "Hoeveel grondtextuur per beeld wordt "
+        "geladen. Hoger = minder wazige grond bij snelheid.", "How much ground texture is loaded per frame. Higher = "
+        "less blurry ground at speed.", 0.5, 4),
+    "GrassBudget": S("Budget gras", "Grass budget", "Rekenbudget voor gras.", "Compute budget for grass.", 0, 2),
+    "DriveSharpnessWithCameraSpeed": S("Overgang volgt snelheid", "Transition follows speed", "Detailovergangen "
+        "worden scherper of zachter afhankelijk van je snelheid.", "Detail transitions get sharper or softer "
+        "depending on speed."),
+    "MaxFadeInRange": S("Inblendafstand", "Fade-in range", "Over hoeveel meter objecten invloeien (minder ploppen).",
+                        "Distance over which objects fade in (less pop-in).", 0, 2000),
+    "EnableImpostors": S("Platte figuren in de verte", "Impostors", "Publiek in de verte als platte afbeelding "
+        "(sneller).", "Distant crowds as flat images (faster)."),
+    "DeformableRoadsActive": S("Vervormbare wegen", "Deformable roads", "Sporen in zand en sneeuw op wegen.",
+                               "Tracks in sand and snow on roads."),
+    "SnowDepth": S("Sneeuwdiepte", "Snow depth", "Hoe diep sporen in de sneeuw zijn.", "How deep tracks in snow are.",
+                   0, 1),
+    "TessellationLOD0Dist": S("Detail sporen dichtbij", "Track detail near", "Tot hoe ver sporen in sneeuw/zand fijn "
+        "uitgewerkt zijn (meter).", "How far tracks in snow/sand are finely detailed (metres).", 0, 50),
+    "SelfClearingSpeed": S("Snelheid opdrogen scherm", "Screen drying speed", "Hoe snel druppels op het scherm "
+        "verdwijnen.", "How fast drops on the screen disappear.", 0, 1),
+    "HistogramHighThresholdPercent": S("Belichting: hooglichten", "Exposure: highlights", "Welk deel van de felste "
+        "pixels de belichting bepaalt. Lager = donkerder beeld bij felle lucht.", "Share of brightest pixels used for "
+        "exposure. Lower = darker image under bright sky.", 50, 100),
+    "HistogramLowThresholdPercent": S("Belichting: schaduwen", "Exposure: shadows", "Welk deel van de donkerste pixels "
+        "de belichting bepaalt.", "Share of darkest pixels used for exposure.", 0, 90),
+    "WindscreenRenderActive": S("Voorruit tekenen", "Draw windscreen", "Het glas van de voorruit in de cockpit.",
+                                "The windscreen glass in the cockpit."),
+    "occlusionculling.xml:MaxItemDistance": S("Verbergen tot (m)", "Occlusion up to (m)", "Tot hoe ver de game "
+        "verborgen objecten overslaat (prestaties).", "How far the game skips hidden objects (performance).", 0, 1000,
+        simple=False),
+})
+for _k, _v in {
+    "lod": ("detailniveau", "LOD"), "ao": ("omgevingsschaduw", "AO"), "ssao": ("omgevingsschaduw", "SSAO"),
+    "cubemap": ("cubemap", "cubemap"), "penumbra": ("halfschaduw", "penumbra"), "cockpit": ("cockpit", "cockpit"),
+    "glow": ("gloed", "glow"), "glows": ("gloed", "glows"), "flare": ("flare", "flare"), "streak": ("streep", "streak"),
+    "density": ("dichtheid", "density"), "budget": ("budget", "budget"), "emission": ("uitstoot", "emission"),
+    "splash": ("spat", "splash"), "wind": ("wind", "wind"), "puddle": ("plas", "puddle"), "range": ("bereik", "range"),
+    "driver": ("bestuurder", "driver"), "headlight": ("koplamp", "headlight"), "dust": ("stof", "dust"),
+    "foliage": ("bladeren", "foliage"), "grass": ("gras", "grass"), "terrain": ("terrein", "terrain"),
+    "track": ("baan", "track"), "road": ("weg", "road"), "wet": ("nat", "wet"), "gloss": ("glans", "gloss"),
+    "specular": ("spiegelglans", "specular"), "transparent": ("doorzichtig", "transparent"), "crowd": ("publiek", "crowd"),
+    "particles": ("deeltjes", "particles"), "particle": ("deeltje", "particle"), "steps": ("stappen", "steps"),
+    "iterations": ("stappen", "iterations"), "bounce": ("terugkaatsing", "bounce"), "indirect": ("indirect", "indirect"),
+    "sharpness": ("scherpte", "sharpness"), "enabled": ("aan", "enabled"), "disable": ("uitzetten", "disable"),
+    "force": ("forceer", "force"), "use": ("gebruik", "use"), "allow": ("toestaan", "allow"), "render": ("tekenen", "render"),
+    "per": ("per", "per"), "frame": ("beeld", "frame"), "mirror": ("spiegel", "mirror"), "scale": ("schaal", "scale"),
+}.items():
+    WORDS.setdefault(_k, _v)
