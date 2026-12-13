@@ -81,6 +81,9 @@ class GameFS:
     def remove(self, rel):
         raise HTTPException(400, "verwijderen wordt door deze bron niet ondersteund")
 
+    def rename(self, rel, new_rel):
+        raise HTTPException(400, "hernoemen wordt door deze bron niet ondersteund")
+
     def find(self, rel):
         """Hoofdletterongevoelig pad opzoeken; geeft het echte pad terug of None."""
         cur = []
@@ -133,6 +136,9 @@ class LocalFS(GameFS):
 
     def remove(self, rel):
         self._p(rel).unlink()
+
+    def rename(self, rel, new_rel):
+        os.rename(self._p(rel), self._p(new_rel))
 
 
 class SmbFS(GameFS):
@@ -207,8 +213,13 @@ def _smb_remove(self, rel):
     self._smb().remove(self._unc(rel), **self._kw())
 
 
+def _smb_rename(self, rel, new_rel):
+    self._smb().rename(self._unc(rel), self._unc(new_rel), **self._kw())
+
+
 SmbFS.write_bytes = _smb_write
 SmbFS.remove = _smb_remove
+SmbFS.rename = _smb_rename
 
 
 def reset_smb_sessions():
@@ -734,6 +745,18 @@ def register(app, C, carindex, fsmod):
             return fs
         except Exception as e:
             raise fs_error(e)
+
+    C.game_fs = game_fs  # ook gebruikt door fh6_handling (zelfde bron-instellingen)
+
+    def share_fs():
+        """Zelfde bron, maar vanaf de root van de share (SMB) of de lokale map: voor bronmappen buiten de game."""
+        try:
+            return make_fs(load_cfg(), base="")
+        except Exception as e:
+            raise fs_error(e)
+
+    C.share_fs = share_fs
+    C.game_path = lambda: "/".join(_parts(load_cfg().get("game_path", "")))
 
     @app.post("/api/game/install")
     def game_install(body: dict):

@@ -3,8 +3,12 @@ services:
     build: .
     image: modlab:latest
     restart: unless-stopped
-    ports: ["127.0.0.1:8000:8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
+      # FH6 Data Out (telemetrie) komt van de game-pc in het netwerk binnen
+      - "5685:5685/udp"
     volumes: ["./data:/data"]
     environment:
       MODLAB_DATA: /data
       FREESOUND_API_KEY: ${FREESOUND_API_KEY}
+      MODLAB_TELEMETRY_PORT: "5685"

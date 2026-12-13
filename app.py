@@ -25,7 +25,7 @@ for p in (DATA, JOBS, UPLOAD):
     p.mkdir(parents=True, exist_ok=True)
 
 sys.path.insert(0, "/app")
-from plugins import fh6_audio, reshade, audio_workbench  # noqa: E402
+from plugins import fh6_audio, reshade, audio_workbench, fh6_handling  # noqa: E402
 
 SAFE = re.compile(r"[^A-Za-z0-9._-]")
 
@@ -275,7 +275,7 @@ def job_mediapc_zip(jid: str):
                     headers={"Content-Disposition": f'attachment; filename="modlab_{name}_mediapc.zip"'})
 
 
-for _mod in (fh6_audio, audio_workbench, reshade):
+for _mod in (fh6_audio, audio_workbench, reshade, fh6_handling):
     _mod.register(app, C)
     C.plugins.append(_mod)
 
