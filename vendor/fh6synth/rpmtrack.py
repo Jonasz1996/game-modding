@@ -276,6 +276,15 @@ DEFAULT_MAX = {"petrol": 9000, "diesel": 5500, "highrev": 12000}
 SCALES = (0.5, 2.0, 1 / 3, 3.0, 0.25, 4.0)
 
 
+def _tick(progress, frac):
+    """Voortgang doorgeven (fractie 0..1); een fout in de voortgangsfunctie mag de analyse niet stoppen."""
+    if progress is not None:
+        try:
+            progress(min(1.0, max(0.0, float(frac))))
+        except Exception:
+            pass
+
+
 def _prep16(x):
     y = resample_poly(np.asarray(x, dtype=float), 1, 3)
     y = _sosfiltfilt(_butter(2, 18.0, btype="high", fs=FS2, output="sos"), y)
@@ -283,7 +292,7 @@ def _prep16(x):
 
 
 def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=1.2, Bn=1.0, P=0.5, low_gap=6.0,
-                   clip=(-15.0, 30.0), local_floor=True, rate=None):
+                   clip=(-15.0, 30.0), local_floor=True, rate=None, progress=None):
     """Past-score per frame en toerental, berekend in het ordedomein.
 
     Het toerentalrooster wordt in banden van een halve octaaf verdeeld. Per band wordt het signaal herbemonsterd
@@ -301,7 +310,9 @@ def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=1.2, B
     rate (optioneel, 1/s per frame): hoe snel het toerental daar verandert (d ln rpm / dt, bv. uit een eerste
     ronde). Elk venster wordt dan zo herbemonsterd dat het toerental erin constant wordt ("dechirp"), zodat de
     lijnen ook tijdens snel optrekken of terugvallen scherp blijven. Een snelheid is schaalvrij: ook als de
-    eerste ronde een octaaf naast zat, klopt de snelheid."""
+    eerste ronde een octaaf naast zat, klopt de snelheid.
+
+    progress (optioneel): functie die na elk blok frames de fractie 0..1 van het werk krijgt (voortgangsbalk)."""
     from fractions import Fraction
     N = max(1, int(cyl))
     J = max(N * H, 2 * N + 2)
@@ -318,6 +329,8 @@ def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=1.2, B
     mid_j = np.arange(0, 2 * N + 1) + 0.5
     low_j = np.array([j for j in (1, 2) if j < N])
     hi_j = np.array([j for j in range(3, 2 * N + 1)]) if N > 2 else np.array([N])
+    n_steps = max(1, -(-M // band) * -(-nfr // 512))
+    step = 0
     for m_a in range(0, M, band):
         m_b = min(M, m_a + band)
         rb = rpm[m_a:m_b]
@@ -331,8 +344,10 @@ def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=1.2, B
         W = int(max(64, B * sr_b / fc_c))
         nfft = 1 << int(np.ceil(np.log2(2 * W)))
         yp = np.pad(yb, (W // 2, W))
+        n_b = len(yb)
+        del yb  # geheugen: alleen de opgevulde kopie is nog nodig (bij 24 min tot ~180 MB per band)
         win = np.hanning(W)
-        cen = np.minimum((times * sr_b).astype(int), len(yb) - 1)
+        cen = np.minimum((times * sr_b).astype(int), n_b - 1)
         view = np.lib.stride_tricks.sliding_window_view(yp, W)
         fcs = rb / 120.0
         bpo_w = max(9, int(4 * fc_c * nfft / sr_b) | 1)  # ~4 ordes in bins
@@ -389,6 +404,8 @@ def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=1.2, B
                 gap = np.nanmax(gather(P_l, V_l), axis=2) - np.nanmax(gather(P_h, V_h), axis=2)
                 sc = sc - P * np.maximum(0.0, np.nan_to_num(gap, nan=-99.0) + low_gap)
             S[s0:s0 + 512, m_a:m_b] = np.nan_to_num(sc, nan=0.0)
+            step += 1
+            _tick(progress, step / n_steps)
     return times, rpm, S
 
 
@@ -578,7 +595,7 @@ def scale_check(y, t, rpms, conf, cyl, engine="petrol", rpm_max=9000, factors=SC
 
 def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, move_cost=3.0, prior_w=1.5,
            hop_s=0.02, dechirp=0, scale="check", return_debug=False, idle_hint=None, refine=1, refine_B=4.0,
-           band=0.4, band_w=20.0, **sal_kw):
+           band=0.4, band_w=20.0, progress=None, **sal_kw):
     """Toerentalcurve volgens het lijnenmodel (zie order_salience). Zelfde uitvoer als curve() plus 'conf'
     (0..1 per punt), 'alternatives' (hoe goed dezelfde curve x factor zou passen) en 'margin' (dB).
 
@@ -603,7 +620,10 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
 
     refine: aantal extra dechirp-rondes (met vensters van refine_B cycli) die NA de gewone rondes alleen nog binnen
     +-band octaaf van die curve mogen zoeken (daarbuiten band_w per octaaf straf). Zo bepaalt een rustige ronde
-    zonder dechirp de schaal (minder octaaffouten op sweeps) en volgt de verfijning toch snel gas geven."""
+    zonder dechirp de schaal (minder octaaffouten op sweeps) en volgt de verfijning toch snel gas geven.
+
+    progress (optioneel): functie die de fractie 0..1 van het werk krijgt (rondes en schaalcontrole naar hun
+    geschatte rekentijd). Verandert niets aan de uitkomst."""
     sal_kw.setdefault("B", 5.0)
     rpm_max = int(rpm_max or DEFAULT_MAX.get(engine, 9000))
     rpm_max = max(2000, min(rpm_max, 16000))
@@ -615,8 +635,22 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
     r_lo, r_hi = max(200.0, idle_lo * 0.6, ih * 0.5 if ih else 0.0), rpm_max * 1.12
     prior_lo = max(idle_lo * 0.8, ih * 0.75 if ih else 0.0)
     g_lo, g_hi = r_lo / 2.05, r_hi * 2.05  # ruimer rooster om x2 en /2 te kunnen beoordelen
+    # voortgang: gewicht per ronde en voor de schaalcontrole, gemeten op een opname van 10 min (ronde ~0,64 ms per
+    # frame + 3 ms per seconde audio, rondes met dechirp ~1,35 x; schaalcontrole ~5,3 ms per seconde audio)
+    dur_s = len(y) / FS2
+    w_round = 0.64e-3 * (dur_s / hop_s + 1) + 3e-3 * dur_s
+    n_more = max(0, int(dechirp)) + max(0, int(refine))
+    w_scale = 5.3e-3 * dur_s if scale in ("check", "apply") and octave in (None, "", "auto") else 0.0
+    w_all = w_round * (1 + 1.35 * n_more) + w_scale
+    rounds_done = [0]
+
     def track_once(rate, kw=None, around=None):
-        t, grid, S = order_salience(y, cyl, g_lo, g_hi, hop_s=hop_s, rate=rate, **(kw or sal_kw))
+        i = rounds_done[0]
+        a0 = 0.0 if i == 0 else w_round * (1 + 1.35 * (i - 1))  # werk van de rondes ervoor
+        wi = w_round * (1.35 if i else 1.0)
+        cb = None if progress is None else (lambda f: _tick(progress, (a0 + wi * f) / w_all))
+        t, grid, S = order_salience(y, cyl, g_lo, g_hi, hop_s=hop_s, rate=rate, progress=cb, **(kw or sal_kw))
+        rounds_done[0] += 1
         a = int(np.searchsorted(grid, r_lo))
         b = int(np.searchsorted(grid, r_hi))
         med = np.median(S[:, a:b], axis=1, keepdims=True)
@@ -640,12 +674,14 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
     t, grid, S, a, b, med, pi = track_once(None)
     for _ in range(int(dechirp)):
         rate = np.clip(np.gradient(smooth_lg(pi), t), -6.0, 6.0)
+        S = None  # geheugen: de vorige ronde niet vasthouden terwijl de volgende rekent
         t, grid, S, a, b, med, pi = track_once(rate)
     if int(refine) > 0:
         base = smooth_lg(pi)  # schaal van de rustige ronde(s) vasthouden
         kw_r = {**sal_kw, "B": float(refine_B)}
         for _ in range(int(refine)):
             rate = np.clip(np.gradient(smooth_lg(pi), t), -6.0, 6.0)
+            S = None
             t, grid, S, a, b, med, pi = track_once(rate, kw_r, around=base)
     T = len(t)
     rows = np.arange(T)
@@ -676,11 +712,13 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
     best_alt = alts[0] if alts else None
     margin = -best_alt["score"] if best_alt else 9.9
     sc = None
+    _tick(progress, 1.0 - w_scale / w_all)
     if scale in ("check", "apply") and octave in (None, "", "auto"):
         try:
             sc = scale_check(y, t, rpms, conf, cyl, engine, rpm_max, idle_hint=ih)
         except Exception as e:  # de controle mag de curve zelf nooit tegenhouden
             sc = {"factor": 1.0, "margin": 0.0, "scores": {}, "error": f"{type(e).__name__}: {e}"}
+    _tick(progress, 1.0)
     k = 0
     f_man = parse_scale(octave)
     if f_man is not None:
@@ -928,18 +966,38 @@ def audio_quality(x, conf=None, sr=48000):
     20 Hz (stationair van een 4/6-cilinder zit daar ook, dus alleen een waarschuwing als het erg veel is).
     clear_pct: hoeveel van de opname de toerentalherkenning duidelijk volgt (zekerheid >= 0,5)."""
     from scipy.signal import welch
-    x = np.asarray(x, dtype=float)
+    x = np.asarray(x)  # float32 of float64: geen kopie (een opname van 24 min is in float64 al 550 MB)
+    if not np.issubdtype(x.dtype, np.floating):
+        x = x.astype(float)
     out = {"warnings": []}
     if len(x) < 64:
         return out
-    peak = float(np.max(np.abs(x))) or 1.0
-    near = np.abs(x) >= 0.98 * peak
+    peak = float(max(np.max(x), -np.min(x))) or 1.0
+    thr = 0.98 * peak
+    near = (x >= thr) | (x <= -thr)  # alleen booleans, geen kopie van |x|
     d = np.diff(np.concatenate([[0], near.astype(np.int8), [0]]))
+    del near
     runs = np.nonzero(d == -1)[0] - np.nonzero(d == 1)[0]
+    del d
     clip = float(runs[runs >= 4].sum()) / len(x)
     out["clip_pct"] = round(100 * clip, 2)
     out["peak_dbfs"] = round(20 * math.log10(peak / 32768.0), 1)
-    f, P = welch(x, sr, nperseg=min(8192, len(x)))
+    # Welch in blokken van ~1 min met de halve-segment-overlap erbij: precies dezelfde segmenten als welch() over de
+    # hele opname, maar niet allemaal tegelijk in het geheugen (24 min = ~1,7 GB extra in één keer)
+    nps = min(8192, len(x))
+    hop = max(1, nps // 2)
+    blk = hop * max(1, int(60 * sr) // hop)
+    if len(x) <= blk + hop:
+        f, P = welch(np.asarray(x, dtype=float), sr, nperseg=nps)
+    else:
+        acc, nseg, f = None, 0, None
+        for i in range(0, len(x) - nps + 1, blk):
+            seg = np.asarray(x[i:i + blk + hop], dtype=float)
+            k = (len(seg) - nps) // hop + 1
+            f, Pi = welch(seg, sr, nperseg=nps)
+            acc = Pi * k if acc is None else acc + Pi * k
+            nseg += k
+        P = acc / nseg
     tot = float(P[f >= 20].sum()) or 1.0
     out["low_pct"] = round(100 * float(P[(f >= 20) & (f < 60)].sum()) / tot, 1)
     if conf is not None and len(conf):

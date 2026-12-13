@@ -13,6 +13,8 @@ services:
       MODLAB_DATA: /data
       FREESOUND_API_KEY: ${FREESOUND_API_KEY}
       MODLAB_TELEMETRY_PORT: "5685"
+      # geheugenbudget (MB) voor zware audio-analyses (RPM-curve/score van lange opnames); daarboven op volgorde
+      MODLAB_ANALYSIS_MB: ${MODLAB_ANALYSIS_MB:-2000}
       # optioneel: AI-opschaling van texturen via een aparte GPU-container (zie upscaler/)
       MODLAB_UPSCALE_URL: ${MODLAB_UPSCALE_URL:-}
       # AI-assistent (/ai.html): Ollama en de AI-worker op de AI-box; alles is ook op de pagina in te stellen

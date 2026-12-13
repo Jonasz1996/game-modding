@@ -1,12 +1,13 @@
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg libsndfile1 tzdata && rm -rf /var/lib/apt/lists/*
+    ffmpeg libsndfile1 libvorbis0a libogg0 tzdata && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 COPY vendor/fh6synth/ /app/tools/fh6synth/
 COPY vendor/universal-radio/ /app/vendor/universal-radio/
+COPY vendor/python_fsb5/ /app/vendor/python_fsb5/
 COPY plugins/ /app/plugins/
 COPY app.py .
 COPY ui/ /app/ui/

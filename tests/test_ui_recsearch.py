@@ -65,9 +65,16 @@ for nm, cv, seed in (("turbo", np.concatenate([f_(750, 6), g_(750, 3700, 0.3), g
     y = engine_like(cv, 8, seed=seed, var=0.08)
     wavs[nm] = TMP / f"{nm}.wav"
     write_wav(wavs[nm], 0.5 * y / np.max(np.abs(y)))
+# R6-3: lange opname (5 x het patroon van motor.wav, 110 s): vanaf 90 s eerst een snelle, voorlopige score
+xl = engine_like(np.concatenate([curve] * 5), 8, seed=4, var=0.08)
+wavs["long"] = TMP / "lang.wav"
+write_wav(wavs["long"], 0.5 * xl / np.max(np.abs(xl)))
 # autolijst met de C63 als biturbo (zoals na 'Scan autolijst')
 (TMP / "data" / "cars").mkdir(parents=True, exist_ok=True)
-(TMP / "data" / "cars" / "index.json").write_text('{"cars": [{"code": "MER_C63AMGCoupe_16", "aspiration": "biturbo", "layout": "V8", "fuel": "G"}]}')
+(TMP / "data" / "cars" / "index.json").write_text('{"cars": [{"code": "MER_C63AMGCoupe_16", "aspiration": "biturbo", "layout": "V8", "fuel": "G"}, '
+                                                    # R8-1: oude scan: auto-xml zegt compressor, de bank biturbo
+                                                    '{"code": "TOY_SupraRZHE_98", "aspiration": "compressor", "layout": "I6", "fuel": "G", '
+                                                    '"Exhaust_Stock": "G_I6TTM_JDM_Sport_2_Exh"}]}')
 s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
 env = {**os.environ, "MODLAB_DATA": str(TMP / "data"), "MODLAB_TOOL": str(ROOT / "vendor" / "fh6synth")}
 srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "app:app", "--port", str(port)], cwd=ROOT, env=env,
@@ -81,7 +88,8 @@ try:
         except OSError:
             time.sleep(0.5)
     r = subprocess.run(["node", str(ROOT / "tests" / "ui_recsearch.js")], env={**os.environ, "MODLAB_URL": url, "WAV": str(wav),
-                                                                            "WAV_TURBO": str(wavs["turbo"]), "WAV_GENTLE": str(wavs["gentle"])})
+                                                                            "WAV_TURBO": str(wavs["turbo"]), "WAV_GENTLE": str(wavs["gentle"]),
+                                                                            "WAV_LONG": str(wavs["long"])})
     sys.exit(r.returncode)
 finally:
     srv.terminate()

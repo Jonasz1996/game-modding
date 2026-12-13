@@ -12,7 +12,9 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   eigen motorgeluid maken voor Forza Horizon 6. Opname kiezen (eigen wav, Freesound of YouTube), toerentalcurve
   analyseren, Idle/Acc/Dec-stukken knippen, loops en granules bouwen, MS-ADPCM-zip + EngineSynth-xml maken,
   vergelijken met het origineel en (met back-up) in de game-map zetten inclusief `zipmanifest.user.xml`.
-  Onder de motorkap draait de CLI-tool `vendor/fh6synth`.
+  Onder de motorkap draait de CLI-tool `vendor/fh6synth`. "Dec luider (dB)" in stap 04 (standaard +6) zet gas los
+  luider dan de in-game maatstaf (Dec ~3 dB onder Acc), omdat Dec in-game anders nauwelijks hoorbaar was; 0 = maatstaf.
+  Een bestaande build kan dat ook via "Herbouwen met nieuwe instellingen" (Dec-niveau dB).
 - **FH6 Opname zoeken** (`plugins/fh6_recsearch.py`, stap 03 van FH6 Audio): zoektermen per rol (Acc/Idle/Dec)
   met het model van de auto (standaard met "stock"), een voor-score op titel, kanaal en duur met badges (onboard,
   muziek, praten, aftermarket-uitlaat, Doppler), de kaart "Aanbevolen voor deze auto" (startlijst
@@ -27,6 +29,16 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   uitlaatmerk als Armytrix of Akrapovic) −30; het vinkje "ook aftermarket" haalt die strafpunten weg.
   Een build bewaart per ruwe opname het geknipte stuk per rol (tijd en toerental); "Aanbevolen" toont dat later samen
   met de bruikbare cycli uit het buildlog (bij oudere builds alleen toerental en bruikbare cycli).
+  De score na download draait als achtergrondtaak met voortgangsbalk (`POST /api/recsearch/score` met `async`,
+  daarna `GET /api/recsearch/score/status`); bij opnames vanaf 90 s komt eerst een voorlopige score op een kwart van
+  de meetpunten (~1/5 van de rekentijd), daarna de volledige. Stap 04 toont hoe ver de RPM-curve is
+  (`/api/audio/rpm-curve/progress`). "Toepassen en knippen" zet het voorstel per rol in de editors en knipt het meteen.
+  Kiest de score een ander stuk dan in de editor staat, dan biedt elk rolpaneel "Gebruik het stuk van de score" aan.
+  Lange opnames (tot 30 min): de RPM-curve loopt op de achtergrond (`GET /api/audio/rpm-curve?bg=1` geeft 202 met
+  voortgang tot de curve klaar is), zonder lang open verzoek dat een proxy kan afbreken. Zware analyses delen een
+  geheugenbudget (`MODLAB_ANALYSIS_MB`, standaard 2000; ~1 MB per seconde audio): daarboven wachten ze op volgorde.
+  De autolijst toont de aanzuiging van de auto: zegt de auto-xml turbo of compressor, dan beslist de bank van de auto
+  welke (bv. Supra RZ: xml compressor, bank biturbo); werkt ook op een oude scan zonder opnieuw te scannen.
   Test: `python tests/test_fh6_recsearch.py` en `python tests/test_ui_recsearch.py`.
 - **FH6 Handling** (`plugins/fh6_handling.py`): live telemetrie via de officiële Data Out (UDP) met
   tuning-advies, editor voor grip/stuurgevoel per ondergrond (`NatalSurfaceTypes.xml`) en force feedback per
@@ -124,6 +136,16 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   (`POST /api/branding/library/upload {"upload": pad}`) werkt alleen een pad **in de container onder `/data`**, zoals
   `POST /api/uploads` het teruggeeft; een pad op de host of de game-pc wordt geweigerd met die uitleg.
   Test: `python tests/test_fh6_branding.py`.
+- **FH6 Lichten** (`plugins/fh6_lights.py`, `fh6_lights_build.py`, `ui/fh6-lights.html`): lichtregeling voor alle
+  auto's via `Cars/_library/DefaultLightControllers.xml` (plat XML): helderheid per lampgroep, LED/gloeilamp (slew),
+  knippertempo, noodremlicht (afstellen, uit, of op alle remlichten). Eigen kopie in `mediapc/Cars/_library/` vanuit een
+  basis, back-ups in `ModLab-backups/lichten/`, weigert als de game draait. Ook "licht-mod uit een zip" (ongewijzigd).
+  Lichtkleur per auto staat niet hier maar in de auto-zip (`LightPresets.bin`, modelbins).
+  Deel 2, lichtkleur per auto (`plugins/fh6_lightpresets.py`): kleur/sterkte van koplampen en achterlichten in
+  `LightPresets.bin` (LDFB v3; namen uit `LightPresets.bin_debug`, lampen uit `Lights.bin`) en de gloed van het lampglas
+  (modelbin-materiaal `EmissiveColor_TintColorParam`). Eigen kopie van de auto-zip in `mediapc/Cars/<auto>.zip` +
+  regel in `zipmanifest.user.xml`; Mijn eigen kopieën, soort `lights`. Niet in-game getest.
+  Test: `python tests/test_fh6_lights.py` (optioneel `FH6_LIGHTCONTROLLERS=<pad>` en `FH6_CARZIP=<auto-zip>`).
 - **Bandenrook & spray** (`plugins/fh6_tirefx.py`, `ui/fh6-tirefx.html`): rook, stof, spray, sneeuw, modder
   (`media/Physics/TireEffectsDefinitions.xml`) en brokstukken (`BreakEffects.xml`) meer/minder, langer, groter of in
   een kleur. De opbouw is niet gedocumenteerd: waarden worden herkend aan naam en plek (soort x eigenschap), presets
@@ -144,6 +166,27 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   (experiment) met effecten uit `media/PopcornFX.zip`. Presets met eigen waarden, basis + back-up in
   `ModLab-backups/weergod/`, weigert als de game draait. Ook "weer-mod uit een zip" (ongewijzigd, met back-up).
   Test: `python tests/test_fh6_weergod.py` (optioneel `FH6_WEATHERMANAGER=<pad>` voor het echte bestand).
+- **Lucht & tijd** (`plugins/fh6_lucht.py`, `fh6_lucht_build.py`, `ui/fh6-lucht.html`, experiment): bewerkt
+  `TimeOfDay/TimeOfDay_Brio.ppr` (lucht, mist, zon, maan, wolken over de dag; via `fh6_ppr`). Presets (helder,
+  donkere nachten, gouden uur, somber, fotomodus), schuifjes die velden op naam aanpassen (het voorbeeld telt per schuif
+  hoeveel velden hij raakt) en eigen regels (patroon op type/blok/veld, mul/add/set/tint, optioneel een uurvenster) met
+  een inhoudsopgave van het bestand. Zelfde basis/back-up-aanpak als Weergod (`ModLab-backups/lucht/`), eigen kopie in
+  `mediapc/TimeOfDay/`, in Mijn eigen kopieën als soort `sky`. Of de game een .ppr uit mediapc laadt, is nog niet
+  in-game bevestigd. Test: `python tests/test_fh6_lucht.py` (met `FH6_TIMEOFDAY=<pad>` ook het echte bestand).
+- **FH6 Modbeheer & gezondheidscheck** (`plugins/fh6_mods.py`, `ui/fh6-mods.html`): alleen-lezen controle van
+  `mediapc/` en `zipmanifest.user.xml` op de achtergrond (kapotte XML/.ppr, zipmanifest-regels die niet kloppen met
+  de zip, zips zonder regel, regels naar ontbrekende zips, lege bestanden, `.modlab-part`, restanten, mappen die niet in
+  `media/` bestaan, conflicten tussen mods). Herstel alleen voor zipmanifest, met voorbeeld en back-up
+  (`ModLab-backups/modbeheer/_manifest/`). Community-mods (zip) **ongewijzigd** installeren in `mediapc/` met back-up van
+  wat er stond, nieuwe zips krijgen een zipmanifest-regel; aan/uit/verwijderen, conflicten vragen bevestiging (laatste
+  wint) en bij uitzetten gaat de back-up naar de mod die nu wint. Nooit in `media/`, nooit .exe/.dll/scripts. Mod-zips en
+  register in `data/mods/`; in Mijn eigen kopieën als soort `mod`. Test: `python tests/test_fh6_mods.py`.
+- **FH6 Telemetrie 2.0** (`plugins/fh6_telemetry2.py`, `ui/fh6-telemetry.html`, `ui/fh6-dash.html`): bouwt op de
+  Data Out-ontvanger van FH6 Handling (luistert via `C.telemetry.listeners`). Telefoon-dashboard (toeren met
+  schakellicht, versnelling, snelheid, pedalen, G-krachten, banden, ronde en delta), ritten met de gereden lijn
+  (`data/telemetry2/sessions/`, CSV-export), rondes uit de race zelf of over een eigen start/finish-lijn in de vrije
+  wereld, delta t.o.v. je beste ronde (zelfde auto en lijn) op dezelfde afstand, en de lijn op de kaarttegels van FH6
+  Kaart na een ijking met 2-3 punten. Raakt geen gamebestanden. Test: `python tests/test_fh6_telemetry2.py`.
 - **AI-assistent** (`plugins/ai_assistant.py`, `ai_core.py`, `ai_reshade.py`, `ai_audio.py`, `ui/ai.html`), derde kaart
   op de startpagina. Beheer: per plugin (ReShade, motorgeluid, textures) aan/uit, provider (lokaal **Ollama** op
   `http://192.168.10.151:11434` als standaard, of **cloud**: Anthropic of OpenAI-compatibel), model en een vaste
