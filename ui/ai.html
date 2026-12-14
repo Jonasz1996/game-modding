@@ -248,7 +248,7 @@ async function workerAct(a,b){try{const d=await api('/api/ai/worker/'+a,J(b||{})
 // ---------------- taken volgen
 function follow(id,stateEl,done){const tick=async()=>{let j;try{j=await api('/api/ai/queue/'+id)}catch(e){$(stateEl).textContent=e.message;return}
  if(j.status==='done'){$(stateEl).textContent='';done(j);return}
- if(['failed','cancelled','interrupted'].includes(j.status)){$(stateEl).innerHTML=`<span class="bad">${I18N.t('q_'+j.status)}: ${esc(j.error||'')}</span>`;return}
+ if(['failed','cancelled','interrupted'].includes(j.status)){$(stateEl).innerHTML=`<span class="bad">${I18N.t('q_'+j.status)}: ${esc(I18N.err(j.error||''))}</span>`;return}
  const secs=j.started?Math.max(0,Math.round(Date.now()/1000-j.started)):0;
  $(stateEl).innerHTML=j.status==='waiting'?`<span class="warn">${I18N.t('waitingFor',{r:esc(reasonT(j.reason))})}</span> <button onclick="qAct('${j.id}','now')">${I18N.t('runNow')}</button>`:I18N.t('working')+(secs?' '+I18N.t('elapsed',{s:secs}):'');
  setTimeout(tick,j.status==='waiting'?5000:1500)};tick()}
@@ -288,7 +288,7 @@ async function txGo(wait){try{const f=$('txFile').files[0];if(!f)return;$('txSta
  const d=await api('/api/ai/textures/upscale',{method:'POST',body:fd});
  started(d,'txState',j=>{$('txImgs').innerHTML=`<figure><img src="/api/ai/textures/result/${j.id}.png?which=in"><figcaption>${I18N.t('before')}</figcaption></figure><figure><img src="/api/ai/textures/result/${j.id}.png"><figcaption>${I18N.t('after')} (${j.result.size.join('×')}) · <a href="/api/ai/textures/result/${j.id}.png" download>PNG</a></figcaption></figure>`})}catch(e){$('txState').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
 // ---------------- wachtrij
-async function loadQueue(){try{const d=await api('/api/ai/queue');$('qRows').innerHTML=d.map(j=>`<tr><td>${esc(j.label)}</td><td>${I18N.t('q_'+j.status)}</td><td>${esc(j.error||reasonT(j.reason)||'')}</td><td>${I18N.date(j.created)}</td><td>${['queued','waiting'].includes(j.status)?`<button onclick="qAct('${j.id}','now')">${I18N.t('runNow')}</button> <button onclick="qAct('${j.id}','cancel')">${I18N.t('cancel')}</button>`:''}</td></tr>`).join('')||`<tr><td colspan="5" class="muted">${I18N.t('none')}</td></tr>`}catch(e){$('qRows').innerHTML=`<tr><td colspan="5">${esc(e.message)}</td></tr>`}}
+async function loadQueue(){try{const d=await api('/api/ai/queue');$('qRows').innerHTML=d.map(j=>`<tr><td>${esc(j.label)}</td><td>${I18N.t('q_'+j.status)}</td><td>${esc(I18N.err(j.error)||reasonT(j.reason)||'')}</td><td>${I18N.date(j.created)}</td><td>${['queued','waiting'].includes(j.status)?`<button onclick="qAct('${j.id}','now')">${I18N.t('runNow')}</button> <button onclick="qAct('${j.id}','cancel')">${I18N.t('cancel')}</button>`:''}</td></tr>`).join('')||`<tr><td colspan="5" class="muted">${I18N.t('none')}</td></tr>`}catch(e){$('qRows').innerHTML=`<tr><td colspan="5">${esc(e.message)}</td></tr>`}}
 async function qAct(id,a){try{await api(`/api/ai/queue/${id}/${a}`,{method:'POST'});loadQueue();loadStatus()}catch(e){alert(e.message)}}
 async function clearQueue(){await api('/api/ai/queue',{method:'DELETE'});loadQueue()}
 // ---------------- start

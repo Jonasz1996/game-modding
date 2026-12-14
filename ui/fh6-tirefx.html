@@ -96,7 +96,7 @@ async function load(){
 function counts(){const c={};for(const f of Object.values(OV.files))for(const [t_,ps] of Object.entries(f.counts||{}))for(const [p,n] of Object.entries(ps)){c[t_]=c[t_]||{};c[t_][p]=(c[t_][p]||0)+n}return c}
 function render(){
  const fl=Object.entries(OV.files).map(([k,f])=>{const nm=t(k==='tire'?'fTire':'fBreak');
-  if(!f.found)return `<span class="file"><b>${nm}</b><br><span class="bad">${esc(t('notFound'))}</span> <small>${esc(f.error||'')}</small></span>`;
+  if(!f.found)return `<span class="file"><b>${nm}</b><br><span class="bad">${esc(t('notFound'))}</span> <small>${esc(I18N.err(f.error||''))}</small></span>`;
   if(!f.readable)return `<span class="file"><b>${nm}</b><br><span class="bad">${esc(t('unreadable'))}</span></span>`;
   const rec=f.fields.filter(x=>x.prop).length;
   return `<span class="file"><b>${nm}</b> <small><code>${esc(f.path)}</code></small><br>
