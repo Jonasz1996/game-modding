@@ -113,7 +113,8 @@ details summary{cursor:pointer}
  </div>
  <div class="section">
   <h3 data-i18n="installTitle"></h3><small data-i18n-html="installHelpUi"></small>
-  <div class="row" style="margin-top:6px"><button id="btplan" data-i18n="showPlan"></button><button id="btinst" class="pri" data-i18n="install" disabled></button><button id="btuninst" data-i18n="removeGame"></button></div>
+  <div class="row" style="margin-top:6px"><button id="btplan" data-i18n="showPlan"></button><button id="btinst" class="pri" data-i18n="install" disabled></button><button id="btuninst" data-i18n="removeGame"></button><label class="inl"><span data-i18n="modeLbl"></span> <select id="tmode"><option value="zip" data-i18n="modeZip"></option><option value="loose" data-i18n="modeLoose"></option></select></label></div>
+  <small class="muted" data-i18n="modeHelp"></small>
   <div id="tplan"></div><pre id="tlog" style="display:none"></pre>
  </div>
 </div>
@@ -176,6 +177,8 @@ I18N.add({
  uiHelp:{nl:'Kies een zip (de uitgelichte staan bovenaan). ModLab leest alleen de inhoudsopgave en de voorbeelden die je ziet, rustig na elkaar.',en:'Pick a zip (featured ones on top). ModLab only reads the table of contents and the previews you see, one after another.'},
  filterPh:{nl:'filter op naam',en:'filter by name'},allFolders:{nl:'alle mappen',en:'all folders'},
  original:{nl:'origineel',en:'original'},previewCap:{nl:'met jouw afbeelding',en:'with your image'},preview:{nl:'Voorbeeld',en:'Preview'},
+ zipOnMod:{nl:'bovenop bestaande mod-zip',en:'on top of existing mod zip'},modeLbl:{nl:'Installeren:',en:'Install:'},modeZip:{nl:'als zip (met manifest)',en:'as zip (with manifest)'},modeLoose:{nl:'als losse bestanden',en:'as loose files'},
+ modeHelp:{nl:'"Als zip" zet een kopie van de hele zip in mediapc met een regel in zipmanifest.user.xml (zo laadde de kaart wel; losse bestanden niet). Welke vorm de game voor logo\'s laadt, is nog niet in-game getest.',en:'"As zip" puts a copy of the whole zip in mediapc with a line in zipmanifest.user.xml (that is how the map loaded; loose files did not). Which form the game loads for logos is not yet tested in-game.'},
  stage:{nl:'Klaarzetten',en:'Stage'},unstage:{nl:'Klaarzetten ongedaan',en:'Unstage'},pairHires:{nl:'HiRes-versie mee vervangen',en:'Replace HiRes version too'},
  installTitle:{nl:'In de game zetten',en:'Put into the game'},
  installHelpUi:{nl:'Schrijft alle klaargezette afbeeldingen van deze zip (en de HiRes-versie) naar <code>mediapc/UI/Textures/…</code>, na een back-up.',en:'Writes all staged images of this zip (and the HiRes version) to <code>mediapc/UI/Textures/…</code>, after a backup.'},
@@ -291,12 +294,12 @@ $('btstage').onclick=async()=>{try{note('tmsg',t('working'));const r=await post(
  note('tmsg',r.staged.map(s=>`${s.src.split('/').slice(-2).join('/')}: ${s.width}x${s.height} ${s.format}`).join(' · '),'ok');const x=TEX.find(x=>x.path===TSEL);if(x)x.staged=true;renderGrid();
  $('tprev').src=`/api/textures/staged.png?src=${q(ZIP.src)}&path=${q(TSEL)}&max=640&ts=${Date.now()}`}catch(e){note('tmsg',e.message,'bad')}};
 $('btunstage').onclick=async()=>{try{await post('/api/branding/texture/unstage',{src:ZIP.src,path:TSEL,pair:$('tpair').checked});const x=TEX.find(x=>x.path===TSEL);if(x)x.staged=false;renderGrid();$('tprev').removeAttribute('src')}catch(e){note('tmsg',e.message,'bad')}};
-function planHtml(r){const rows=r.results.flatMap(x=>(x.files||[]).map(f=>`<tr><td>${esc(f.target)}</td><td>${f.size!=null?mb(f.size):''}</td><td>${f.action?esc(t(f.action==='restore'?'actRestore':f.action==='remove'?'actRemove':'actNone')):f.foreign?esc(t('exists')):''}</td></tr>`));
+function planHtml(r){const rows=r.results.flatMap(x=>(x.files||[]).map(f=>`<tr><td>${esc(f.target)}${x.mode==='zip'&&x.base==='mediapc'?' <span class="muted">('+esc(t('zipOnMod'))+')</span>':''}</td><td>${f.size!=null?mb(f.size):''}</td><td>${f.action?esc(t(f.action==='restore'?'actRestore':f.action==='remove'?'actRemove':'actNone')):f.foreign?esc(t('exists')):''}</td></tr>`));
  return rows.length?`<table>${rows.join('')}</table>`:`<div class="muted">${esc(t('nothing'))}</div>`}
 let TPLAN=null;
-$('btplan').onclick=async()=>{try{TPLAN=await post('/api/branding/texture/install',{src:ZIP.src,pair:$('tpair').checked,dry_run:true});$('tplan').innerHTML=planHtml(TPLAN);$('btinst').disabled=!TPLAN.results.some(x=>x.files.length)}catch(e){$('tplan').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('btplan').onclick=async()=>{try{TPLAN=await post('/api/branding/texture/install',{src:ZIP.src,pair:$('tpair').checked,mode:$('tmode').value,dry_run:true});$('tplan').innerHTML=planHtml(TPLAN);$('btinst').disabled=!TPLAN.results.some(x=>x.files.length)}catch(e){$('tplan').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
 $('btinst').onclick=async()=>{const n=TPLAN.results.reduce((a,x)=>a+x.files.length,0);if(!confirm(t('confirmInstall',{n})))return;$('btinst').disabled=true;
- try{const r=await post('/api/branding/texture/install',{src:ZIP.src,pair:$('tpair').checked,dry_run:false});showLog('tlog',r.results.flatMap(x=>x.log||[]));openZip(ZIP.src)}catch(e){showLog('tlog',e.message)}};
+ try{const r=await post('/api/branding/texture/install',{src:ZIP.src,pair:$('tpair').checked,mode:$('tmode').value,dry_run:false});showLog('tlog',r.results.flatMap(x=>x.log||[]));openZip(ZIP.src)}catch(e){showLog('tlog',e.message)}};
 $('btuninst').onclick=async()=>{try{const p=await post('/api/branding/texture/uninstall',{src:ZIP.src,pair:$('tpair').checked,dry_run:true});$('tplan').innerHTML=planHtml(p);
  if(!p.results.some(x=>x.files.length)||!confirm(t('confirmRemove')))return;const r=await post('/api/branding/texture/uninstall',{src:ZIP.src,pair:$('tpair').checked,dry_run:false});showLog('tlog',r.results.flatMap(x=>x.log||[]));openZip(ZIP.src)}catch(e){showLog('tlog',e.message)}};
 $('zip').onchange=()=>openZip($('zip').value);$('tfilter').oninput=()=>{TPAGE=0;renderGrid()};$('tfolder').onchange=()=>{TPAGE=0;renderGrid()};
