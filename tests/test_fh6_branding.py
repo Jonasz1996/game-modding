@@ -155,7 +155,7 @@ def main():
     check(cl.post("/api/branding/library/upload", json={"upload": str(bad)}).status_code == 400, "kapot bestand geweigerd")
 
     # link: eigen netwerk geweigerd, publieke link via nep-requests
-    for u in ("http://127.0.0.1/x.png", "http://192.168.10.101/x.png", "file:///etc/passwd", "http://user:pw@example.com/x"):
+    for u in ("http://127.0.0.1/x.png", "http://10.1.2.3/x.png", "file:///etc/passwd", "http://user:pw@example.com/x"):
         check(cl.post("/api/branding/library/fetch", json={"url": u}).status_code == 400, f"geweigerd: {u}")
     import requests
     real_get, real_gai = requests.get, socket.getaddrinfo

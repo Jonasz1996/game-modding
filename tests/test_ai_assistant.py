@@ -54,7 +54,7 @@ def check(name, cond, extra=""):
         fails.append(name)
 
 
-# ---------------------------------------------------------------- nep-AI-box
+# ---------------------------------------------------------------- nep-AI-server
 FAKE = {"chat": "{}", "seen": [], "cloud_status": 200, "vram": 6000, "oom": False}
 KEY = "sk-test-ABCDEFGHIJ1234567890wxyz"
 
@@ -187,8 +187,8 @@ C = Ctx()
 app = FastAPI()
 ai_assistant.register(app, C)
 c = TestClient(app)
-check("standaard GPU-venster: minuten 15-20,35-45 (gedeelde GPU)",
-      c.get("/api/ai/config").json()["window"] == {"mode": "minutes", "start": "01:00", "end": "17:00",
+check("standaard GPU-venster: altijd (verse installatie)",
+      c.get("/api/ai/config").json()["window"] == {"mode": "always", "start": "01:00", "end": "17:00",
                                                      "minutes": "15-20,35-45", "paused": False})
 c.put("/api/ai/config", json={"window": {"mode": "always"}})
 
@@ -206,7 +206,7 @@ def wait_job(jid, until=("done", "failed", "cancelled"), t=10):
 # ---------------------------------------------------------------- 1. onbereikbaar: snel en netjes
 t0 = time.time()
 st = c.get("/api/ai/status?fresh=1").json()
-check("status als de AI-box uit staat: snel (< 2,5 s)", time.time() - t0 < 2.5, f"{time.time() - t0:.1f}s")
+check("status als de AI-server uit staat: snel (< 2,5 s)", time.time() - t0 < 2.5, f"{time.time() - t0:.1f}s")
 check("status: Ollama niet bereikbaar", st["ollama"]["reachable"] is False and st["ollama"]["ok"] is False)
 r = c.post("/api/ai/reshade/generate", json={"description": "warm en scherp"}).json()
 check("genereren zonder AI: 'AI niet bereikbaar' i.p.v. vastlopen", r["ok"] is False and r["unreachable"]

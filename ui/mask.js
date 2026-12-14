@@ -15,7 +15,7 @@
       if (!ipMap.has(m)) ipMap.set(m, '192.0.2.' + (10 + ipMap.size));
       return ipMap.get(m);
     }],
-    [/\(\.\d{1,3}\)/g, '(.10)'],   // verkorte adressen zoals 'de AI-box (.151)'
+    [/\(\.\d{1,3}\)/g, '(.10)'],   // verkorte adressen zoals 'de AI-server'
     [/smb:\/\/[^\/\s"'<>]+/gi, 'smb://game-pc'],
     [/(server=)[^,\/\s]+/gi, '$1game-pc'],
     [/(user=)[^,\/\s]+/gi, '$1demo'],

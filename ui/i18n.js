@@ -21,7 +21,8 @@
   } catch (e) { /* geen localStorage: geen screenshotmodus */ }
   const saved = localStorage.getItem('modlab-lang');
   const I = {
-    lang: saved === 'en' || saved === 'nl' ? saved : ((navigator.language || 'nl').toLowerCase().startsWith('nl') ? 'nl' : 'en'),
+    // testronde 2 punt 4: een verse installatie start in het Engels; NL blijft één klik (keuze wordt bewaard)
+    lang: saved === 'en' || saved === 'nl' ? saved : 'en',
     dict: {}, cbs: [],
     add(d) { Object.assign(this.dict, d); },
     t(k, vars) {

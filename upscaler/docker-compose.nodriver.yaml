@@ -1,9 +1,9 @@
-# ModLab-AI-worker ZONDER nvidia-container-toolkit (zoals op CT 151): de GPU-apparaten en de driver-bibliotheken
+# ModLab-AI-worker ZONDER nvidia-container-toolkit (bv. in een LXC-container): de GPU-apparaten en de driver-bibliotheken
 # van de host worden rechtstreeks in de container gezet.
 #   docker compose -f docker-compose.nodriver.yaml up -d --build
 #   docker compose -f docker-compose.nodriver.yaml exec ai-worker python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 #
-# Voorwaarden op de host (CT 151): de NVIDIA-driver is geïnstalleerd (nvidia-smi werkt) en /dev/nvidia* bestaat.
+# Voorwaarden op de host: de NVIDIA-driver is geïnstalleerd (nvidia-smi werkt) en /dev/nvidia* bestaat.
 # Controleer de paden met:  ls /dev/nvidia*  en  ls $NVIDIA_LIB_DIR/libcuda.so.1 $NVIDIA_LIB_DIR/libnvidia-ml.so.1 $NVIDIA_LIB_DIR/libnvidia-nvvm.so.4 /usr/bin/nvidia-smi
 # Bestaat /dev/nvidia-uvm-tools niet in de CT, haal die regel dan weg. Andere lib-map (bv. /usr/lib64)? Zet NVIDIA_LIB_DIR in .env. Met twee kaarten: /dev/nvidia1 erbij of in plaats van
 # /dev/nvidia0, of laat beide staan en kies met CUDA_VISIBLE_DEVICES.

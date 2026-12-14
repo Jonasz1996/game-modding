@@ -1,7 +1,7 @@
 """Plugin: AI-assistent (derde hoofdplugin van ModLab).
 
 Beheer: kies welke plugins AI gebruiken, met per plugin een provider (lokaal Ollama of cloud), een model en een vaste
-instructie. De AI zelf draait op de AI-box (192.168.10.151): Ollama voor taal, de ModLab-AI-worker (map upscaler/)
+instructie. De AI zelf draait op de AI-server: Ollama voor taal, de ModLab-AI-worker (map upscaler/)
 voor GPU-beeldtaken. ModLab zelf heeft geen GPU nodig.
 
 Toepassingen:
@@ -11,7 +11,7 @@ Toepassingen:
   * textures: AI-opschaling via de worker (ook gebruikt door FH6 Textures, met hetzelfde GPU-venster).
 
 Altijd op een kopie: presets worden als nieuw bestand bewaard, audio-voorstellen als plan, opgeschaalde beelden als
-nieuw bestand. Staat de AI-box uit (gamen), dan meldt ModLab 'AI niet bereikbaar' en wacht een taak in de wachtrij.
+nieuw bestand. Staat de AI-server uit (gamen), dan meldt ModLab 'AI niet bereikbaar' en wacht een taak in de wachtrij.
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ DEFAULT_CFG = {
                "num_predict": A.DEFAULT_NUM_PREDICT, "timeout_s": int(A.LLM_TIMEOUT), "share": "wait"},
     "cloud": {"type": "anthropic", "url": "", "model": "", "key_enc": ""},
     "worker": {"url": A.DEFAULT_WORKER, "min_free_mb": 2500},
-    "window": {"mode": "minutes", "start": "01:00", "end": "17:00", "minutes": "15-20,35-45", "paused": False},
+    "window": {"mode": "always", "start": "01:00", "end": "17:00", "minutes": "15-20,35-45", "paused": False},
     "free_vram": True,
     "plugins": {
         "reshade": {"enabled": True, "provider": "ollama", "model": "", "instruction": "", "max_effects": 8},
@@ -54,9 +54,9 @@ DEFAULT_CFG = {
         "settings": {"enabled": True, "provider": "ollama", "model": "", "instruction": ""},
     },
 }
-UNREACHABLE = {"nl": "AI niet bereikbaar: de AI-box (.151) staat uit of antwoordt niet. Probeer het later, of zet "
+UNREACHABLE = {"nl": "AI niet bereikbaar: de AI-server staat uit of antwoordt niet. Probeer het later, of zet "
                      "de taak in de wachtrij.",
-               "en": "AI not reachable: the AI box (.151) is off or not answering. Try again later, or queue the task."}
+               "en": "AI not reachable: the AI server is off or not answering. Try again later, or queue the task."}
 
 
 def _merge(base, over):
@@ -188,12 +188,12 @@ def register(app, C):
             return True, ""
         return (bool(h.get("ok")), "" if h.get("ok") else "AI niet bereikbaar")
 
-    # ---------------------------------------------------------------- VRAM delen (3060 Ti / 3080 Ti)
+    # ---------------------------------------------------------------- VRAM delen met andere diensten
     used_file = root / "used_models.json"
 
     def own_models():
         """Modellen die ModLab zelf gebruikt (ingesteld of ooit door ModLab geladen). Alleen die worden uitgeladen:
-        andere diensten op .151 (AI-verslag, media) houden hun modellen."""
+        andere diensten op dezelfde GPU houden hun modellen."""
         try:
             used = set(json.loads(used_file.read_text()))
         except (OSError, ValueError):
@@ -343,7 +343,7 @@ def register(app, C):
                                     files={"audio": (Path(p).name, fh.read(), "audio/wav")},
                                     data={"voice": "1" if prm["voice"] else "0", "denoise": str(prm["denoise"])})
                 if r.status_code == 404:
-                    raise RuntimeError("de AI-worker kent /audio/clean nog niet: bouw de worker op .151 opnieuw "
+                    raise RuntimeError("de AI-worker kent /audio/clean nog niet: bouw de AI-worker opnieuw "
                                        "(docker compose ... up -d --build)")
                 if r.status_code in (500, 503) and "out of memory" in r.text.lower():
                     raise A.AIBusy("te weinig vrij VRAM (CUDA out of memory); de taak wacht en probeert het opnieuw")
@@ -407,7 +407,7 @@ def register(app, C):
                 else:
                     ok, why = vram_check()
                     if not ok:
-                        raise HTTPException(503, f"AI-worker kan nu niet: {why}. Andere diensten op de AI-box houden "
+                        raise HTTPException(503, f"AI-worker kan nu niet: {why}. Andere diensten op de AI-server houden "
                                                  "het videogeheugen vast; probeer het later of zet de taak in de "
                                                  "wachtrij op de AI-pagina.")
                 yield
@@ -428,7 +428,7 @@ def register(app, C):
                 raise HTTPException(503, "geen cloud-sleutel ingesteld")
             return llm_for(plugin)(system, user)
         if not h_ollama().get("ok"):
-            raise HTTPException(503, "AI niet bereikbaar (Ollama op de AI-box antwoordt niet)")
+            raise HTTPException(503, "AI niet bereikbaar (Ollama op de AI-server antwoordt niet)")
         # echte reden doorgeven (venster, GPU bij een andere dienst, bezig), niet altijd 'niet bereikbaar'
         deadline = time.time() + max(0, wait_s or 0)
         while True:

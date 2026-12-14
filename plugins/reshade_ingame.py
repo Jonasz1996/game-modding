@@ -328,9 +328,15 @@ def register(app, C):
     @app.get("/api/reshade/game/status")
     def status():
         def go():
-            fs = game()
+            try:
+                fs = game()
+            except HTTPException as e:
+                # testronde 2 punt 6: nog geen (bereikbare) game-bron = nette lege status, geen 400 in de console
+                return {"configured": False, "reason": e.detail, "desc": None, "dir": rdir(), "running": None,
+                        "reshade_ini": None, "presets": [], "screenshot": {}, "shots_dir": None, "preset_path": None,
+                        "keys": {}}
             ini_p, ini = reshade_ini(fs)
-            out = {"desc": fs.desc, "dir": rdir(), "running": G.game_running(fs), "reshade_ini": ini_p,
+            out = {"configured": True, "desc": fs.desc, "dir": rdir(), "running": G.game_running(fs), "reshade_ini": ini_p,
                    "presets": [], "screenshot": {}, "shots_dir": None, "preset_path": None, "keys": {}}
             if ini is None:
                 return out

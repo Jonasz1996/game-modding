@@ -1,15 +1,15 @@
-# Uitrol op de AI-box (CT 151, 192.168.10.151)
+# Uitrol op een AI-server (worker + Ollama)
 
-Wat er op .151 moet komen voor de ModLab-AI-assistent. ModLab zelf blijft in CT 130; Claude rolt dit niet uit.
+Wat er op de AI-server (een machine met NVIDIA-GPU) moet komen voor de ModLab-AI-assistent. ModLab zelf kan op een andere machine draaien. In de voorbeelden heet de AI-server `ai-server`: vervang dat door de naam of het IP-adres van jouw machine.
 
 ## 1. Ollama (bestaat al)
 
 | Wat | Waarde |
 | --- | --- |
-| Poort | `11434/tcp`, bereikbaar vanaf CT 130 (ModLab) |
+| Poort | `11434/tcp`, bereikbaar vanaf de ModLab-server |
 | Luisteren | `OLLAMA_HOST=0.0.0.0:11434` (niet alleen 127.0.0.1) |
 | Modellen | minstens één chatmodel dat JSON kan, bv. `ollama pull qwen2.5:7b` of `llama3.1:8b` (past in 8 GB VRAM). Kan ook vanuit ModLab: AI-assistent → Beheer → Model downloaden |
-| Aanrader | `OLLAMA_KEEP_ALIVE=5m` (ModLab stuurt dit ook per vraag mee). ModLab haalt alleen zijn eigen modellen uit het VRAM, nooit die van AI-verslag of media |
+| Aanrader | `OLLAMA_KEEP_ALIVE=5m` (ModLab stuurt dit ook per vraag mee). ModLab haalt alleen zijn eigen modellen uit het VRAM, nooit die van andere diensten |
 | Context | ModLab vraagt `num_ctx` 8192 per vraag (instelbaar op de pagina) en `think: false` voor denkmodellen |
 
 Geen andere wijziging nodig; ModLab gebruikt alleen `/api/tags`, `/api/ps`, `/api/chat`, `/api/generate`
@@ -27,11 +27,11 @@ kiezen).
 | --- | --- |
 | Map | kopie van `upscaler/` uit de repo, bv. `/srv/modlab-ai-worker` |
 | Starten | `docker compose up -d --build` |
-| Poort | `7860/tcp`, bereikbaar vanaf CT 130 |
-| GPU | NVIDIA-driver op de host. **Zonder nvidia-container-toolkit (zo staat .151 nu):** gebruik `docker compose -f docker-compose.nodriver.yaml up -d --build`; die zet `/dev/nvidia*` en de driver-bibliotheken (`libcuda.so.1`, `libnvidia-ml.so.1`, `libnvidia-ptxjitcompiler.so.1`, `libnvidia-nvvm.so.4` uit `NVIDIA_LIB_DIR`, plus `nvidia-smi`, standaard `/usr/lib/x86_64-linux-gnu`) in de container. Met toolkit: gewone `docker-compose.yaml` |
-| Env | `AI_WORKER_GPU=0` (index van de kaart; met de 3080 Ti erbij: kies hier welke kaart de worker krijgt), `UPSCALE_TILE=512` (lager bij weinig VRAM) |
+| Poort | `7860/tcp`, bereikbaar vanaf de ModLab-server |
+| GPU | NVIDIA-driver op de host. **Zonder nvidia-container-toolkit (bv. in een LXC-container):** gebruik `docker compose -f docker-compose.nodriver.yaml up -d --build`; die zet `/dev/nvidia*` en de driver-bibliotheken (`libcuda.so.1`, `libnvidia-ml.so.1`, `libnvidia-ptxjitcompiler.so.1`, `libnvidia-nvvm.so.4` uit `NVIDIA_LIB_DIR`, plus `nvidia-smi`, standaard `/usr/lib/x86_64-linux-gnu`) in de container. Met toolkit: gewone `docker-compose.yaml` |
+| Env | `AI_WORKER_GPU=0` (index van de kaart; bij meerdere GPU's kies je hier welke kaart de worker krijgt), `UPSCALE_TILE=512` (lager bij weinig VRAM) |
 | Volume | `./models:/models/extra:ro` voor eigen modellen (`.pth`/`.safetensors`); Real-ESRGAN x4plus zit al in de image |
-| Controle | `curl http://192.168.10.151:7860/health` → `{"ok": true, "device": "cuda", ...}`; staat er `"device": "cpu"`, dan ziet de container de GPU niet (paden in de compose controleren) |
+| Controle | `curl http://ai-server:7860/health` → `{"ok": true, "device": "cuda", ...}`; staat er `"device": "cpu"`, dan ziet de container de GPU niet (paden in de compose controleren) |
 
 Vrij VRAM: ModLab start een worker-taak pas als er genoeg vrij is (standaard 2500 MB, instelbaar op de pagina). Houdt
 Ollama van een andere dienst het VRAM vast, dan wacht de taak (ModLab laadt nooit andermans modellen uit). Een
@@ -45,8 +45,8 @@ Endpoints: `GET /health`, `GET /models`, `POST /model {"name": ...}`, `POST /unl
 Een al draaiende worker moet **opnieuw gebouwd** worden: `docker compose -f docker-compose.nodriver.yaml up -d --build`
 (of de gewone compose met toolkit). De image krijgt `demucs` 4.0.1, `soundfile` en `scipy`; de Demucs-gewichten
 (`htdemucs`, ~80 MB) worden tijdens de build gedownload van `dl.fbaipublicfiles.com` en staan daarna in de image.
-Controle: `curl http://192.168.10.151:7860/health` geeft `"audio": true`. Zolang dat niet zo is, meldt ModLab
-"bouw de worker op .151 opnieuw".
+Controle: `curl http://ai-server:7860/health` geeft `"audio": true`. Zolang dat niet zo is, meldt ModLab
+"bouw de AI-worker opnieuw".
 
 - Stemmen eruit: Demucs (`htdemucs`, bronscheiding; alles behalve de stem blijft). Ruis: eigen spectrale filter die
   smalle pieken (motortonen en harmonischen) spaart; gewone spraak-denoisers halen de motor zelf weg en zitten er dus
@@ -55,13 +55,13 @@ Controle: `curl http://192.168.10.151:7860/health` geeft `"audio": true`. Zolang
 - Niet inbegrepen: "upscalen" (audio-superresolutie zoals AudioSR) is te zwaar voor de gedeelde 8 GB en ongetest;
   muziek onder een opname kan Demucs niet betrouwbaar van de motor scheiden.
 
-## 3. ModLab (CT 130) instellen
+## 3. ModLab instellen
 
 In `/srv/modlab/.env` (optioneel, alles kan ook op de pagina `/ai.html`):
 
 ```
-MODLAB_OLLAMA_URL=http://192.168.10.151:11434
-MODLAB_AI_WORKER_URL=http://192.168.10.151:7860
+MODLAB_OLLAMA_URL=http://ai-server:11434
+MODLAB_AI_WORKER_URL=http://ai-server:7860
 # alleen als de worker met AI_WORKER_TOKEN draait: dezelfde waarde
 # MODLAB_AI_WORKER_TOKEN=...
 # aanbevolen: eigen sleutel voor het versleutelen van de cloud-API-sleutel
@@ -75,17 +75,17 @@ opnieuw in (de oude was met `data/ai/secret.key` versleuteld).
 
 ## 4. Firewall / netwerk
 
-- CT 130 → CT 151: `11434/tcp` (Ollama) en `7860/tcp` (worker).
-- Cloud-provider (optioneel): CT 130 → `api.anthropic.com` of `api.openai.com` (443).
-- Niets van .151 naar buiten openzetten.
+- ModLab-server → AI-server: `11434/tcp` (Ollama) en `7860/tcp` (worker).
+- Cloud-provider (optioneel): ModLab-server → `api.anthropic.com` of `api.openai.com` (443).
+- Niets van de AI-server naar internet openzetten.
 
-## Gedrag als .151 uit staat (gamen)
+## Gedrag als de AI-server uit staat (gamen)
 
 Ollama-taken van ModLab wachten als er een model van een andere dienst in het VRAM zit (8 GB = één model), zodat
 ModLab dat model niet verdringt; met de instelling "Andere diensten mogen verdrongen worden" kan dat toch.
 
-GPU-venster op de gedeelde 3060 Ti (standaard voor een nieuwe installatie): kies "Minuten van elk uur" met bv. `15-20,35-45` (AI-verslag :00-15, media
-:20-35, pentest :45-60).
+GPU-venster: standaard "Altijd". Deel je de GPU met andere diensten, kies dan "Minuten van elk uur" met bv.
+`15-20,35-45`, zodat elke dienst zijn eigen minuten heeft.
 
 ModLab controleert met een korte timeout (1,5 s, 10 s gecachet) en toont "AI niet bereikbaar". Taken kun je in de
-wachtrij zetten: ze starten vanzelf zodra de AI-box terug is en het GPU-venster open is (of met "Nu uitvoeren").
+wachtrij zetten: ze starten vanzelf zodra de AI-server terug is en het GPU-venster open is (of met "Nu uitvoeren").

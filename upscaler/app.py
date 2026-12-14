@@ -1,4 +1,4 @@
-"""ModLab-AI-worker (ex-upscaler): kleine GPU-service voor een AI-box met NVIDIA-GPU, beheerd vanuit ModLab (/ai.html).
+"""ModLab-AI-worker (ex-upscaler): kleine GPU-service voor een AI-server met NVIDIA-GPU, beheerd vanuit ModLab (/ai.html).
 
 Configuratie (env): WORKER_PORT (7860), AI_WORKER_TOKEN (leeg = geen sleutel; anders vereist op alles behalve
 /health, als 'Authorization: Bearer <token>'), UPSCALE_TILE, UPSCALE_MODEL, DEMUCS_MODEL, CUDA_VISIBLE_DEVICES.
