@@ -1,12 +1,12 @@
 """Kern van de AI-assistent: sleutelopslag, providers (Ollama / cloud), GPU-venster en wachtrij.
 
 Ontwerpregels:
-  * ModLab mag nooit vastlopen als de AI-box (192.168.10.151) uit staat: elke aanroep heeft een korte connect-timeout,
+  * ModLab mag nooit vastlopen als de AI-server uit staat: elke aanroep heeft een korte connect-timeout,
     de bereikbaarheid wordt kort gecachet en taken draaien in een eigen thread, nooit in een HTTP-handler.
   * Een cloud-sleutel staat versleuteld op schijf (Fernet), wordt nooit teruggegeven of gelogd: alleen de laatste
     4 tekens zijn zichtbaar.
   * De GPU wordt gedeeld met gamen: GPU-taken (Ollama, worker) wachten in de wachtrij tot het GPU-venster open is,
-    niet gepauzeerd is en de AI-box bereikbaar is. Er draait er altijd maar één tegelijk.
+    niet gepauzeerd is en de AI-server bereikbaar is. Er draait er altijd maar één tegelijk.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ LLM_TIMEOUT = float(os.environ.get("MODLAB_AI_LLM_S", "180"))
 DEFAULT_NUM_PREDICT = 1500
 HEALTH_TTL = 10.0
 
-DEFAULT_OLLAMA = os.environ.get("MODLAB_OLLAMA_URL", "http://192.168.10.151:11434")
+DEFAULT_OLLAMA = os.environ.get("MODLAB_OLLAMA_URL") or "http://host.docker.internal:11434"
 DEFAULT_WORKER = os.environ.get("MODLAB_AI_WORKER_URL", "") or os.environ.get("MODLAB_UPSCALE_URL", "")
 
 PLUGINS = ("reshade", "audio", "textures", "audio_clean", "settings")

@@ -91,7 +91,7 @@ The detailed feature descriptions are in the [Dutch README](README.md#wat-het-do
   loading screens, parts, pause menu addon, radio**: one plugin each in `plugins/fh6_*.py` with a page in `ui/`.
 - **ReShade** (`plugins/reshade.py`, `plugins/reshade_ingame.py`): preset builder, INI editor, live preview and
   in-game testing.
-- **AI assistant** (`plugins/ai_*.py`): Ollama or a cloud API on the AI box, with a queue and a GPU window.
+- **AI assistant** (`plugins/ai_*.py`): Ollama or a cloud API on the AI server, with a queue and a GPU window.
 
 ModLab never writes game files without a backup first, and refuses to install while `forzahorizon6.exe` is running.
 
@@ -128,6 +128,9 @@ Ordinary zip methods (Stored, Deflate, Deflate64, BZip2, LZMA, Zstandard) are re
 ```
 
 ## Installing from source (git checkout)
+
+The container starts as root only to make `./data` writable for its app user (uid 10001), then drops root.
+A `data` folder that Docker created as root therefore works without a manual `chown`.
 
 ```bash
 # 1. Secrets

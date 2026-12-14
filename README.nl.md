@@ -204,11 +204,11 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   Kaart na een ijking met 2-3 punten. Raakt geen gamebestanden. Test: `python tests/test_fh6_telemetry2.py`.
 - **AI-assistent** (`plugins/ai_assistant.py`, `ai_core.py`, `ai_reshade.py`, `ai_audio.py`, `ui/ai.html`), derde kaart
   op de startpagina. Beheer: per plugin (ReShade, motorgeluid, textures) aan/uit, provider (lokaal **Ollama** op
-  `http://192.168.10.151:11434` als standaard, of **cloud**: Anthropic of OpenAI-compatibel), model en een vaste
+  `http://ai-server:11434` als standaard, of **cloud**: Anthropic of OpenAI-compatibel), model en een vaste
   instructie. De cloud-sleutel staat versleuteld (Fernet, sleutel uit `MODLAB_SECRET_KEY` of `data/ai/secret.key`),
   wordt nooit teruggegeven of gelogd, alleen `…1234` is zichtbaar. Alle AI-taken gaan in één **wachtrij** met
   **GPU-venster** (altijd / alleen tussen UU:MM en UU:MM / nooit, plus een pauzeknop voor gamen); er draait één
-  GPU-taak tegelijk en optioneel wordt het VRAM vrijgemaakt tussen Ollama en de worker. Staat de AI-box uit, dan
+  GPU-taak tegelijk en optioneel wordt het VRAM vrijgemaakt tussen Ollama en de worker. Staat de AI-server uit, dan
   meldt ModLab "AI niet bereikbaar" (korte timeouts, gecachete status) en kan een taak wachten tot hij terug is.
   **ReShade-generator**: beschrijving → nieuwe preset of aangepaste kopie van een bestaande (ingebouwde presets uit
   `reshade/` of die in `data/reshade`), met diff en presetcontrole; het model kiest alleen uit een kleine shader-set
@@ -222,7 +222,7 @@ modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagi
   is ingesteld. Ollama krijgt `num_ctx` 8192 (instelbaar) en `think: false`; ModLab haalt alleen zijn eigen
   Ollama-modellen uit het VRAM. GPU-venster ook als "minuten van elk uur" (bv. `15-20,35-45` op een gedeelde GPU).
   Vóór een worker-taak controleert de wachtrij het vrije VRAM (standaard 2500 MB): te weinig = wachten, niet falen.
-  Test: `python tests/test_ai_assistant.py`. Uitrol op de AI-box: `upscaler/CT151.md` (ook zonder
+  Test: `python tests/test_ai_assistant.py`. Uitrol op de AI-server: `upscaler/DEPLOY.md` (ook zonder
   nvidia-container-toolkit: `upscaler/docker-compose.nodriver.yaml`).
 - **ReShade** (`plugins/reshade.py`): preset-builder met INI-editor en bestandsbeheer.
 - **Audio-bibliotheek**: originele en gemodde bestanden naast elkaar bewaren en vergelijken.
@@ -275,6 +275,9 @@ Gewone zip-methodes (Stored, Deflate, Deflate64, BZip2, LZMA, Zstandard) worden 
 ```
 
 ## Eerste installatie
+
+De container start alleen als root om `./data` schrijfbaar te maken voor de app-gebruiker (uid 10001) en laat
+daarna root los. Een `data`-map die Docker als root aanmaakte werkt dus zonder handmatige `chown`.
 
 ```bash
 # 1. Secrets

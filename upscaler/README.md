@@ -1,7 +1,7 @@
 # ModLab-AI-worker (AI-opschaling, aparte GPU-container)
 
-Optionele service voor de **AI-assistent** en **FH6 Textures** in ModLab, bedoeld voor de AI-box (CT 151, zie
-[CT151.md](CT151.md)). ModLab zelf draait zonder GPU en schaalt met Lanczos; met deze
+Optionele service voor de **AI-assistent** en **FH6 Textures** in ModLab, bedoeld voor een AI-server met NVIDIA-GPU (zie
+[DEPLOY.md](DEPLOY.md)). ModLab zelf draait zonder GPU en schaalt met Lanczos; met deze
 container erbij kan het ook met Real-ESRGAN.
 
 **Status: voorbereid, nog niet getest.** Test eerst met één texture.

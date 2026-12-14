@@ -62,7 +62,7 @@ small,.muted{color:#8d869c}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color
   <small id="keyState"></small>
  </div>
  <div class="panel"><h3 data-i18n="worker"></h3>
-  <label data-i18n="workerUrl"></label><input id="workerUrl" placeholder="http://192.168.10.151:7860" style="width:100%;box-sizing:border-box">
+  <label data-i18n="workerUrl"></label><input id="workerUrl" placeholder="http://ai-server:7860" style="width:100%;box-sizing:border-box">
   <div class="row" style="margin-top:.6rem"><button onclick="loadWorker()" data-i18n="workerStatus"></button><button onclick="workerAct('unload')" data-i18n="freeVram"></button></div>
   <label data-i18n="minFree"></label><input id="minFree" type="number" min="0" max="48000" step="100" style="width:7em"> <small data-i18n="minFreeHint"></small>
   <div id="workerInfo" class="muted"></div>
@@ -133,7 +133,7 @@ small,.muted{color:#8d869c}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color
 <script>
 I18N.add({
  title:{nl:'AI-assistent',en:'AI assistant'},back:{nl:'← ModLab',en:'← ModLab'},
- sub:{nl:'Laat AI meewerken aan je mods: een ReShade-look uit een beschrijving, opnames en mix voor motorgeluid, en texturen opschalen. De AI draait op de AI-box (.151); ModLab werkt altijd op een kopie en toont eerst een voorbeeld.',en:'Let AI help with your mods: a ReShade look from a description, recordings and mix for engine sound, and upscaling textures. The AI runs on the AI box (.151); ModLab always works on a copy and shows a preview first.'},
+ sub:{nl:'Laat AI meewerken aan je mods: een ReShade-look uit een beschrijving, opnames en mix voor motorgeluid, en texturen opschalen. De AI draait op de AI-server; ModLab werkt altijd op een kopie en toont eerst een voorbeeld.',en:'Let AI help with your mods: a ReShade look from a description, recordings and mix for engine sound, and upscaling textures. The AI runs on the AI server; ModLab always works on a copy and shows a preview first.'},
  recheck:{nl:'Opnieuw controleren',en:'Check again'},pause:{nl:'⏸ AI pauzeren (gamen)',en:'⏸ Pause AI (gaming)'},resume:{nl:'▶ AI hervatten',en:'▶ Resume AI'},
  gameTip:{nl:'Tip: draait er een game op dezelfde pc of GPU? Pauzeer dan de AI. De game en de AI delen hetzelfde VRAM: de game kan haperen of crashen en de AI wordt traag. Hervat de AI na het gamen.',en:'Tip: is a game running on the same PC or GPU? Pause the AI. The game and the AI share the same VRAM: the game may stutter or crash and the AI gets slow. Resume the AI after gaming.'},
  pauseHint:{nl:'Gepauzeerd: GPU-taken wachten in de wachtrij tot je hervat.',en:'Paused: GPU tasks wait in the queue until you resume.'},
@@ -161,7 +161,7 @@ I18N.add({
  reachable:{nl:'bereikbaar',en:'reachable'},unreachable:{nl:'niet bereikbaar',en:'not reachable'},notSet:{nl:'niet ingesteld',en:'not set'},
  open:{nl:'open',en:'open'},paused:{nl:'gepauzeerd',en:'paused'},outside:{nl:'buiten venster',en:'outside window'},never:{nl:'uit',en:'off'},
  pending:{nl:'{n} in de wachtrij',en:'{n} queued'},
- bannerOff:{nl:'AI niet bereikbaar: de AI-box (.151) staat uit of antwoordt niet. ModLab werkt gewoon verder; AI-taken kun je in de wachtrij zetten.',en:'AI not reachable: the AI box (.151) is off or not answering. ModLab keeps working; you can queue AI tasks.'},
+ bannerOff:{nl:'AI niet bereikbaar: de AI-server staat uit of antwoordt niet. ModLab werkt gewoon verder; AI-taken kun je in de wachtrij zetten.',en:'AI not reachable: the AI server is off or not answering. ModLab keeps working; you can queue AI tasks.'},
  rsT:{nl:'ReShade-effectgenerator',en:'ReShade effect generator'},rsHint:{nl:'Beschrijf de look. De AI kiest uit een kleine, veilige shader-set (FH6 crashte eerder bij te veel shaders); ModLab bouwt de ini, draait de presetcontrole en toont de wijzigingen. Er wordt niets overschreven.',en:'Describe the look. The AI picks from a small, safe shader set (FH6 crashed before with too many shaders); ModLab builds the ini, runs the preset check and shows the changes. Nothing is overwritten.'},
  rsDesc:{nl:'Hoe moet het spel eruitzien?',en:'How should the game look?'},rsPh:{nl:'bv. warme zonsondergang, iets meer contrast, scherp maar zonder halo\'s, geen vignet',en:'e.g. warm sunset, a bit more contrast, sharp but without halos, no vignette'},
  rsBase:{nl:'Vertrekpunt',en:'Starting point'},newPreset:{nl:'— nieuwe preset —',en:'— new preset —'},rsMax:{nl:'Max. effecten',en:'Max. effects'},

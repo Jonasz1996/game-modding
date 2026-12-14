@@ -70,9 +70,9 @@ NAME = "Automatische audiomod"
 OPS = []
 
 MAX_VIDEOS = 3
-AI_BUSY_WAIT = 90        # s wachten als de GPU van de AI-box bezet is (model van een andere dienst), eerste keer
+AI_BUSY_WAIT = 90        # s wachten als de GPU van de AI-server bezet is (model van een andere dienst), eerste keer
 AI_BUSY_WAIT_AGAIN = 15  # daarna per AI-stap
-MIN_DUR, MAX_DUR = 60, 15 * 60      # langer: de opnamescore heeft dan te veel RAM nodig (CT 130 heeft 4 GB)
+MIN_DUR, MAX_DUR = 60, 15 * 60      # langer: de opnamescore heeft dan te veel RAM nodig (een server met 4 GB)
 MIN_USABLE = 8          # minimaal aantal bruikbare cycli voor een Acc/Dec-stuk
 MAX_EXTRA = 3
 LEVELS = ["Stock", "Street", "Sport"]

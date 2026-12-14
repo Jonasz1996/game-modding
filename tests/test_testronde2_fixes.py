@@ -173,9 +173,9 @@ check("N11 index: E36-achtige auto atmosferisch, M3 21 turbo",
       and idx["BMW_M3_21"]["aspiration"] == "turbo", str({k: (v["aspiration"], v["bank_aspiration"]) for k, v in idx.items()}))
 
 # ---------------------------------------------------------------- N7: SMB niet bereikbaar
-e = fs_error(ValueError("Failed to connect to '192.168.10.101:445': [Errno 113] No route to host"))
+e = fs_error(ValueError("Failed to connect to '192.0.2.10:445': [Errno 113] No route to host"))
 check("N7 game-pc onbereikbaar: leesbare melding", e.status_code == 502 and e.detail.startswith(
-    "Game-pc niet bereikbaar via SMB (192.168.10.101:445)") and "firewall" in e.detail, e.detail)
+    "Game-pc niet bereikbaar via SMB (192.0.2.10:445)") and "firewall" in e.detail, e.detail)
 
 # ---------------------------------------------------------------- N10: niet installeren/terugzetten als de game draait
 ref = DATA / "ref"

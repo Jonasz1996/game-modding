@@ -244,7 +244,7 @@ async function loadStatus(){
   ST=await api('/api/reshade/game/status');renderStatus();renderPresets();}
  catch(e){$('status').innerHTML=`<b>${T('sSource')}</b><span class="bad">${esc(e.message)}</span>`;}
 }
-function renderStatus(){const s=ST,sc=s.screenshot||{},yn=v=>v==='1'?`<span class="ok">${T('on')}</span>`:`<span class="warn">${T('off')}</span>`;
+function renderStatus(){if(ST&&ST.configured===false){$('status').innerHTML=`<b>${T('sSource')}</b><span class="warn">${esc(I18N.err(ST.reason||''))}</span>`;return}const s=ST,sc=s.screenshot||{},yn=v=>v==='1'?`<span class="ok">${T('on')}</span>`:`<span class="warn">${T('off')}</span>`;
  const run=s.running==null?T('unknown'):(s.running?`<span class="warn">${T('yes')}</span>`:T('no'));
  let h=`<b>${T('sSource')}</b><span>${esc(s.desc)}</span><b>${T('sRunning')}</b><span>${run}</span>`+
   `<b>${T('sIni')}</b><span>${s.reshade_ini?esc(s.reshade_ini):`<span class="bad">${T('notFound')}</span>`}</span>`;

@@ -1,6 +1,6 @@
-# ModLab-AI-worker (AI-opschaling e.d.) voor de AI-box CT 151 (NVIDIA-GPU, nu 3060 Ti, later ook 3080 Ti).
+# ModLab-AI-worker (AI-opschaling e.d.) voor een AI-server met NVIDIA-GPU.
 #   docker compose up -d --build
-# Beheer en gebruik vanuit ModLab: /ai.html -> worker-adres http://192.168.10.151:7860
+# Beheer en gebruik vanuit ModLab: /ai.html -> worker-adres http://ai-server:7860
 services:
   ai-worker:
     build: .
