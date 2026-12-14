@@ -77,6 +77,7 @@ def make_game(tmp):
     (game / "media" / "Cars").mkdir(parents=True)
     (game / "mediapc").mkdir()
     (game / "forzahorizon6.exe").write_bytes(b"MZ")
+    (game / "zipmanifest.user.xml").write_bytes(b'<?xml version="1.0"?>\r\n<ZipFiles>\r\n</ZipFiles>\r\n')
     with zipfile.ZipFile(game / "media" / "Cars" / "TST_Car_24.zip", "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("TST_Car_24.carbin", b"\0" * 16)
         z.writestr("Textures/Swatches/TST_Gauges_DIFF_cbb561e6-bc79-42f6-9317-6d80b35cc135.swatchbin",
@@ -315,6 +316,70 @@ def main():
     check((game / tgt).read_bytes() == b"community-mod" and not other.exists(), "community-bestand teruggezet")
     check(len(backups) == 3 and len(backups[2]["files"]) == 2, "back-up vóór het verwijderen")
     check(c.post("/api/textures/uninstall", json={"src": car}).json()["files"] == [], "daarna niets meer te doen")
+
+    # ronde 9 (2.1): installeren als zip (met manifest), eerst met een losse proef die de zip moet opruimen
+    c.post("/api/textures/install", json={"src": car, "paths": [plan["files"][1]["path"]], "dry_run": False})
+    check(other.is_file(), "losse proef staat")
+    mani = game / "zipmanifest.user.xml"
+    zp = c.post("/api/textures/install", json={"src": car, "mode": "zip"}).json()
+    check(zp["dry_run"] and zp["mode"] == "zip" and zp["target"] == "mediapc/Cars/TST_Car_24.zip"
+          and zp["base"] == "media" and not zp["foreign"] and zp["loose"] == 1 and len(zp["files"]) == 2
+          and zp["manifest"] == "zipmanifest.user.xml", f"zip-plan {zp}")
+    check(not (game / "mediapc/Cars/TST_Car_24.zip").exists(), "zip-plan schrijft niets")
+    nb = len(backups)
+    r = c.post("/api/textures/install", json={"src": car, "mode": "zip", "dry_run": False}).json()
+    zf = game / "mediapc/Cars/TST_Car_24.zip"
+    orig_z = zipfile.ZipFile(game / "media/Cars/TST_Car_24.zip")
+    with zipfile.ZipFile(zf) as z:
+        check(z.namelist() == orig_z.namelist(), "zip: zelfde leden in dezelfde volgorde")
+        for f in plan["files"]:
+            check(T.parse(z.read(f["path"]))["width"] == 2 * T.parse(orig_z.read(f["path"]))["width"],
+                  f"zip bevat de 2x-versie van {f['name']}")
+        check(z.read("TST_Car_24.carbin") == orig_z.read("TST_Car_24.carbin"), "overige leden ongewijzigd")
+    mt = mani.read_text()
+    check('path="game:\\mediapc\\cars\\tst_car_24.zip"' in mt and "<ZipFiles>" in mt, f"manifest-regel {mt}")
+    check(len(backups) >= nb + 1 and "zipmanifest.user.xml" in backups[nb]["rels"]
+          and "mediapc/Cars/TST_Car_24.zip" in backups[nb]["rels"], "back-up van zip + manifest vóór het schrijven")
+    check(not other.exists() and (game / tgt).read_bytes() == b"community-mod", "losse bestanden opgeruimd")
+    lst = c.get("/api/textures/list", params={"src": car}).json()
+    check(sorted(x["installed_mode"] or "" for x in lst["textures"] if x["staged"]) == ["zip", "zip"],
+          "lijst toont 'als zip'")
+    mc = c.get("/api/mycopies").json()["items"]
+    check(len(mc) == 1 and mc[0]["kind"] == "texture" and "(zip)" in mc[0]["name"], f"Mijn eigen kopieën: zip {mc}")
+    check(c.post("/api/textures/uninstall", json={"src": car, "paths": [first]}).status_code == 400,
+          "zip gaat alleen als geheel terug")
+    un = c.post("/api/textures/uninstall", json={"src": car}).json()
+    check(un["dry_run"] and [f["action"] for f in un["files"]] == ["remove"], f"zip verwijder-plan {un}")
+    c.post("/api/mycopies/revert", json={"kind": "texture", "id": car, "dry_run": False})
+    check(not zf.exists() and "tst_car_24" not in mani.read_text() and "</ZipFiles>" in mani.read_text(),
+          "zip en manifest-regel weg")
+    check(not c.get("/api/mycopies").json()["items"], "niets meer in Mijn eigen kopieën")
+
+    # bestaande community-zip met eigen manifest-regel: die is de basis en komt terug
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for i in orig_z.infolist():
+            z.writestr(i, b"COMMUNITY" if i.filename.endswith(".carbin") else orig_z.read(i))
+    zf.write_bytes(buf.getvalue())
+    old_line = '  <Zip version="1" path="game:\\mediapc\\cars\\tst_car_24.zip" priority="50" dirstart="1" dirsize="2" direntries="3" />'
+    before = '<?xml version="1.0"?>\r\n<ZipFiles>\r\n' + old_line + '\r\n</ZipFiles>\r\n'
+    mani.write_bytes(before.encode())
+    zp = c.post("/api/textures/install", json={"src": car, "mode": "zip"}).json()
+    check(zp["base"] == "mediapc" and zp["foreign"], "plan: bestaande zip is de basis")
+    c.post("/api/textures/install", json={"src": car, "mode": "zip", "dry_run": False})
+    with zipfile.ZipFile(zf) as z:
+        check(z.read("TST_Car_24.carbin") == b"COMMUNITY" and T.parse(z.read(first))["width"] == 128,
+              "community-zip + eigen texturen")
+    check(old_line not in mani.read_text() and mani.read_text().count("tst_car_24") == 1, "manifest-regel bijgewerkt")
+    # nog een keer installeren: basis blijft de bewaarde community-zip
+    zp = c.post("/api/textures/install", json={"src": car, "mode": "zip"}).json()
+    check(zp["base"] == "mediapc" and not zp["foreign"], "herinstallatie: basis blijft community-zip")
+    un = c.post("/api/textures/uninstall", json={"src": car}).json()
+    check([f["action"] for f in un["files"]] == ["restore"], "verwijder-plan: community-zip terugzetten")
+    c.post("/api/textures/uninstall", json={"src": car, "dry_run": False})
+    check(zf.read_bytes() == buf.getvalue() and mani.read_bytes() == before.encode(),
+          "community-zip en oude manifest-regel letterlijk terug")
+    zf.unlink()
 
     # weertexture (BC1) -> zelfde pad als community-mods
     wsrc = "media/WeatherTextures.zip"

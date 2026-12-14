@@ -45,6 +45,7 @@ def make_game(tmp):
     (game / "media" / "UI" / "Videos" / "hires").mkdir(parents=True)
     (game / "mediapc").mkdir()
     (game / "forzahorizon6.exe").write_bytes(b"MZ")
+    (game / "zipmanifest.user.xml").write_bytes(b"<?xml version=\"1.0\"?>\r\n<ZipFiles>\r\n</ZipFiles>\r\n")
     (game / "SplashScreen.png").write_bytes(png_bytes(Image.new("RGBA", (1920, 1080), (10, 20, 30, 255))))
     (game / "AppWindowSplash.bmp").write_bytes(png_bytes(Image.new("RGB", (620, 300), (1, 2, 3)), "BMP"))
     with zipfile.ZipFile(tex / "Data_Bound" / "LoadSaveRouteKeyArt.zip", "w", zipfile.ZIP_DEFLATED) as z:
@@ -295,6 +296,23 @@ def main():
     check(any(x["src"] == ksrc for x in st["ui_textures"]), "overzicht toont UI-texturen")
     cl.post("/api/branding/texture/uninstall", json={"src": ksrc, "dry_run": False})
     check(not hi.exists(), "UI-texturen weer uit de game")
+    # ronde 9 (2.1): zelfde als zip (met manifest), ook voor de HiRes-zip
+    pz = cl.post("/api/branding/texture/install", json={"src": ksrc, "mode": "zip", "dry_run": True}).json()
+    check(sorted(x["target"] for x in pz["results"]) == [
+        "mediapc/UI/Textures/Data_Bound/LoadSaveRouteKeyArt.zip",
+        "mediapc/UI/Textures/HiRes/Data_Bound/LoadSaveRouteKeyArt.zip"] and all(x["mode"] == "zip" for x in pz["results"]),
+        f"zip-plan branding {[x.get('target') for x in pz['results']]}")
+    cl.post("/api/branding/texture/install", json={"src": ksrc, "mode": "zip", "dry_run": False})
+    hz = game / "mediapc/UI/Textures/HiRes/Data_Bound/LoadSaveRouteKeyArt.zip"
+    with zipfile.ZipFile(hz) as z:
+        t = T.parse(z.read("DefaultLarge.swatchbin"))
+    mt = (game / "zipmanifest.user.xml").read_text()
+    check((t["width"], t["height"]) == (128, 32) and mt.count("loadsaveroutekeyart.zip") == 2, "branding als zip + 2 manifest-regels")
+    zl = cl.get("/api/branding/zip", params={"src": ksrc}).json()
+    check(any(x["installed"] for x in zl["textures"]), "lijst toont zip-installatie")
+    check(any(x.get("mode") == "zip" for x in cl.get("/api/branding/status").json()["ui_textures"]), "overzicht: als zip")
+    cl.post("/api/branding/texture/uninstall", json={"src": ksrc, "dry_run": False})
+    check(not hz.exists() and "loadsaveroutekeyart" not in (game / "zipmanifest.user.xml").read_text(), "zip + regels weer weg")
 
     # ---- video's
     vs = cl.get("/api/branding/videos").json()

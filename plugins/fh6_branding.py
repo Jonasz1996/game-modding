@@ -730,7 +730,8 @@ def register(app, C):
         src = check_zip(src)
         names = tex("names")(src)
         meta = tex("staged_meta")(src)
-        inst = tex("installed")().get(src, {})
+        inst = set(tex("installed")().get(src, {}))
+        inst |= set(getattr(C, "textures_installed_zips", dict)().get(src, {}).get("members", []))
         return {"src": src, "hires": next((z["hires"] for z in zips() if z["src"].lower() == src.lower()), None),
                 "textures": [{"path": n, "bytes": s, "staged": n in meta, "installed": n in inst} for n, s in names]}
 
@@ -802,6 +803,8 @@ def register(app, C):
             b = {"src": s, "dry_run": body.get("dry_run", True)}
             if paths:
                 b["paths"] = paths
+            if body.get("mode"):            # ronde 9: "zip" = hele zip naar mediapc + regel in zipmanifest.user.xml
+                b["mode"] = body["mode"]
             try:
                 res.append(fn(b))
             except HTTPException as e:
@@ -1014,5 +1017,8 @@ def register(app, C):
         tinst = getattr(C, "textures_installed", lambda: {})()
         ui = [{"src": s, "count": len(v), "paths": sorted(v)[:50]} for s, v in tinst.items()
               if s.lower().startswith(UI_TEX.lower() + "/") and v]
+        ui += [{"src": s, "count": len(z.get("members", [])), "paths": sorted(z.get("members", []))[:50], "mode": "zip"}
+               for s, z in getattr(C, "textures_installed_zips", dict)().items()
+               if s.lower().startswith(UI_TEX.lower() + "/")]
         return {"source": f.desc, "game_running": G.game_running(f), "loose": list(inst.values()), "ui_textures": ui,
                 "keys": keys_status(), "library": len(list(lib_dir.glob("*.png")))}
