@@ -19,6 +19,10 @@ Echte app: engine_start op een synthetische koude start, /api/cars/{code}/engine
 after_start.
 1.9   lange opnames stuksgewijs: met kleine blokken bit voor bit dezelfde curve, score, praatvensters, kwaliteit en
       ingelezen audio als in één keer; de helpers zijn gelijk aan resample_poly/sosfiltfilt/uniform_filter1d
+1.14  ruis per toerentalbereik (alleen een ruisige bovenkant, zoals wind boven ~5000 rpm in een onboard-video) wordt
+      weggeknipt en het hoge bereik aangevuld; idle-kandidaten en -loops zonder spraak eerst, anders de stilste met
+      melding; gas los met te weinig cycli zoekt verder (ook 'revving'); idle-rpm op de halve schaal rechtgezet;
+      al opgehaalde video's niet opnieuw downloaden. Ook op de echte app (synthetische trek met wind, idle met stem).
 """
 import json
 import os
@@ -177,8 +181,9 @@ def pure():
     # 1.12D gas los
     dec = {"path": "a", "start": 20.0, "end": 22.0, "rpm_start": 4215, "rpm_end": 3075, "usable": 32,
            "usable_info": {"lo": 3075, "hi": 4215}}
-    check(A.dec_needs_fill([dec], 6200) and not A.dec_needs_fill([dict(dec, usable_info={"lo": 2000, "hi": 5600})], 6200)
-          and A.dec_needs_fill([dict(dec, usable_info={"lo": 2000, "hi": 4800})], 6200), "1.12D te smal of te laag = aanvullen")
+    check(A.dec_needs_fill([dec], 6200)
+          and not A.dec_needs_fill([dict(dec, usable=70, usable_info={"lo": 2000, "hi": 5600})], 6200)
+          and A.dec_needs_fill([dict(dec, usable=70, usable_info={"lo": 2000, "hi": 4800})], 6200), "1.12D te smal of te laag = aanvullen")
     down = {"path": "b", "start": 30.0, "end": 36.0, "rpm_start": 6000, "rpm_end": 2000, "usable": 40,
             "usable_info": {"lo": 2100, "hi": 5800}}
     few = dict(down, path="c", usable=3)
@@ -275,7 +280,7 @@ HCAT = vid("hcat", "Dodge Challenger SRT Hellcat stock exhaust sound acceleratio
            regions={10.0: ACC_HELL, 20.0: DEC_HELL})
 HCAT_HI = vid("hcathi", "Dodge Challenger SRT Hellcat stock exhaust sound acceleration",
               regions={10.0: dict(ACC_HELL, usable={"n": 30, "lo": 1800, "hi": 6100}),
-                       20.0: dict(DEC_HELL, rpm_start=5600, rpm_end=2000, usable={"n": 40, "lo": 2000, "hi": 5600})})
+                       20.0: dict(DEC_HELL, rpm_start=5600, rpm_end=2000, usable={"n": 70, "lo": 2000, "hi": 5600})})
 HDYN = vid("hdyn", "Dodge Challenger SRT Hellcat stock dyno pull", res=roles(acc=80.0, dec=None, idle=None),
            regions={80.0: {"rpm_start": 2600, "rpm_end": 6650, "usable": {"n": 40, "lo": 2700, "hi": 6150}}})
 HDWN = vid("hdwn", "Dodge Challenger SRT Hellcat downshift sound", res=roles(acc=None, dec=30.0, idle=None),
@@ -300,6 +305,36 @@ F40LM = vid("f40lm", "Ferrari F40 LM exhaust sound acceleration")
 TROSC = vid("troscold", "Ferrari Testarossa cold start", dur=90)
 GRSUP = vid("grsupra", "Toyota GR Supra stock exhaust sound acceleration onboard")
 MK4 = vid("mk4", "Toyota Supra MK4 exhaust sound acceleration")
+# 1.14: Hellcat-onboard, boven ~4900 rpm ruisig (wind); bij korter knippen reikt de trek tot 4900 rpm
+GUIDE_UP = {"t": [k * 0.25 for k in range(13)], "r": [round(1500 + (6627 - 1500) * k / 12) for k in range(13)]}
+NOISE_TOP = {"bands": [{"lo": 1500, "hi": 4900, "n": 50, "snr_db": 14.0, "noisy": False},
+                       {"lo": 4900, "hi": 6627, "n": 20, "snr_db": 0.9, "noisy": True}],
+             "clean": [1500, 4900], "cut": [[4900, 6627]], "ref_db": 14.0}
+DEC_OK = dict(DEC_HELL, rpm_start=5600, rpm_end=2000, usable={"n": 70, "lo": 2000, "hi": 5600})
+HNOISY = vid("hnoisy", "Dodge Challenger SRT Hellcat stock exhaust sound acceleration onboard",
+             regions={10.0: dict(ACC_HELL, usable={"n": 60, "lo": 1600, "hi": 6500}, guide=GUIDE_UP, noise=NOISE_TOP,
+                                 trimmed={"rpm_start": 1500, "rpm_end": 4900, "usable": {"n": 45, "lo": 1600, "hi": 4850}}),
+                      20.0: DEC_OK})
+HOCT = vid("hoct", "Dodge Challenger SRT Hellcat stock exhaust sound acceleration",
+           regions={10.0: dict(ACC_HELL, usable={"n": 30, "lo": 1800, "hi": 6100}), 20.0: DEC_OK},
+           idle={"normal": {"start": 3.0, "end": 9.0, "rpm_median": 400}})
+HTHIN = vid("hthin", "Dodge Challenger SRT Hellcat stock exhaust sound acceleration",
+            regions={10.0: dict(ACC_HELL, usable={"n": 30, "lo": 1800, "hi": 6100}),
+                     20.0: dict(DEC_OK, usable={"n": 30, "lo": 2000, "hi": 5600})})
+HREV = vid("hrev", "Dodge Challenger SRT Hellcat stock revving", res=roles(acc=None, dec=30.0, idle=None),
+           regions={30.0: {"rpm_start": 6000, "rpm_end": 2000, "usable": {"n": 40, "lo": 2100, "hi": 5800}}})
+_QUIET = roles()
+_QUIET["roles"]["Idle"]["score"] = 30
+_TALKS = roles()
+_TALKS["roles"]["Idle"]["talk"] = 0.7
+MUS_TALK = vid("mustalk", "Ford Mustang GT stock exhaust sound idle and acceleration",
+               idle={"normal": {"start": 2.0, "end": 8.0, "rpm_median": 800, "talk": 0.6}})
+MUS_TALKS = vid("mustalks", "Ford Mustang GT stock exhaust sound idle and acceleration", res=_TALKS,
+                idle={"normal": {"start": 2.0, "end": 8.0, "rpm_median": 800, "talk": 0.6}})
+MUS_QUIET = vid("musquiet", "Ford Mustang GT stock exhaust sound acceleration and idle", res=_QUIET,
+                idle={"normal": {"start": 40.0, "end": 46.0, "rpm_median": 790, "talk": 0.05}})
+MUS_TALK2 = vid("mustalk2", "Ford Mustang GT stock exhaust sound acceleration and idle", res=_QUIET,
+                idle={"normal": {"start": 30.0, "end": 36.0, "rpm_median": 790, "talk": 0.4}})
 
 W = {}
 
@@ -309,7 +344,7 @@ def world(**kw):
     W.update({"search": [], "main": [], "rpm": {}, "log_hi": 6100, "ai": None})
     W.update(kw)
     calls.clear()
-    calls.update({"queries": [], "fetch": [], "build": [], "idle": [], "split": []})
+    calls.update({"queries": [], "fetch": [], "build": [], "idle": [], "split": [], "region": []})
 
 
 calls = {}
@@ -336,7 +371,8 @@ def make_app(tmp):
         calls["queries"].append(q)
         ids = next((ids for key, ids in W["search"] if key in q), None)
         if ids is None:   # aanvullen en cold start: niets tenzij de test iets opgeeft
-            ids = [] if any(k in q for k in ("dyno pull", "autobahn", "downshift", "lift off", "cold start")) else W["main"]
+            ids = [] if any(k in q for k in ("dyno pull", "autobahn", "downshift", "lift off", "revving", "cold start")) \
+                else W["main"]
         return {"results": [dict(VIDS[i]["meta"]) for i in ids]}
 
     @app.post("/api/youtube/fetch")
@@ -362,8 +398,12 @@ def make_app(tmp):
         v = vid_of(body["path"])
         r = (v or {}).get("regions", {}).get(body["start"])
         if r:
-            return {**r, "guide": {"t": [0, 1], "r": [r["rpm_start"], r["rpm_end"]]}}
-        return {"rpm_start": 1500, "rpm_end": 6500, "usable": {"n": 30, "lo": 1700, "hi": 6400},
+            calls["region"].append(body)
+            if r.get("trimmed") and float(body["end"]) < float(body["start"]) + 2.95:   # 1.14: korter geknipt
+                r = r["trimmed"]
+            return {"guide": {"t": [0, 1], "r": [r["rpm_start"], r["rpm_end"]]},
+                    **{k: v_ for k, v_ in r.items() if k != "trimmed"}}
+        return {"rpm_start": 1500, "rpm_end": 6500, "usable": {"n": 70, "lo": 1700, "hi": 6400},
                 "guide": {"t": [0, 1], "r": [1500, 6500]}}
 
     @app.post("/api/audio/best-idle-loop")
@@ -655,10 +695,158 @@ def full(cl, C):
           and calls["fetch"] == [F40LM] and "Let op:" in j["summary"]["nl"],
           f"1.13 AI: getuned = weg, ander model = alleen fallback ({calls['fetch']})")
 
+    full14(run)
+
     html = (ROOT / "ui/fh6-autoaudio.html").read_text()
     check(all(k in html for k in ("id=\"dfill\"", "id=\"irpm\"", "id=\"race\"", "j.warnings", "j.range", "j.levels",
                                   "dec_fill:", "idle_rpm:", "race:", "v.reject", "j.car.lines", "j.car.gen",
-                                  "v.version_en")), "pagina: nieuwe opties en meldingen (ook afgewezen video's, model, generatie)")
+                                  "v.version_en", "id=\"ncut\"", "noise_cut:", "j.noise_cut", "octS", "talkS", "dcyc")),
+          "pagina: nieuwe opties en meldingen (ook afgewezen video's, model, generatie, ruis, spraak, octaaf)")
+    audio = (ROOT / "ui/fh6-audio.html").read_text()
+    check("d.noise.warning" in audio, "FH6 Audio stap 03: ruismelding bij 'analyseer stuk'")
+
+
+def full14(run):
+    """1.14 in de pijplijn (nep-app): ruisige bovenkant weg, spraak in de idle, gas los met te weinig cycli, octaaf."""
+    hc, mus = "DOD_ChallengerSRTHellcat_15", "FOR_MustangGT_18"
+    world(main=[HNOISY], rpm={hc: (800, 6200)}, search=[("dyno pull", [HDYN])])
+    j = run({"code": hc, "max_videos": 1})
+    nc = j.get("noise_cut") or []
+    check(j["state"] == "done" and len(nc) == 1 and nc[0]["role"] == "Acc" and nc[0]["kept"] == [1500, 4900]
+          and nc[0]["was"] == [1500, 6627] and nc[0]["worst_db"] == 0.9 and nc[0]["cut"] == [[4900, 6627]],
+          f"1.14 ruisige bovenkant van de onboard-trek weggelaten: {nc}")
+    check(j["cuts"]["Acc"]["start"] == 10.0 and j["cuts"]["Acc"]["end"] == 12.0 and j["cuts"]["Acc"]["rpm"] == [1500, 4900]
+          and calls["build"][-1]["sources"]["Acc"]["rpm_end"] == 4900, f"1.14 Acc-knipsel korter: {j['cuts']['Acc']}")
+    hf = j["high_fill"]
+    check(hf["top_before"] == 4850 and [a["title"] for a in hf["added"]] == [VIDS[HDYN]["meta"]["title"]],
+          f"1.14 daarboven aangevuld met een schone trek: {hf}")
+    check("Ruisige stukken weggelaten: Acc" in j["summary"]["nl"] and "alleen 1500-4900 rpm" in j["summary"]["nl"]
+          and "Noisy parts left out: Acc" in j["summary"]["en"] and any(x["nl"].startswith("ruis: Acc") for x in j["log"]),
+          "1.14 samenvatting en log noemen het weggelaten stuk")
+    world(main=[HNOISY], rpm={hc: (800, 6200)}, search=[("dyno pull", [HDYN])])
+    j = run({"code": hc, "max_videos": 1, "noise_cut": False})
+    check(j["noise_cut"] == [] and j["opts"]["noise_cut"] is False and j["cuts"]["Acc"]["end"] == 13.0
+          and j["high_fill"].get("not_needed")
+          and any("is ruisig bij 4900-6627 rpm (niet weggelaten)" in w["nl"] for w in j["warnings"])
+          and any("is noisy at 4900-6627 rpm (not left out)" in w["en"] for w in j["warnings"]),
+          "1.14 vinkje uit: niets weggelaten, wel gemeld")
+
+    # idle: loop met spraak overslaan, de stilste als er overal gepraat wordt, de opnamescore telt al mee
+    world(main=[MUS_TALK, MUS_QUIET])
+    j = run({"code": mus, "max_videos": 2})
+    idle = j["cuts"]["Idle"]
+    tried = [c["path"].rsplit("/yt", 1)[1][:11] for c in calls["idle"]]
+    check(j["state"] == "done" and idle["start"] == 40.0 and idle["talk"] == 0.05 and tried == [MUS_TALK, MUS_QUIET]
+          and "spraak" in j["choices"]["Idle"] and not any("spraak" in w["nl"] for w in j["warnings"]),
+          f"1.14 idle-loop met spraak (60 %) overgeslagen: {idle} {tried}")
+    world(main=[MUS_TALK, MUS_TALK2])
+    j = run({"code": mus, "max_videos": 2})
+    idle = j["cuts"]["Idle"]
+    check(idle["start"] == 30.0 and idle["talk"] == 0.4
+          and any("ook de stilste loop heeft spraak (40 %" in w["nl"] for w in j["warnings"])
+          and any("even the quietest loop has speech (40 %" in w["en"] for w in j["warnings"]),
+          f"1.14 overal spraak: de stilste loop, met melding ({idle})")
+    world(main=[MUS_TALKS, MUS_QUIET])
+    j = run({"code": mus, "max_videos": 2})
+    check(len(calls["idle"]) == 1 and calls["idle"][0]["path"].endswith(f"yt{MUS_QUIET}.wav") and j["cuts"]["Idle"]["start"] == 40.0
+          and j["choices"]["Idle"] == "beste stationair (regels)", "1.14 opnamescore zegt al 'praten': stille idle-kandidaat eerst")
+
+    # idle op de halve schaal (488 Pista: 488 gemeten, echt 976): met MinRPM van de game-bank rechtgezet
+    world(main=[HOCT], rpm={hc: (800, 6200)})
+    j = run({"code": hc, "max_videos": 1})
+    idle = j["cuts"]["Idle"]
+    check(idle["measured_rpm"] == 400 and idle["rpm"] == 800
+          and idle["octave_fix"] == {"measured": 400, "rpm": 800, "factor": 2, "bank_min": 800}
+          and calls["build"][-1]["sources"]["Idle"]["rpm"] == 800, f"1.14 idle op de halve schaal rechtgezet: {idle}")
+    check(any("idle-toerental gemeten 400 rpm: halve schaal (octaaffout), gecorrigeerd naar 800 rpm (game-bank: 800)" in w["nl"]
+              for w in j["warnings"]) and any("(octave error), corrected to 800 RPM (game bank: 800)" in w["en"] for w in j["warnings"]),
+          "1.14 octaaffout gemeld (NL/EN)")
+
+    # gas los: breed genoeg maar te weinig cycli -> extra stuk; na downshift/lift off ook 'revving'; anders melden
+    world(main=[HTHIN], rpm={hc: (800, 6200)}, search=[("downshift", [HDWN])])
+    j = run({"code": hc, "max_videos": 1})
+    df = j["dec_fill"]
+    check(not df.get("not_needed") and len(df["added"]) == 1 and df["cycles"] == [30, 70] and df["range_after"] == [2000, 5800],
+          f"1.14 gas los 2000-5600 rpm maar 30 cycli: extra stuk erbij ({df})")
+    world(main=[HCAT], rpm={hc: (800, 6200)}, search=[("dyno pull", [HDYN]), ("revving", [HREV])])
+    j = run({"code": hc, "max_videos": 1})
+    df = j["dec_fill"]
+    qs = calls["queries"][next((i for i, q in enumerate(calls["queries"]) if q.endswith("downshift")), 0):]
+    check(len(qs) == 3 and qs[-1].endswith("revving") and [a["title"] for a in df["added"]] == [VIDS[HREV]["meta"]["title"]]
+          and df["cycles"] == [32, 72], f"1.14 gas los: na downshift en lift off ook 'revving' ({df.get('cycles')}, {qs})")
+    world(main=[HTHIN], rpm={hc: (800, 6200)})
+    j = run({"code": hc, "max_videos": 1})
+    check(j["dec_fill"]["cycles"] == [30, 30] and any("gas los heeft maar 30 bruikbare cycli" in w["nl"] for w in j["warnings"])
+          and any("lift-off only has 30 usable cycles" in w["en"] for w in j["warnings"]), "1.14 nog te weinig cycli: gemeld")
+    world(main=[HCAT], rpm={hc: (800, 6200)}, search=[("dyno pull", [HDYN]), ("downshift", [HCAT, HDWN])])
+    j = run({"code": hc, "max_videos": 1})
+    check(j["state"] == "done" and calls["fetch"].count(HCAT) == 1 and HDWN in calls["fetch"],
+          f"al opgehaalde video niet opnieuw downloaden bij het aanvullen ({calls['fetch']})")
+
+
+# ====================================================================== 1.14 losse functies
+def ronde14_pure():
+    from plugins import fh6_audio as FA
+    rpm = np.geomspace(1500, 6600, 200)
+    nz = FA.noise_bands(rpm, np.where(rpm < 4900, 0.95, 0.55))
+    check(nz and len(nz["cut"]) == 1 and 4500 <= nz["cut"][0][0] <= 5100 and nz["cut"][0][1] == 6600
+          and nz["clean"] == [1500, nz["cut"][0][0]] and all(b["noisy"] == (b["lo"] >= nz["cut"][0][0]) for b in nz["bands"]),
+          f"1.14 ruisige bovenkant (boven ~4900 rpm) gevonden: {nz and (nz['clean'], nz['cut'], nz['ref_db'])}")
+    nl, en = FA.noise_warning(nz)
+    check(nl.startswith(f"ruisig bij {nz['cut'][0][0]}-6600 rpm") and f"alleen voor 1500-{nz['clean'][1]} rpm" in nl
+          and en.startswith(f"noisy at {nz['cut'][0][0]}-6600 rpm"), f"1.14 melding NL/EN: {nl}")
+    clean = FA.noise_bands(rpm, np.full(len(rpm), 0.95))
+    check(clean["cut"] == [] and clean["clean"] == [1500, 6600] and FA.noise_warning(clean) == (None, None),
+          "1.14 schone trek: niets ruisig")
+    low = FA.noise_bands(rpm, np.where(rpm < 3000, 0.6, 0.97))
+    check(low["cut"] == [] and low["clean"] == [1500, 6600] and not any(b["noisy"] for b in low["bands"]),
+          "1.14 lagere gelijkenis onderaan (snelle trek, curve minder precies) telt niet als ruis")
+    top_lo = clean["bands"][-1]["lo"]
+    one = FA.noise_bands(rpm, np.where(rpm >= top_lo, 0.5, 0.95))
+    check(one["cut"] == [] and not any(b["noisy"] for b in one["bands"]), "1.14 één ruisige band bovenaan is nog geen rand")
+    check(FA.noise_bands(rpm, np.full(len(rpm), 0.55))["cut"] == [] and FA.noise_bands([3000, 3100], [0.9, 0.9]) is None,
+          "1.14 overal even ruisig (geen rand) of te weinig cycli: niets weglaten")
+
+    keep = A.noise_trim_plan({"noise": nz})
+    check(keep == [1500, nz["clean"][1]], f"1.14 knipplan: alleen het schone deel ({keep})")
+    small = {"bands": [{"lo": 1500, "hi": 6000, "n": 60, "snr_db": 14, "noisy": False},
+                       {"lo": 6000, "hi": 6200, "n": 6, "snr_db": 1, "noisy": True}],
+             "clean": [1500, 6000], "cut": [[6000, 6200]], "ref_db": 14}
+    check(A.noise_trim_plan({"noise": small}) is None and A.noise_trim_plan({}) is None
+          and A.noise_trim_plan({"noise": clean}) is None, "1.14 kleine ruisige rand (< 300 rpm), geen meting of schoon: niet knippen")
+    up = {"t": [k * 0.25 for k in range(13)], "r": [1500 + 425 * k for k in range(13)]}
+    down = {"t": up["t"], "r": up["r"][::-1]}
+    check(A.clean_window(up, [1500, 4900]) == (0.0, 2.0) and A.clean_window(down, [1500, 4900]) == (1.0, 3.0)
+          and A.clean_window({"t": [0, 1], "r": [7000, 7100]}, [1500, 4900]) is None and A.clean_window(None, [1, 2]) is None,
+          "1.14 tijdvenster binnen het schone bereik (optrekken en gas los)")
+
+    c1, c2, c3, c4 = {"id": 1, "talk": 0.5}, {"id": 2, "talk": 0.0}, {"id": 3, "talk": 0.3}, {"id": 4}
+    check([c["id"] for c in A.quiet_first([c1, c2, c3, c4])] == [2, 4, 3, 1], "1.14 idle-kandidaten zonder spraak eerst")
+    cold_talk, calm = {"cold": True, "score": 50, "talk": 0.3}, {"score": 40, "talk": 0.1}
+    check(A.rule_pick_idle([cold_talk, calm])[0] is calm and A.rule_pick_idle([dict(cold_talk, talk=0.1), calm])[0]["cold"],
+          "1.14 cold start met 30 % spraak niet meer als idle (was tot 60 %), zonder spraak wel")
+    n1, n2 = {"score": 60, "talk": 0.6}, {"score": 40, "talk": 0.4}
+    pick, why = A.rule_pick_idle([n1, n2])
+    check(pick is n2 and why.startswith("stilste stationair"), "1.14 overal spraak: het stilste stationair")
+
+    F = A.idle_octave_fix
+    check(F(488, 1000) == (976, 2) and F(488) == (976, 2) and F(600, 600) == (600, 1) and F(1600, 900) == (1600, 1)
+          and F(450, 450) == (450, 1) and F(400, None, "diesel") == (800, 2) and F(None) == (None, 1) and F(820, 800) == (820, 1),
+          "1.14 octaaffout idle: 488 -> 976 (488 Pista), echte lage of hoge stationairs blijven")
+
+    dec = {"path": "a", "start": 20.0, "end": 22.0, "rpm_start": 5600, "rpm_end": 2000, "usable": 32,
+           "usable_info": {"lo": 2000, "hi": 5600}}
+    same_rng = {"path": "g", "start": 30.0, "end": 36.0, "rpm_start": 6000, "rpm_end": 2000, "usable": 40,
+                "usable_info": {"lo": 2100, "hi": 5500}}
+    check(A.dec_needs_fill([dec], 6200) and not A.dec_needs_fill([dict(dec, usable=70)], 6200)
+          and A.dec_fill_pick([same_rng], [dec]) == [same_rng] and A.dec_fill_pick([same_rng], [dict(dec, usable=70)]) == []
+          and A.dec_cycles([dec, same_rng]) == 72, "1.14 gas los breed genoeg maar te weinig cycli: een stuk met alleen extra cycli telt")
+    ts = A.template_summary({"car": "X", "acc_title": "t", "granules": {},
+                             "noise_cut": [{"role": "Acc", "title": "Hellcat onboard", "kept": [1500, 4900]}]})
+    check("Ruisige stukken weggelaten: Acc 'Hellcat onboard' alleen 1500-4900 rpm." in ts["nl"]
+          and "Noisy parts left out: Acc 'Hellcat onboard' only 1500-4900 rpm." in ts["en"], "1.14 sjabloon noemt de weggelaten ruis")
+    check(A.yt_id("https://youtu.be/fb1wzYpkduI") == "fb1wzYpkduI" and A.yt_id(None) is None
+          and A.yt_id("https://www.youtube.com/watch?v=fb1wzYpkduI&t=3") == "fb1wzYpkduI", "youtube-id uit de url")
 
 
 # ====================================================================== echte app: engine_start, engine-rpm, after_start
@@ -817,6 +1005,83 @@ def real_app():
     check('"how": "simulator"' in sim, "simulator markeert zijn herbouw")
 
 
+# ====================================================================== 1.14 op de echte app
+def speech_like(sec, seed=0):
+    """Spraakachtig testsignaal zoals in test_fh6_recsearch: stemhebbende lettergrepen in groepjes met pauzes."""
+    from scipy.signal import lfilter
+    rng = np.random.default_rng(seed)
+    n = int(sec * SR)
+    out = np.zeros(n)
+    i = 0
+
+    def reson(x, f, bw):
+        r = np.exp(-np.pi * bw / SR)
+        return lfilter([1 - r], [1, -2 * r * np.cos(2 * np.pi * f / SR), r * r], x)
+    while i < n:
+        for _ in range(int(rng.integers(2, 5))):
+            L = int(rng.uniform(0.12, 0.3) * SR)
+            if i + L >= n:
+                break
+            ph = np.cumsum(np.full(L, rng.uniform(105, 145))) / SR
+            exc = (np.diff(np.floor(ph), prepend=0) > 0).astype(float)
+            seg = sum(reson(exc, rng.uniform(lo, hi), bw) for lo, hi, bw in ((300, 800, 80), (900, 2200, 120), (2400, 3000, 180)))
+            out[i:i + L] += seg * np.sin(np.pi * np.arange(L) / L) ** 0.7
+            i += L + int(rng.uniform(0.03, 0.08) * SR)
+        i += int(rng.uniform(0.2, 0.5) * SR)
+    out /= np.max(np.abs(out))
+    return out + 0.01 * rng.standard_normal(n)
+
+
+def real14():
+    import app as modlab
+    client = TestClient(modlab.app)
+    up = modlab.C.DATA / "uploads"
+    up.mkdir(parents=True, exist_ok=True)
+
+    def pull(name, segs, noisy_above=None, seed=7):
+        rpm = np.concatenate([np.linspace(a, b, int(d * SR)) for a, b, d in segs])
+        x = 0.3 * engine_like(rpm, 8, seed=seed)
+        if noisy_above:   # wind/rijgeluid boven een toerental (onboard: hoge snelheid)
+            x = x + 0.3 * (rpm > noisy_above) * np.random.default_rng(seed + 100).standard_normal(len(x)) * np.std(x)
+        write_wav(up / f"{name}.wav", x)
+
+    def noise(name, s, e):
+        r = client.post("/api/audio/analyze-region", json={"path": str(up / f"{name}.wav"), "start": s, "end": e, "cyl": 8})
+        return r.json().get("noise") if r.status_code == 200 else {"error": r.text[:200]}
+    acc = [(1500, 1500, 2), (1500, 6500, 7), (6500, 6500, 2)]
+    pull("r14_acc", acc)
+    pull("r14_accnoise", acc, noisy_above=5000)
+    pull("r14_fast", [(1500, 1500, 2), (1500, 6500, 3.5), (6500, 6500, 2)])
+    pull("r14_dec", [(6000, 6000, 2), (6000, 2000, 6), (2000, 2000, 2)], noisy_above=4800)
+    a0, a1 = noise("r14_acc", 2.0, 9.0), noise("r14_accnoise", 2.0, 9.0)
+    f0, d1 = noise("r14_fast", 2.0, 5.5), noise("r14_dec", 2.0, 8.0)
+    check(a0 and a0.get("cut") == [] and f0 and f0.get("cut") == [] and a0.get("warning") is None,
+          f"1.14 echte analyse: schone trekken (ook een snelle) zonder ruis, ook onderaan ({a0}, {f0 and f0.get('cut')})")
+    check(a1 and len(a1.get("cut") or []) == 1 and 4700 <= a1["cut"][0][0] <= 5600 and a1["warning"].startswith("ruisig bij")
+          and a1["warning_en"].startswith("noisy at"), f"1.14 echte analyse: wind boven 5000 rpm gevonden ({a1 and a1.get('cut')})")
+    check(d1 and len(d1.get("cut") or []) == 1 and 4700 <= d1["cut"][0][0] <= 5600,
+          f"1.14 echte analyse: ook bij gas los ({d1 and d1.get('cut')})")
+
+    idle = engine_like(np.full(SR * 20, 800.0), 8, seed=9, var=0.15)
+    idle = 0.5 * idle / np.max(np.abs(idle))
+    y = idle.copy()
+    y[8 * SR:] += 0.5 * speech_like(12, seed=4)
+    write_wav(up / "r14_idle.wav", y)
+    write_wav(up / "r14_idle_all.wav", idle + 0.5 * speech_like(20, seed=5))
+    write_wav(up / "r14_idle_clean.wav", idle)
+    b0 = client.post("/api/audio/best-idle-loop", json={"path": str(up / "r14_idle_clean.wav"), "start": 0, "end": 20,
+                                                         "cyl": 8}).json()
+    b = client.post("/api/audio/best-idle-loop", json={"path": str(up / "r14_idle.wav"), "start": 0, "end": 20, "cyl": 8}).json()
+    check(b0.get("start", 0) >= 8 and b.get("end", 99) <= 8.3 and b.get("talk") == 0.0 and not b.get("warnings"),
+          f"1.14 idle-loop vóór het praten gekozen (zonder stem: {b0.get('start')}-{b0.get('end')} s, met stem vanaf 8 s: "
+          f"{b.get('start')}-{b.get('end')} s, spraak {b.get('talk')})")
+    b = client.post("/api/audio/best-idle-loop", json={"path": str(up / "r14_idle_all.wav"), "start": 0, "end": 20,
+                                                        "cyl": 8}).json()
+    check(b.get("talk", 0) >= 0.2 and any("er wordt gepraat in deze loop" in w for w in b.get("warnings", []))
+          and any("there is talking in this loop" in w for w in b.get("warnings_en", [])),
+          f"1.14 overal praten: melding NL/EN (spraak {b.get('talk')})")
+
+
 # ====================================================================== 1.9 stuksgewijs rekenen
 def deep_same(a, b, path=""):
     """Exact gelijk (arrays: zelfde vorm, type en waarden, NaN op dezelfde plaats); geeft de eerste afwijking."""
@@ -967,11 +1232,13 @@ def stukken():
 
 def main():
     pure()
+    ronde14_pure()
     tmp = Path(tempfile.mkdtemp(prefix="modlab_r9fake_"))
     app, C = make_app(tmp)
     with TestClient(app) as cl:
         full(cl, C)
     real_app()
+    real14()
     stukken()
     print()
     if fails:

@@ -376,6 +376,68 @@ QUICK_HOP = 0.08  # R6-3: snelle eerste ronde met een kwart van de meetpunten (4
 QUICK_MAX_RATE = 3.5
 METHODS = ("new", "blip", "old")  # blip = nieuwe herkenning met de vorige afstelling (dechirp 2, B 4): beter bij korte tikken
 IDLE_SPREAD_MAX = 0.08  # p10-p90 van het toerental in een idle-loop; daarboven is het geen vast stationair
+# Ronde 9 (1.14): ruis per toerentalbereik in een Acc/Dec-stuk en spraak in de idle-loop
+NOISE_BAND_OCT = 1 / 8  # banden van een achtste octaaf (~9 % toerental)
+NOISE_DROP_DB = 6.0     # ruisig: zoveel dB onder het schone deel van hetzelfde stuk ...
+NOISE_MAX_DB = 6.0      # ... en zelf onder 6 dB (gelijkenis met de buurcyclus onder 0,8)
+NOISE_MIN_CYCLES = 3    # een band telt mee vanaf zoveel cycli
+NOISE_TOP_BANDS = 2     # ruisige bovenkant: minstens zoveel banden op rij (een kwart octaaf)
+IDLE_TALK_W = 8.0       # straf per aandeel spraakvensters bij het kiezen van de idle-loop (spread x 20 ~ 0,4..1,6)
+IDLE_TALK_WARN = 0.2    # vanaf dit aandeel spraak in de gekozen loop een waarschuwing
+
+
+def noise_bands(rpm, q, min_cycles=NOISE_MIN_CYCLES):
+    """Ronde 9 (1.14): ruis per toerentalbereik van een Acc/Dec-stuk. q = gelijkenis van elke cyclus met zijn buur
+    (granule_table, zoals de build die meet): de motor herhaalt zich van cyclus tot cyclus, wind, rijgeluid en
+    stemmen niet, dus q / (1 - q) is een maat voor signaal/ruis. Per band van een achtste octaaf de mediaan in dB;
+    ruisig = NOISE_DROP_DB onder het schone deel van hetzelfde stuk (75e percentiel van de banden) en zelf onder
+    NOISE_MAX_DB.
+    Alleen de bovenkant telt (minstens NOISE_TOP_BANDS ruisige banden op rij tot het hoogste toerental): wind en
+    rijgeluid groeien met de snelheid (Hellcat-onboard boven ~4900 rpm), terwijl de onderkant van een snelle trek
+    of gas los ook zonder ruis lager scoort (de cyclus verandert daar meer van lengte en de curve is daar minder
+    precies; de build laat die cycli zelf al weg). Geeft {bands, clean: [lo, hi], cut: [[lo, hi]] of [], ref_db}
+    of None (te weinig cycli)."""
+    rpm = np.asarray(rpm, float)
+    q = np.clip(np.nan_to_num(np.asarray(q, float)), 0.0, 0.999)
+    ok = np.isfinite(rpm) & (rpm > 0)
+    if ok.sum() < 2 * min_cycles:
+        return None
+    r, snr = rpm[ok], 10 * np.log10(np.maximum(q[ok], 1e-3) / (1.0 - q[ok]))
+    lo, hi = float(r.min()), float(r.max())
+    nb = max(1, int(math.ceil(math.log2(hi / lo) / NOISE_BAND_OCT - 1e-9))) if hi > lo else 1
+    edges = lo * 2.0 ** (np.arange(nb + 1) * NOISE_BAND_OCT)
+    bands = []
+    for k in range(nb):
+        m = (r >= edges[k]) & ((r < edges[k + 1]) if k < nb - 1 else (r <= hi))
+        if m.sum() >= min_cycles:
+            bands.append({"lo": round(float(edges[k])), "hi": round(float(min(edges[k + 1], hi))), "n": int(m.sum()),
+                          "snr_db": round(float(np.median(snr[m])), 1), "noisy": False})
+    if not bands:
+        return None
+    ref = float(np.percentile([b["snr_db"] for b in bands], 75))
+    k = len(bands)
+    while k > 0 and bands[k - 1]["snr_db"] < ref - NOISE_DROP_DB and bands[k - 1]["snr_db"] < NOISE_MAX_DB:
+        k -= 1
+    cut = []
+    if len(bands) - k >= NOISE_TOP_BANDS and k > 0:   # nooit het hele stuk: dan is het geen rand
+        for b in bands[k:]:
+            b["noisy"] = True
+        cut = [[bands[k]["lo"], round(hi)]]
+    clean = [round(lo), bands[k]["lo"] if cut else round(hi)]
+    return {"bands": bands, "clean": clean, "cut": cut, "ref_db": round(ref, 1)}
+
+
+def noise_warning(nz):
+    """Korte melding (NL, EN) bij ruisige toerentalbereiken, of (None, None)."""
+    if not nz or not nz.get("cut"):
+        return None, None
+    worst = min(b["snr_db"] for b in nz["bands"] if b["noisy"])
+    rng = ", ".join(f"{a}-{b}" for a, b in nz["cut"])
+    keep = nz.get("clean")
+    return (f"ruisig bij {rng} rpm (signaal/ruis {worst:g} dB tegen {nz['ref_db']:g} dB in het schone deel)"
+            + (f": gebruik dit stuk alleen voor {keep[0]}-{keep[1]} rpm of vul aan met een schonere opname" if keep else ""),
+            f"noisy at {rng} rpm (signal/noise {worst:g} dB against {nz['ref_db']:g} dB in the clean part)"
+            + (f": use this part only for {keep[0]}-{keep[1]} rpm or fill in with a cleaner recording" if keep else ""))
 
 
 def engine_start(x, ct, cr, conf=None, sr=SR, t0=0.0):
@@ -656,6 +718,8 @@ NOTE_EN = [(re.compile(a), b) for a, b in (
      r"RPM-schaal, of laat extra Acc/Dec-stukken meegaan\.",
      r". The build only uses that part: choose a calmer part (less popping/wind), check the cylinders and RPM scale, "
      r"or let extra Acc/Dec parts go along."),
+    (rf"er wordt gepraat in deze loop \({_NUM} % van de vensters klinkt als spraak\): kies een stuk zonder stemmen",
+     r"there is talking in this loop (\1 % of the windows sound like speech): choose a part without voices"),
     (rf"{_NUM} rpm ligt buiten het gebruikelijke stationair van dit motortype \({_NUM}-{_NUM} rpm\): controleer de "
      r"selectie, het motortype en de RPM-schaal",
      r"\1 rpm is outside the usual idle of this engine type (\2-\3 rpm): check the selection, the engine type and the "
@@ -937,13 +1001,22 @@ def register(app, C):
             raise HTTPException(400, str(e))
         return curve_json(c, engine)
 
-    def usable_cycles(x, offs, r0, r1):
+    def granules_of(x, offs):
+        """Granule-tabel van een stuk (zoals de build), of None."""
+        try:
+            import ingame
+            return ingame.granule_table([(np.asarray(x, float) - float(np.mean(x)), offs)])
+        except Exception:
+            return None
+
+    def usable_cycles(x, offs, r0, r1, t=None):
         """Hoeveel cycli de in-game afwerking zou gebruiken (zelfde granule-tabel als de build) en welk
         toerentalbereik die dekken, plus een waarschuwing als dat veel minder is dan de curve belooft
         (bv. curve 8611 -> 1039 rpm maar maar 25 van 63 cycli bruikbaar tussen 4159 en 5496 rpm)."""
         try:
             import ingame
-            t = ingame.granule_table([(np.asarray(x, float) - float(np.mean(x)), offs)])
+            if t is None:
+                t = ingame.granule_table([(np.asarray(x, float) - float(np.mean(x)), offs)])
             n, tot = int(t["use"].sum()), int(len(t["use"]))
             lo = hi = None
             if n >= 4:
@@ -1019,12 +1092,22 @@ def register(app, C):
             conf = None
             if c.get("conf") is not None and mm.sum():
                 conf = round(float(np.mean(np.asarray(c["conf"], float)[mm])), 2)
+            tbl = granules_of(x, offs)
+            usable = usable_cycles(x, offs, r0, r1, tbl)
+            noise = None
+            if tbl is not None:  # ronde 9 (1.14): ruis per toerentalbereik (wind boven ~5000 rpm in een onboard-video)
+                try:
+                    noise = noise_bands(tbl["rpm_s"], tbl["q"])
+                except Exception:  # alleen informatie
+                    noise = None
+                if noise:
+                    noise["warning"], noise["warning_en"] = noise_warning(noise)
             return {"rpm_start": r0, "rpm_end": r1, "rpm_median": seg["rpm_median"],
                     "granule_rpm_start": round(an.len_to_rpm(L[0])), "granule_rpm_end": round(an.len_to_rpm(L[-1])),
                     "granules": int(len(L)), "ncc": round(float(np.mean(sc)), 2),
                     "weak": int(weak), "dur": round(len(x) / SR, 2), "mode": mode, "method": c.get("method"),
                     "octave": c["octave"], "octave_confidence": c["octave_confidence"],
-                    "rpm_spread": spread, "conf": conf, "usable": usable_cycles(x, offs, r0, r1),
+                    "rpm_spread": spread, "conf": conf, "usable": usable, "noise": noise,
                     "guide": {"t": [round(float(v), 3) for v in ct[mm] - a], "r": [round(float(v)) for v in cr[mm]]}}
         except HTTPException:
             raise
@@ -1076,6 +1159,15 @@ def register(app, C):
 
             def outside(med):  # hoe ver (in octaven) buiten het stationaire bereik van het motortype
                 return max(0.0, math.log2(idle_lo * 0.8 / med), math.log2(med / (idle_hi * 1.25)))
+            # ronde 9 (1.14): spraak in de loop zwaar afstraffen (vensters van 2 s met het ritme van lettergrepen,
+            # zelfde maat als de opnamescore); zonder spraak verandert er niets aan de keuze
+            tw = None
+            try:
+                from plugins.fh6_recsearch import share_in, talk_windows
+                mt = (ct >= start) & (ct <= b)
+                tw = talk_windows(x, ct[mt] - start, cr[mt])
+            except Exception:  # alleen een extra maat
+                tw = None
             best = None
             t = 0.0
             while t + length <= (b - start) + 1e-6:
@@ -1089,9 +1181,10 @@ def register(app, C):
                     med = float(np.median(cr[mm]))
                     spread = float((hi_ - lo_) / max(med, 1.0))
                     seam = float(np.mean(np.abs(spec(seg) - spec(seg[-e:]))))
-                    score = spread * 20 + seam / 3.0 + outside(med) * 10
+                    talk = share_in(tw, t, t + length) if tw is not None else 0.0
+                    score = spread * 20 + seam / 3.0 + outside(med) * 10 + talk * IDLE_TALK_W
                     if best is None or score < best[0]:
-                        best = (score, a_, b_, med, spread, seam)
+                        best = (score, a_, b_, med, spread, seam, talk)
                 t += 0.25
             if best is None:
                 raise ValueError("geen bruikbaar stuk gevonden; controleer cilinders en RPM-schaal")
@@ -1103,9 +1196,13 @@ def register(app, C):
             if outside(best[3]) > 0:
                 warnings.append(f"{best[3]:.0f} rpm ligt buiten het gebruikelijke stationair van dit motortype "
                                 f"({idle_lo}-{idle_hi} rpm): controleer de selectie, het motortype en de RPM-schaal")
+            if best[6] >= IDLE_TALK_WARN:
+                warnings.append(f"er wordt gepraat in deze loop ({best[6] * 100:.0f} % van de vensters klinkt als spraak): "
+                                "kies een stuk zonder stemmen")
             return {"start": round(best[1], 2), "end": round(best[2], 2), "rpm_median": round(best[3]),
                     "rpm_spread": round(best[4], 3), "seam_db": round(best[5], 1), "length": round(length, 2),
-                    "warnings": warnings, "warnings_en": [note_en(w) for w in warnings], "after_start": after}
+                    "talk": round(best[6], 2), "warnings": warnings, "warnings_en": [note_en(w) for w in warnings],
+                    "after_start": after}
         except HTTPException:
             raise
         except Exception as e:

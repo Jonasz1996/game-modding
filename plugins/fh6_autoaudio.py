@@ -43,6 +43,11 @@ Ronde 9 (13 auto's gebouwd en in-game beluisterd):
   - race (1.10): 'auto' = de Race-uitlaat krijgt het eigen geluid als daar het originele (versleutelde) gamegeluid
     of dezelfde bank als Stock zit; een leesbare racebank in mediapc (RST/eigen) blijft. Het resultaat toont welke
     upgrades het eigen geluid hebben.
+  - noise_cut (1.14): ruis per toerentalbereik (banden van een achtste octaaf, gelijkenis met de buurcyclus zoals de
+    build meet); een ruisige rand van een Acc/Dec-stuk (Hellcat-onboard boven ~4900 rpm) gaat eruit, het hoge bereik
+    vult daarna aan. Idle: kandidaten en loops zonder spraak eerst; idle-rpm op de halve schaal (488 Pista: 488 in
+    plaats van 976) wordt rechtgezet met MinRPM van de game-bank of het stationaire bereik van het motortype. Gas los
+    met minder dan DEC_MIN_CYCLES bruikbare cycli zoekt zelf extra (ook "<auto> revving").
 """
 from __future__ import annotations
 
@@ -79,6 +84,11 @@ DEC_HIGH_MARGIN = 1000  # Dec moet tot zo dicht bij het doel reiken ...
 DEC_MIN_SPAN = 2000     # ... en minstens zoveel rpm dekken, anders aanvullen
 DEC_MAX = 2
 IDLE_GAIN = 4.0
+# Ronde 9 (1.14): ruis en spraak per toerentalbereik (Hellcat: onboard boven ~5000 rpm ruisig, spraak in de idle)
+NOISE_TRIM_RPM = 300    # ruisige rand van een Acc/Dec-stuk wegknippen als die minstens zoveel rpm beslaat
+IDLE_TALK_MAX = 0.2     # idle-stuk/-loop met meer spraak (aandeel vensters) alleen als er niets stillers is
+DEC_MIN_CYCLES = 60     # gas los moet samen minstens zoveel bruikbare cycli hebben, anders zelf aanvullen
+IDLE_RANGE = {"petrol": (500, 1300), "diesel": (450, 1000), "highrev": (700, 1800)}  # zoals rpmtrack.ENGINE_TYPES
 SPECTACLE_WORDS = ("rauw", "raw", "spektakel", "spectacle", "knetter", "plof", "pops", "crackle", "luid", "loud",
                    "agressief", "aggressive")
 STEPS = ["auto", "zoeken", "ophalen", "knippen", "basis", "bouwen", "controle", "uitleg"]
@@ -857,20 +867,27 @@ def dec_cover(cs):
     return (min(los) if los else None), (max(his) if his else None)
 
 
+def dec_cycles(cs):
+    return sum(int(c.get("usable") or 0) for c in cs)
+
+
 def dec_needs_fill(cs, target):
     """Ronde 9 (1.12D): gas los dekt te weinig (Hellcat: 4215 -> 3075 rpm, 32 cycli)? Te laag (hoogste bruikbare cyclus
-    meer dan DEC_HIGH_MARGIN onder het doel) of te smal (minder dan DEC_MIN_SPAN rpm)."""
+    meer dan DEC_HIGH_MARGIN onder het doel), te smal (minder dan DEC_MIN_SPAN rpm) of (1.14) te weinig bruikbare
+    cycli samen (minder dan DEC_MIN_CYCLES)."""
     lo, hi = dec_cover(cs)
     if not lo or not hi:
         return True
-    return (hi - lo) < DEC_MIN_SPAN or bool(target and hi < float(target) - DEC_HIGH_MARGIN)
+    return ((hi - lo) < DEC_MIN_SPAN or bool(target and hi < float(target) - DEC_HIGH_MARGIN)
+            or dec_cycles(cs) < DEC_MIN_CYCLES)
 
 
 def dec_fill_pick(cands, have, n=DEC_MAX):
     """Dec-aanvulstukken: genoeg bruikbare cycli en minstens DEC_GAP rpm verder dan wat Dec al dekt (boven of onder);
-    het stuk dat het meeste bereik toevoegt eerst."""
+    het stuk dat het meeste bereik toevoegt eerst. Ronde 9 (1.14): zolang gas los samen minder dan DEC_MIN_CYCLES
+    bruikbare cycli heeft, telt ook een stuk dat alleen cycli toevoegt (meeste cycli eerst)."""
     lo, hi = dec_cover(have)
-    out, cur = [], [lo, hi]
+    out, cur, cyc = [], [lo, hi], dec_cycles(have)
     for _ in range(n):
         best = None
         for c in cands:
@@ -880,17 +897,90 @@ def dec_fill_pick(cands, have, n=DEC_MAX):
             if not clo or not chi:
                 continue
             add = max(0.0, chi - (cur[1] or 0)) + max(0.0, (cur[0] or chi) - clo)
-            if (cur[1] is None or chi >= cur[1] + DEC_GAP or clo <= (cur[0] or 0) - DEC_GAP) and (best is None or add > best[0]):
-                best = (add, c, clo, chi)
+            wider = cur[1] is None or chi >= cur[1] + DEC_GAP or clo <= (cur[0] or 0) - DEC_GAP
+            if not (wider or cyc < DEC_MIN_CYCLES):
+                continue
+            key = (1 if wider else 0, add if wider else float(c.get("usable") or 0))
+            if best is None or key > best[0]:
+                best = (key, c, clo, chi)
         if not best:
             break
         out.append(best[1])
+        cyc += int(best[1].get("usable") or 0)
         cur = [min(v for v in (cur[0], best[2]) if v), max(v for v in (cur[1], best[3]) if v)]
     return out
 
 
 def overlaps(a, b):
     return a["path"] == b["path"] and a["start"] < b["end"] and b["start"] < a["end"]
+
+
+def yt_id(url):
+    """YouTube-id uit een url (youtu.be/<id>, watch?v=<id>, shorts/<id>, embed/<id>) of een gedownload bestand
+    (uploads/yt<id>.wav, ruwe opname 1_yt<id>.wav), anders None."""
+    m = re.search(r"(?:youtu\.be/|[?&]v=|/shorts/|/embed/|yt)([A-Za-z0-9_-]{11})(?:\.wav$|(?![A-Za-z0-9_-]))", str(url or ""))
+    return m.group(1) if m else None
+
+
+def noise_trim_plan(a, min_rpm=NOISE_TRIM_RPM):
+    """Ronde 9 (1.14): moet een Acc/Dec-stuk korter? a = antwoord van analyze-region met 'noise' (ruis per band van
+    een achtste octaaf; alleen een ruisige bovenkant telt). Geeft het schone bereik [lo, hi] als de ruisige
+    bovenkant minstens min_rpm beslaat (Hellcat: onboard tot 6627 rpm, boven ~4900 ruisig -> [.., 4900]), anders
+    None."""
+    nz = a.get("noise") or {}
+    clean, bands = nz.get("clean"), nz.get("bands") or []
+    if not clean or not nz.get("cut") or not bands:
+        return None
+    if bands[-1]["hi"] - clean[1] >= min_rpm:
+        return [int(clean[0]), int(clean[1])]
+    return None
+
+
+def clean_window(guide, keep, tol=0.02):
+    """(t0, t1) in s vanaf het begin van een knipsel waar het toerental (curve) binnen het schone bereik blijft: het
+    langste aaneengesloten stuk. Werkt voor optrekken (stijgend) en gas los (dalend). None als er niets is."""
+    t = [float(v) for v in (guide or {}).get("t") or []]
+    r = [float(v) for v in (guide or {}).get("r") or []]
+    if len(t) < 2 or len(t) != len(r):
+        return None
+    ok = [keep[0] * (1 - tol) <= v <= keep[1] * (1 + tol) for v in r]
+    best, i = None, 0
+    while i < len(ok):
+        if not ok[i]:
+            i += 1
+            continue
+        k = i
+        while k + 1 < len(ok) and ok[k + 1]:
+            k += 1
+        if best is None or t[k] - t[i] > best[1] - best[0]:
+            best = (float(t[i]), float(t[k]))
+        i = k + 1
+    return best
+
+
+def quiet_first(cands, limit=IDLE_TALK_MAX):
+    """Idle-kandidaten met weinig spraak eerst (volgorde behouden), de rest daarna van stil naar spraakrijk (1.14)."""
+    quiet = [c for c in cands if (c.get("talk") or 0) <= limit]
+    rest = sorted((c for c in cands if (c.get("talk") or 0) > limit), key=lambda c: c.get("talk") or 0)
+    return quiet + rest
+
+
+def idle_octave_fix(rpm, bank_min=None, engine="petrol"):
+    """Ronde 9 (1.14): een stationair op de halve schaal (octaaffout van de curve: 488 Pista gemeten 488 rpm, echt
+    976) herkennen. Met MinRPM van de game-bank (= stationair): onder 0,7 x die waarde en x2 komt er dicht bij
+    (0,75-1,6 x) -> x2. Zonder bank: onder het stationaire bereik van het motortype en x2 valt erbinnen -> x2,
+    behalve als de bank het lage toerental bevestigt. Een te hoog stationair is meestal een koud stationair (dat
+    wordt al 850 rpm). Geeft (rpm, factor)."""
+    if not rpm:
+        return rpm, 1
+    rpm = float(rpm)
+    lo, hi = IDLE_RANGE.get(engine, IDLE_RANGE["petrol"])
+    bm = float(bank_min) if bank_min and 300 <= float(bank_min) <= 2500 else None
+    if bm and rpm < 0.7 * bm and 0.75 * bm <= 2 * rpm <= 1.6 * bm:
+        return round(2 * rpm), 2
+    if rpm < lo and lo <= 2 * rpm <= hi and not (bm and rpm >= 0.85 * bm):
+        return round(2 * rpm), 2
+    return round(rpm), 1
 
 
 def parse_build_log(log):
@@ -914,13 +1004,18 @@ def is_cold_title(t):
 
 
 def rule_pick_idle(cands):
-    """Cold start eerst als die bruikbaar is (score >= 30, weinig praten), anders het beste gewone stationair."""
+    """Cold start eerst als die bruikbaar is (score >= 30, bijna geen spraak), anders het beste gewone stationair
+    zonder spraak, anders het stilste. Ronde 9 (1.14): strengere spraakdrempel (IDLE_TALK_MAX, was 0,6 en alleen
+    bij cold start)."""
     for c in cands:
-        if c.get("cold") and (c.get("score") or 0) >= 30 and (c.get("talk") or 0) < 0.6:
+        if c.get("cold") and (c.get("score") or 0) >= 30 and (c.get("talk") or 0) <= IDLE_TALK_MAX:
             return c, "cold start (regels)"
     normal = [c for c in cands if not c.get("cold")]
     if normal:
-        return normal[0], "beste stationair (regels)"
+        quiet = [c for c in normal if (c.get("talk") or 0) <= IDLE_TALK_MAX]
+        if quiet:
+            return quiet[0], "beste stationair (regels)"
+        return min(normal, key=lambda c: c.get("talk") or 0), "stilste stationair (regels; overal spraak)"
     return (cands[0], "enige kandidaat") if cands else (None, "")
 
 
@@ -1035,6 +1130,9 @@ def template_summary(f):
           + (f"Hoog bereik aangevuld met {len(hf['added'])} lange trek(ken) (eerst tot {hf['top_before']} rpm). "
              if (hf := f.get("high_fill") or {}).get("added") else "")
           + (f"Gas los aangevuld met {len(df['added'])} stuk(ken). " if (df := f.get("dec_fill") or {}).get("added") else "")
+          + ("Ruisige stukken weggelaten: " + "; ".join(f"{n['role']} '{(n.get('title') or '')[:50]}' alleen "
+                                                       f"{n['kept'][0]}-{n['kept'][1]} rpm" for n in nc) + ". "
+             if (nc := f.get("noise_cut") or []) else "")
           + (rng.get("nl", "") + " " if (rng := f.get("range") or {}) else "")
           + (lv.get("nl", "") + " " if (lv := f.get("levels") or {}) else "")
           + "Installeren: FH6 Audio → Installeren (met back-up, game dicht).")
@@ -1044,6 +1142,8 @@ def template_summary(f):
           + (f"High range filled with {len(hf['added'])} long pull(s) (was up to {hf['top_before']} rpm). "
              if hf.get("added") else "")
           + (f"Lift-off filled with {len(df['added'])} piece(s). " if df.get("added") else "")
+          + ("Noisy parts left out: " + "; ".join(f"{n['role']} '{(n.get('title') or '')[:50]}' only "
+                                                  f"{n['kept'][0]}-{n['kept'][1]} rpm" for n in nc) + ". " if nc else "")
           + (rng.get("en", "") + " " if rng else "")
           + (lv.get("en", "") + " " if lv else "")
           + "Install: FH6 Audio → Install (with backup, game closed).")
@@ -1457,10 +1557,28 @@ def register(app, C):
             region = fn("/api/audio/analyze-region")
             cands = pick_segments(scores, cyl)
 
-            def analyse(c):
+            def analyse(c, trim=True):
                 a = region({"path": c["path"], "start": c["start"], "end": c["end"], "cyl": cyl, "engine": engine_type})
-                return {**c, "rpm_start": a["rpm_start"], "rpm_end": a["rpm_end"], "guide": a.get("guide"),
-                        "usable": (a.get("usable") or {}).get("n") or 0, "usable_info": a.get("usable")}
+                out = {**c, "rpm_start": a["rpm_start"], "rpm_end": a["rpm_end"], "guide": a.get("guide"),
+                       "usable": (a.get("usable") or {}).get("n") or 0, "usable_info": a.get("usable"),
+                       "noise": a.get("noise")}
+                # 1.14: ruisige rand (wind boven ~5000 rpm in een onboard-video) uit het stuk laten; het hoge
+                # bereik vult daarna vanzelf aan (bruikbare cycli reiken dan minder hoog)
+                keep = noise_trim_plan(a) if trim and j["opts"].get("noise_cut", True) else None
+                w = clean_window(a.get("guide"), keep) if keep else None
+                if w and w[1] - w[0] >= 1.0:
+                    try:
+                        b2 = analyse({**c, "start": round(c["start"] + w[0], 3), "end": round(c["start"] + w[1], 3)},
+                                     trim=False)
+                    except HTTPException:
+                        b2 = None
+                    if b2 and b2["usable"] >= min(MIN_USABLE, out["usable"]):
+                        nz = a["noise"]
+                        b2["trimmed"] = {"kept": keep, "cut": nz.get("cut"), "ref_db": nz.get("ref_db"),
+                                         "worst_db": min(b_["snr_db"] for b_ in nz["bands"] if b_["noisy"]),
+                                         "was": [round(out["rpm_start"]), round(out["rpm_end"])]}
+                        return b2
+                return out
 
             chosen = {}
             for role in ("Acc", "Dec"):
@@ -1499,6 +1617,10 @@ def register(app, C):
                 Aftermarket telt bij 'origineel' niet mee (titelscore), een andere uitvoering ook niet (1.1/1.2)."""
                 out = []
                 known = {s_["path"] for s_ in scores}
+                # al opgehaalde video's (hoofdvideo's, eerdere aanvullingen) niet opnieuw ophalen: die zitten al in de
+                # kandidaten (gas los begint met de stukken uit alle opgehaalde video's)
+                known_ids = {i for p_, u_ in [(s_["path"], s_.get("url")) for s_ in scores]
+                             + [(p_, f_.get("url")) for p_, f_ in fetched.items()] for i in (yt_id(u_), yt_id(p_)) if i}
                 for q in qs:
                     try:
                         res = [r for r in (yt(q=q, n=8).get("results") or [])
@@ -1514,7 +1636,8 @@ def register(app, C):
                         step("knippen", f"{what_nl}: {len(skipped)} video('s) overgeslagen (ander model, getuned of "
                                         "variant)", f"{what_en}: {len(skipped)} video(s) skipped (another model, tuned "
                                                     "or variant)")
-                    for r in [r for r in sorted(res, key=lambda r: -r["rule"]) if r["rule"] >= 3 and r["check"] == "ok"][:2]:
+                    for r in [r for r in sorted(res, key=lambda r: -r["rule"]) if r["rule"] >= 3 and r["check"] == "ok"
+                              and r.get("id") not in known_ids][:2]:
                         try:
                             got = fetch({"id": r["id"]})
                             if got["path"] in known:
@@ -1590,9 +1713,12 @@ def register(app, C):
                 j["dec_fill"] = {"range_before": [round(d_lo), round(d_hi)], "added": [], "not_needed": True}
             elif j["opts"]["dec_fill"]:
                 pool = [c for p_ in list(fetched) for c in fill_from(p_, "Dec")]   # al opgehaalde aanvulvideo's eerst
-                if not dec_fill_pick(pool, dec_all):
-                    pool += fill_cands([f"{sname} downshift", f"{sname} lift off overrun"], "Dec", "gas los", "lift-off",
-                                       lambda cs: dec_fill_pick(cs, dec_all))
+
+                def dec_ok(cs):   # 1.14: zoeken tot gas los genoeg dekt en genoeg cycli heeft (of de termen op zijn)
+                    return not dec_needs_fill(dec_all + dec_fill_pick(cs, dec_all), goal)
+                if not dec_ok(pool):
+                    pool += fill_cands([f"{sname} downshift", f"{sname} lift off overrun", f"{sname} revving"], "Dec",
+                                       "gas los", "lift-off", lambda cs: dec_ok(pool + cs))
                 dfill = dec_fill_pick(pool, dec_all)
                 chosen["Dec"]["extra"] += dfill
                 keep_raw(dfill, "gas los aanvullen")
@@ -1601,6 +1727,13 @@ def register(app, C):
                                  "range_after": [round(n_lo or 0), round(n_hi or 0)], "added": [
                                      {"title": c.get("title"), "rpm": [round(usable_span(c)[0]), round(usable_span(c)[1])],
                                       "usable": c["usable"], "url": c.get("url")} for c in dfill]}
+                n_cyc = dec_cycles(dec_all + dfill)
+                j["dec_fill"]["cycles"] = [dec_cycles(dec_all), n_cyc]
+                if n_cyc < DEC_MIN_CYCLES:
+                    warn(f"gas los heeft maar {n_cyc} bruikbare cycli (minstens {DEC_MIN_CYCLES} gewenst), ook na extra "
+                         "zoeken: klinkt mogelijk dun of herhalend",
+                         f"lift-off only has {n_cyc} usable cycles (at least {DEC_MIN_CYCLES} wanted), even after an "
+                         "extra search: may sound thin or repetitive")
                 step("knippen", (f"gas los: {round(d_hi or 0)}→{round(d_lo or 0)} rpm, aangevuld met {len(dfill)} stuk(ken): "
                                  f"nu {round(n_hi or 0)}→{round(n_lo or 0)} rpm") if dfill
                      else f"gas los: {round(d_hi or 0)}→{round(d_lo or 0)} rpm, geen beter stuk gevonden",
@@ -1643,25 +1776,74 @@ def register(app, C):
                 idle_cands = cold + idle_cands
             idle = None
             best_loop = fn("/api/audio/best-idle-loop")
+            idle_cands = quiet_first(idle_cands)   # 1.14: stukken zonder spraak eerst, ook in de lijst voor de AI
             pk = try_ai("idle", ai_pick, "idle", model, idle_cands[:6]) if len(idle_cands) > 1 else None
             first, why = (idle_cands[pk[0]], "AI: " + pk[1]) if pk else rule_pick_idle(idle_cands)
             order = first_try + ([first] if first else []) + [c for c in idle_cands if c is not first]
-            for c in order[:4 + len(first_try)]:
+            order = order[:4 + len(first_try)]
+            bank_min = (j["car"].get("bank_rpm") or [None])[0]
+            got_idle, talky = None, None
+            for c in order:
                 try:
                     body_ = {"path": c["path"], "start": c["start"], "end": c["end"], "cyl": cyl, "engine": engine_type}
                     if c.get("after_start"):
                         body_["after_start"] = True
                     b = best_loop(body_)
-                    rpm = int(b.get("rpm_median") or c.get("rpm") or 850)
-                    idle = {"path": c["path"], "start": b["start"], "end": b["end"], "measured_rpm": rpm,
-                            "rpm": j["opts"]["idle_rpm"] or (COLD_IDLE_RPM if rpm > COLD_HIGH else rpm),
-                            "title": c.get("title"), "cold": bool(c.get("cold")),
-                            "after_start": bool(c.get("after_start") and b.get("after_start"))}
-                    j["choices"]["Idle"] = ("stuk direct na de startpiek (koude start)" if c.get("after_start")
-                                            else why if c is first else "volgende kandidaat (beste loop mislukte)")
-                    break
                 except HTTPException:
                     continue
+                # 1.14: een loop met spraak (Hellcat: stemmen in de idle) alleen als er niets stillers komt
+                if float(b.get("talk") or 0) > IDLE_TALK_MAX:
+                    if talky is None or float(b.get("talk") or 0) < float(talky[1].get("talk") or 0):
+                        talky = (c, b)
+                    continue
+                got_idle = (c, b)
+                break
+            if got_idle is None and talky is not None:
+                got_idle = talky
+            if got_idle:
+                c, b = got_idle
+                measured = int(b.get("rpm_median") or c.get("rpm") or 850)
+                # 1.14: octaaffout (488 Pista: 488 gemeten, echt 976) rechtzetten vóór de koud/warm-regel
+                rpm, fac = idle_octave_fix(measured, bank_min, engine_type)
+                rpm = int(rpm)
+                talk_ = round(float(b.get("talk") or 0), 2)
+                idle = {"path": c["path"], "start": b["start"], "end": b["end"], "measured_rpm": measured,
+                        "rpm": j["opts"]["idle_rpm"] or (COLD_IDLE_RPM if rpm > COLD_HIGH else rpm),
+                        "title": c.get("title"), "cold": bool(c.get("cold")),
+                        "after_start": bool(c.get("after_start") and b.get("after_start")), "talk": talk_,
+                        "octave_fix": ({"measured": measured, "rpm": rpm, "factor": fac, "bank_min": bank_min}
+                                       if fac != 1 else None)}
+                j["choices"]["Idle"] = ("stuk direct na de startpiek (koude start)" if c.get("after_start")
+                                        else why if c is first else "volgende kandidaat (beste loop mislukte of had spraak)")
+                if fac != 1:
+                    bm_ = f" (game-bank: {round(float(bank_min))})" if bank_min else ""
+                    warn(f"idle-toerental gemeten {measured} rpm: halve schaal (octaaffout), gecorrigeerd naar {rpm} rpm{bm_}",
+                         f"idle RPM measured {measured}: half scale (octave error), corrected to {rpm} RPM"
+                         + (f" (game bank: {round(float(bank_min))})" if bank_min else ""))
+                if talk_ > IDLE_TALK_MAX:
+                    warn(f"idle: ook de stilste loop heeft spraak ({round(talk_ * 100)} % van de vensters): kies in stap 04 "
+                         "zelf een stuk zonder stemmen of een andere idle-video",
+                         f"idle: even the quietest loop has speech ({round(talk_ * 100)} % of the windows): pick a part "
+                         "without voices in step 04 or another idle video")
+            # 1.14: welke stukken korter zijn gemaakt (ruisige rand weg) en welke nog ruisig zijn
+            j["noise_cut"] = []
+            for role in ("Acc", "Dec"):
+                for c in [chosen[role]["main"]] + chosen[role]["extra"]:
+                    tr, nz = c.get("trimmed"), c.get("noise") or {}
+                    if tr:
+                        j["noise_cut"].append({"role": role, "title": c.get("title"), "kept": tr["kept"], "cut": tr["cut"],
+                                               "worst_db": tr["worst_db"], "ref_db": tr["ref_db"], "was": tr["was"]})
+                    elif nz.get("cut"):
+                        rng = ", ".join(f"{a_}-{b_}" for a_, b_ in nz["cut"])
+                        warn(f"{role} '{(c.get('title') or '')[:60]}' is ruisig bij {rng} rpm (niet weggelaten): "
+                             "luister of dat stoort",
+                             f"{role} '{(c.get('title') or '')[:60]}' is noisy at {rng} rpm (not left out): "
+                             "listen whether it bothers you")
+            if j["noise_cut"]:
+                step("knippen", "ruis: " + " · ".join(f"{n_['role']} '{(n_['title'] or '')[:40]}' alleen "
+                                                     f"{n_['kept'][0]}-{n_['kept'][1]} rpm" for n_ in j["noise_cut"]),
+                     "noise: " + " · ".join(f"{n_['role']} '{(n_['title'] or '')[:40]}' only "
+                                            f"{n_['kept'][0]}-{n_['kept'][1]} rpm" for n_ in j["noise_cut"]))
             split = fn("/api/audio/split")
             by_src = {}
             for role in ("Acc", "Dec"):
@@ -1699,7 +1881,8 @@ def register(app, C):
             if idle:
                 j["cuts"]["Idle"] = {"title": idle["title"], "start": idle["start"], "end": idle["end"], "rpm": idle["rpm"],
                                      "measured_rpm": idle["measured_rpm"], "cold": idle["cold"], "gain": j["opts"]["idle_gain"],
-                                     "after_start": idle.get("after_start")}
+                                     "after_start": idle.get("after_start"), "talk": idle.get("talk"),
+                                     "octave_fix": idle.get("octave_fix")}
             # ronde 9: wat gebruikt wordt met een aftermarket-uitlaat of van een variant (andere uitvoering, generatie,
             # verwant model, mogelijk getuned), altijd melden (1.1/1.2/1.13)
             used = {}
@@ -1818,7 +2001,8 @@ def register(app, C):
                      "granules": pl["granules"], "loops_corrected": pl["odd"], "base": j["base"],
                      "choices": j["choices"], "options": j["opts"], "ai_clean": j.get("cleaned"),
                      "high_fill": j.get("high_fill"), "dec_fill": j.get("dec_fill"), "from_build": j.get("from_build"),
-                     "range": j.get("range"), "levels": j.get("levels"), "warnings": j["warnings"]}
+                     "noise_cut": j.get("noise_cut"), "range": j.get("range"), "levels": j.get("levels"),
+                     "warnings": j["warnings"]}
             j["summary"] = with_warnings(try_ai("uitleg", ai_summary, facts) or template_summary(facts), j["warnings"])
             step("uitleg", "klaar: installeren kan in FH6 Audio → Installeren", "done: install in FH6 Audio → Install",
                  done=True)
@@ -1878,7 +2062,8 @@ def register(app, C):
                 "dec_boost": bool(body.get("dec_boost", True)),
                 "spectacle": bool(body["spectacle"]) if body.get("spectacle") is not None else wants_spectacle(wish),
                 "ai_clean": bool(body.get("ai_clean", True)), "high_fill": bool(body.get("high_fill", True)),
-                "dec_fill": bool(body.get("dec_fill", True)), "idle_rpm": irpm or None, "race": race}
+                "dec_fill": bool(body.get("dec_fill", True)), "idle_rpm": irpm or None, "race": race,
+                "noise_cut": bool(body.get("noise_cut", True))}
         with lock:
             if any(x.get("state") == "running" for x in jobs.values()):
                 raise HTTPException(409, "er loopt al een automatische audiomod")
