@@ -1,5 +1,5 @@
 site_name: ModLab
-site_description: Self-hosted modding tools for Forza Horizon 6 and ReShade
+site_description: Modding workbench for Forza Horizon 6 and ReShade
 repo_url: https://github.com/jbogaert-labs/modlab
 docs_dir: docs
 theme:
@@ -8,5 +8,16 @@ theme:
     scheme: slate
 nav:
   - Home: index.md
-  - Install: install.md
-  - Installeren (NL): install.nl.md
+  - Installation: install.md
+  - Windows & SMB: windows.md
+  - Audio mods: audio.md
+  - Backups: backups.md
+  - Updating: updating.md
+  - Reference: reference.md
+  - Nederlands:
+      - Installeren: install.nl.md
+      - Windows & SMB: windows.nl.md
+      - Audiomods: audio.nl.md
+      - Back-ups: backups.nl.md
+      - Bijwerken: updating.nl.md
+      - Naslag: reference.nl.md

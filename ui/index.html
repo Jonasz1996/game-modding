@@ -21,6 +21,7 @@ td,th{padding:.4rem .5rem;border-bottom:1px solid var(--ln);text-align:left}
 th{color:#9d96ad}pre{background:#0d0b12;padding:.8rem;border-radius:6px;overflow:auto;max-height:340px;font-size:.8rem;white-space:pre-wrap}
 a{color:var(--ac)}.s-done{color:var(--ok)}.s-failed{color:var(--bad)}.s-running{color:#ffc04d}.s-queued{color:#9d96ad}.s-interrupted{color:#9d96ad}
 .chk{display:flex;align-items:center;gap:.4rem}
+.btnlink{display:inline-block;padding:.45rem .8rem;background:#26222f;color:#eee;border:1px solid var(--ln);border-radius:5px;text-decoration:none}.btnlink:hover{border-color:var(--ac)}
 small{color:#8d869c}
 .plugin-card.big{grid-column:span 2}@media(max-width:700px){.plugin-card.big{grid-column:auto}}
 .feat{margin:.6rem 0 0;padding-left:1.2rem;color:#b9b3c6;font-size:.88rem;columns:2;column-gap:2rem}@media(max-width:700px){.feat{columns:1}}
@@ -52,6 +53,17 @@ small{color:#8d869c}
  <div class="row"><button onclick="loadJobs()" data-i18n="refresh"></button><small data-i18n="jobHint"></small><label id="oldWrap" style="display:none"><input type="checkbox" id="showOld"> <span id="oldLbl"></span></label></div>
  <table><thead><tr><th>id</th><th>plugin</th><th>op</th><th>status</th><th>exit</th><th>created</th></tr></thead><tbody id="jobs"></tbody></table>
 </div>
+<h2 data-i18n="admin"></h2>
+<div class="panel" id="about">
+ <h3 style="margin:0 0 .5rem" data-i18n="aboutT"></h3>
+ <p style="margin:.2rem 0"><span data-i18n="verLbl"></span> <b id="aboutVer" data-no-i18n>…</b> · <a href="https://github.com/jbogaert-labs/modlab/releases" target="_blank" rel="noopener" data-i18n="releases"></a> · <a href="https://docs.jbogaert.be/modlab/updating/" target="_blank" rel="noopener" data-i18n="howUpdate"></a></p>
+ <p style="margin:.2rem 0 .8rem"><small data-i18n="updHint"></small></p>
+ <div class="row">
+  <a class="btnlink" id="sponsorBtn" href="https://github.com/sponsors/Jonasz1996" target="_blank" rel="noopener">💖 Sponsor on GitHub</a>
+  <a class="btnlink" id="coffeeBtn" href="https://buymeacoffee.com/jbogaertlabs" target="_blank" rel="noopener">☕ Buy me a coffee</a>
+ </div>
+ <p style="margin:.6rem 0 0"><small data-i18n="coffeeTxt"></small></p>
+</div>
 <div class="panel" id="detail" style="display:none">
  <div class="row"><strong id="djid"></strong><span id="dstatus"></span><button onclick="loadDetail(cur)" data-i18n="refresh"></button></div>
  <h2>Log</h2><pre id="dlog"></pre>
@@ -72,10 +84,14 @@ I18N.add({
  reshadeDesc:{nl:'Preset builder, INI-editor, bestanden, live preview, in-game testen (diepte, bloom, beweging)',en:'Preset builder, INI editor, file explorer, live preview, in-game testing (depth, bloom, motion)'},
  aiT:{nl:'AI-assistent',en:'AI assistant'},
  aiDesc:{nl:'ReShade-look uit een beschrijving, opnames en mix voor motorgeluid, texturen opschalen. Draait op de AI-server (Ollama of cloud), met wachtrij en GPU-venster',en:'ReShade look from a description, recordings and mix for engine sound, texture upscaling. Runs on the AI server (Ollama or cloud), with queue and GPU window'},
+ admin:{nl:'Beheer',en:'Admin'},aboutT:{nl:'Over & updates',en:'About & updates'},verLbl:{nl:'Versie:',en:'Version:'},releases:{nl:'Wat is er nieuw',en:'What\'s new'},howUpdate:{nl:'Hoe bijwerken',en:'How to update'},
+ updHint:{nl:'Bijwerken: draai hetzelfde installatiecommando opnieuw. Je .env en je data blijven staan.',en:'Updating: run the same install command again. Your .env and your data stay in place.'},
+ coffeeTxt:{nl:'Koop me een koffie als je updates, nieuwe features en projecten wil blijven ontvangen.',en:'Buy me a coffee if you want to keep receiving updates, new features and projects.'},
  jobs:{nl:'Recente jobs',en:'Recent jobs'},refresh:{nl:'Ververs',en:'Refresh'},jobHint:{nl:'klik een job voor details',en:'click a job for details'},
  noJobs:{nl:'geen jobs',en:'no jobs'},showOld:{nl:'toon ook {n} mislukte job(s) ouder dan {d} dagen',en:'also show {n} failed job(s) older than {d} days'},st_queued:{nl:'in de wachtrij',en:'queued'},st_running:{nl:'bezig',en:'running'},st_done:{nl:'klaar',en:'done'},st_failed:{nl:'mislukt',en:'failed'},st_interrupted:{nl:'onderbroken',en:'interrupted'},empty:{nl:'(leeg)',en:'(empty)'},none:{nl:'geen',en:'none'},
 });
 document.getElementById('langsw').innerHTML=I18N.switcher();
+fetch('/api/version').then(r=>r.json()).then(j=>{document.getElementById('aboutVer').textContent=j.version||(I18N.lang==='en'?'unknown':'onbekend')}).catch(()=>{});
 let cur=null,timer=null;const $=i=>document.getElementById(i);
 // webcheck 5: mislukte/onderbroken jobs ouder dan 3 dagen standaard verborgen (niets wordt verwijderd)
 const OLD_DAYS=3;$('showOld').checked=localStorage.getItem('modlab.showOldJobs')==='1';

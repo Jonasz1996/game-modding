@@ -18,3 +18,6 @@ First public release.
 - AI assistant: local Ollama or a cloud API, with a queue, a GPU window and a pause button for gaming.
 - Dutch and English user interface.
 - Requirements based on measurements (about 170 MB RAM and 1.8 GB disk at rest).
+- *Admin → About & updates* on the start page, with links to sponsor the project.
+- *Experimental* label on plugins that are not stable yet.
+- Licensed under the GNU AGPL-3.0.
