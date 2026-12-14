@@ -41,13 +41,14 @@ check("README: alleen docs.jbogaert.be", all(m.start() >= 5 and readme[m.start()
                                              for m in re.finditer(r"jbogaert\.be", readme)))
 
 # vereisten: scripts en tabellen gebruiken dezelfde waarden
-check("install.sh minimum/aanbevolen", all(s in sh for s in ("MIN_CPUS=2", "REC_CPUS=4", "MIN_RAM_MB=2048",
-                                                              "REC_RAM_MB=4096", "MIN_DISK_GB=5", "REC_DISK_GB=20")))
+check("install.sh minimum/aanbevolen", all(s in sh for s in ("MIN_CPUS=2", "REC_CPUS=4", "MIN_RAM_MB=512",
+                                                              "REC_RAM_MB=2048", "MIN_DISK_GB=5", "REC_DISK_GB=20")))
 check("install.ps1 minimum/aanbevolen", all(s in ps for s in ("$MinCpus = 2", "$RecCpus = 4", "$MinRamGB = 4",
                                                                "$RecRamGB = 8", "$MinDiskGB = 5", "$RecDiskGB = 20")))
-for name, text in [("README", readme), ("install.md", docs_en), ("install.nl.md", docs_nl)]:
-    check(f"{name}: vereistentabel", all(s in text for s in ("| 2 GB | 4 GB |", "| 4 GB | 8 GB", "| 5 GB | 20 GB",
-                                                            "Compose v2", "WSL 2")))
+for name, text in [("README", readme), ("README.nl", (ROOT / "README.nl.md").read_text()), ("install.md", docs_en),
+                   ("install.nl.md", docs_nl)]:
+    check(f"{name}: vereistentabel", all(s in text for s in ("| 512 MB | 2 GB", "| 4 GB | 8 GB |", "| 5 GB | 20 GB",
+                                                            "Compose v2", "WSL 2", "| 20 GB (", "| 50 GB |")))
 
 # README-volgorde
 order = ["ModLab is a self-hosted", "**[Documentation](https://docs.jbogaert.be/modlab/)**", "install.sh | bash",

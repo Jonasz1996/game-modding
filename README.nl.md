@@ -10,6 +10,38 @@ Linux: `curl -fsSL https://docs.jbogaert.be/modlab/install.sh | bash` · Windows
 `irm https://docs.jbogaert.be/modlab/install.ps1 | iex`. Vereisten, SMB-share en lokale AI:
 [docs/install.nl.md](docs/install.nl.md).
 
+## Vereisten
+
+Gemeten op een verse installatie (Debian 13, in rust na het inrichten): ongeveer **170 MB RAM** en **1,8 GB schijf**.
+Het minimum is dat plus marge; de aanbevolen waarden zijn comfortabel met echte data en zware audio-analyses.
+
+**Zonder optionele onderdelen** — ModLab zelf: alle FH6- en ReShade-tools, audio-analyse en bouwen; AI uit of via
+een cloud-API. Dit is wat de 1-regel-installers opzetten en controleren.
+
+| | Minimum | Aanbevolen |
+|---|---|---|
+| CPU | 2 kernen, 64-bit (amd64 of arm64) | 4 kernen |
+| RAM, Linux | 512 MB | 2 GB (audio-analyse) |
+| RAM, Windows (Docker Desktop + WSL 2) | 4 GB | 8 GB |
+| Vrije schijfruimte | 5 GB | 20 GB (opnames, banken, back-ups) |
+| Software, Linux | Docker Engine met Compose v2 | nieuwste Docker Engine |
+| Software, Windows | Windows 10 22H2 of 11 (64-bit), Docker Desktop met WSL 2 | Windows 11, nieuwste Docker Desktop |
+
+**Met alles** — het bovenstaande plus lokale AI op dezelfde machine (Ollama en de AI-worker voor texturen opschalen
+en opnames opschonen). De AI-waarden hangen af van het model en zijn schattingen, geen metingen.
+
+| | Minimum | Aanbevolen |
+|---|---|---|
+| CPU | 4 kernen | 8 kernen |
+| RAM, Linux | 4 GB (klein model, bv. qwen3:0.6b ≈ 0,5 GB) | 16 GB (8B-model ≈ 5-6 GB) |
+| RAM, Windows (Docker Desktop + WSL 2) | 8 GB | 16 GB of meer |
+| GPU | geen (AI op de CPU, traag) | NVIDIA met 8 GB VRAM (niet tegelijk door een game gebruikt) |
+| Vrije schijfruimte | 20 GB (modellen, worker-image) | 50 GB |
+
+ModLab uit broncode bouwen (`docker compose up -d --build`) vraagt tijdelijk ongeveer 2 GB vrij RAM; de
+1-regel-installers halen in plaats daarvan een kant-en-klare image op. Onder het minimum van de eerste tabel stoppen
+de installers; onder de aanbevolen waarde waarschuwen ze.
+
 ## Wat het doet
 
 ModLab bundelt Jonas' modding-tools achter één webpagina. Op de startpagina staan twee kaarten: **Forza Horizon 6
