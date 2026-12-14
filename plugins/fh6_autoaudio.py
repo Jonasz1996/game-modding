@@ -89,6 +89,7 @@ NOISE_TRIM_RPM = 300    # ruisige rand van een Acc/Dec-stuk wegknippen als die m
 IDLE_TALK_MAX = 0.2     # idle-stuk/-loop met meer spraak (aandeel vensters) alleen als er niets stillers is
 DEC_MIN_CYCLES = 60     # gas los moet samen minstens zoveel bruikbare cycli hebben, anders zelf aanvullen
 IDLE_RANGE = {"petrol": (500, 1300), "diesel": (450, 1000), "highrev": (700, 1800)}  # zoals rpmtrack.ENGINE_TYPES
+FX_SLOTS = ("Turbo", "SuperCSC", "SuperDSC", "TurboBOV", "Backfire")   # 1.11: getoond met een link naar Geluid per auto
 SPECTACLE_WORDS = ("rauw", "raw", "spektakel", "spectacle", "knetter", "plof", "pops", "crackle", "luid", "loud",
                    "agressief", "aggressive")
 STEPS = ["auto", "zoeken", "ophalen", "knippen", "basis", "bouwen", "controle", "uitleg"]
@@ -1369,7 +1370,10 @@ def register(app, C):
                 cyl = ai_cyl
             cyl = cyl or 8
             j["car"] = {"code": code, "name": name, "model": model, "engine": str(aic.get("engine") or "")[:80],
-                        "cyl": cyl, "banks": banks, "queries": queries}
+                        "cyl": cyl, "banks": banks, "queries": queries,
+                        # 1.11: huidige turbo-/blow-off-/knalprofielen (kiezen kan bij Geluid per auto)
+                        "fx": {k: v for k, v in {**(car.get("props") or {}), **(car.get("profiles") or {})}.items()
+                               if k in FX_SLOTS and v}}
             sname = model if aic.get("model") else simplify_name(name)   # zoeknaam zonder trimcode (RZHE e.d.)
             engine_type = "diesel" if str(car.get("fuel") or "").upper().startswith("D") else "petrol"
             # ronde 9: welke uitvoering/motor (1.1), origineel of rauw (1.2), doeltoerental (1.3)

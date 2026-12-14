@@ -18,13 +18,13 @@ PROV = "<!-- RST-FH6-PROVENANCE | Original Audio Code by Revolusound Team | File
 
 
 def car_xml(eng, exh, intk, bf="RST_BF_X", bov="RST_BOV_Generic_Psht", gc="Manual", lim="Limiter_Modern",
-            nl="\r\n", bom=True, backfire=True):
+            nl="\r\n", bom=True, backfire=True, turbo="RST_TBO_I6V6"):
     def ch(name, v):
         return f'    <Channel Name="{name}" Stock="{v[0]}" Street="{v[0]}" Sport="{v[1]}" Race="{v[1]}" />'
     lines = ["<?xml version='1.0' encoding='utf-8'?>", "<ModularCar>", "  " + PROV, "  <GranularEngine>",
              '    <Parameter Name="RPMScalar" Stock="0.9" Street="0.9" Sport="0.9" Race="0.9" />',
              ch("Engine", eng), ch("Exhaust", exh), ch("Intake", intk),
-             '    <Channel Name="InternalL" />', '    <Channel Name="Turbo" Profile="RST_TBO_I6V6" />',
+             '    <Channel Name="InternalL" />'] + ([f'    <Channel Name="Turbo" Profile="{turbo}" />'] if turbo else []) + [
              "  </GranularEngine>", "  <Properties>",
              '    <Property Name="EngineBank" Value="GS_ModularCar" />']
     if backfire:
@@ -79,6 +79,22 @@ def test_pure():
         raise AssertionError("ongeldige waarde had geweigerd moeten worden")
     except ValueError:
         pass
+    # ronde 9 (1.11): turboprofiel (<Channel Name="Turbo" Profile=".."/>) lezen en alleen die waarde vervangen
+    assert same["Turbo"] == "RST_TBO_I6V6" and "SuperCSC" not in same
+    t2 = S.rewrite_bytes(raw, {"Turbo": "RST_TBO_Big_SportMax"})
+    assert S.parse_xml(t2.decode("utf-8-sig"))["Turbo"] == "RST_TBO_Big_SportMax"
+    assert sum(1 for x, y in zip(raw.decode().splitlines(), t2.decode().splitlines()) if x != y) == 1
+    assert S.rewrite_bytes(t2, {"Turbo": "RST_TBO_I6V6"}) == raw
+    try:
+        S.rewrite_bytes(car_xml(("G_V8NM_A_1_Eng",) * 2, ("G_V8NM_A_1_Exh",) * 2, ("G_V8NM_A_1_Int",) * 2, turbo=None),
+                        {"Turbo": "RST_TBO_I6V6"})
+        raise AssertionError("een auto zonder Turbo-kanaal krijgt er geen bij")
+    except ValueError as e:
+        assert "geen Turbo-profiel" in str(e)
+    pp = S.build_pools([{"Exhaust_Stock": "G_V8NM_A_1_Exh", "Turbo": "TBO_V8", "SuperDSC": "DSC_V8"},
+                        {"Exhaust_Stock": "G_I4NM_A_1_Exh", "Turbo": "TBO_I4"}])
+    assert pp["V8"]["Turbo"] == ["TBO_V8"] and pp["V8"]["SuperDSC"] == ["DSC_V8"] and pp["I4"]["Turbo"] == ["TBO_I4"], pp
+    assert "Turbo" in S.CSV_COLS and "Transmission" in S.ALL_SLOTS
 
     # ---- toewijzen
     pools = {"V8": {"Engine": names("V8", 6, "Eng"), "Exhaust": names("V8", 6, "Exh"), "Intake": names("V8", 4, "Int")},
@@ -150,7 +166,7 @@ def test_app():
         lay = "V8" if i < 4 else "I4"
         v = lambda c, k: f"G_{lay}NM_European_Sport_{k}_{c}"  # noqa: E731
         raw = car_xml((v("Eng", 1), v("Eng", 2)), (v("Exh", 1), v("Exh", 2)), (v("Int", 1), v("Int", 2)),
-                      bf=f"BF_{lay}_{i % 2}")
+                      bf=f"BF_{lay}_{i % 2}", turbo=f"TBO_V8_{i % 2}" if lay == "V8" else None)
         tree = "mediapc" if i % 2 else "media"     # helft alleen in media: wordt dan nieuw in mediapc
         f = game / tree / "Audio" / "ModularCars" / f"CAR_{i}-Engine.xml"
         f.write_bytes(raw)
@@ -176,6 +192,11 @@ def test_app():
     assert st["types"] == {"I4": 2, "V8": 4} and st["changed_cars"] == 0
     # pool = namen die in de auto-xml's voorkomen (2 per kanaal hier); props per motortype
     assert len(st["pools"]["V8"]["Exhaust"]) == 2 and st["pools"]["V8"]["Backfire"] == ["BF_V8_0", "BF_V8_1"], st["pools"]
+    # 1.11: turboprofielen per motortype; de I4's hebben geen Turbo-kanaal
+    cur = {x["code"]: x for x in st["cars"]}
+    assert st["pools"]["V8"]["Turbo"] == ["TBO_V8_0", "TBO_V8_1"] and "Turbo" not in st["pools"]["I4"], st["pools"]
+    assert cur["CAR_0"]["current"]["Turbo"] == "TBO_V8_0" and cur["CAR_4"]["current"]["Turbo"] == ""
+    assert all(x["profiles_known"] for x in st["cars"])
     # met 'alle EngineSynth-namen' komen ook ongebruikte motoren uit de game erbij
     c.post("/api/sounds/settings", json={"all_synth": True})
     st = c.get("/api/sounds/state").json()
@@ -193,6 +214,11 @@ def test_app():
     # handmatig: geldige waarde ok + vast, onbekende geweigerd
     r = c.post("/api/sounds/set", json={"code": "CAR_0", "slot": "Backfire", "value": "BF_V8_1"})
     assert r.status_code == 200 and r.json()["locked"]
+    r = c.post("/api/sounds/set", json={"code": "CAR_0", "slot": "Turbo", "value": "TBO_V8_1"})
+    assert r.status_code == 200 and r.json()["target"]["Turbo"] == "TBO_V8_1" and "Turbo" in r.json()["changed"], r.text
+    r = c.post("/api/sounds/set", json={"code": "CAR_4", "slot": "Turbo", "value": "TBO_V8_1"})
+    assert r.status_code == 400 and "geen Turbo-profiel" in r.json()["detail"], r.text
+    assert c.post("/api/sounds/set", json={"code": "CAR_0", "slot": "Turbo", "value": "TBO_Bestaatniet"}).status_code == 400
     assert c.post("/api/sounds/set", json={"code": "CAR_0", "slot": "Exhaust_Stock",
                                             "value": "G_V8NM_Bestaatniet_1_Exh"}).status_code == 400
     assert c.post("/api/sounds/set", json={"code": "CAR_0", "slot": "Exhaust_Stock",
@@ -202,9 +228,11 @@ def test_app():
     st = c.get("/api/sounds/state").json()
     car0 = next(x for x in st["cars"] if x["code"] == "CAR_0")
     assert car0["target"]["Exhaust_Stock"] == "G_V8NM_European_Sport_6_Exh" and car0["target"]["Backfire"] == "BF_V8_1"
+    assert car0["target"]["Turbo"] == "TBO_V8_1"
 
     pv = c.post("/api/sounds/preview", json={"codes": ["CAR_0"]}).json()
     assert pv["total"] == 1 and "+    <Property Name=\"Backfire\" Value=\"BF_V8_1\" />" in pv["items"][0]["diff"]
+    assert '+    <Channel Name="Turbo" Profile="TBO_V8_1" />' in pv["items"][0]["diff"], pv["items"][0]["diff"]
     assert PROV not in pv["items"][0]["diff"]
     dry = c.post("/api/sounds/apply", json={}).json()
     assert dry["dry_run"] and dry["cars"] == 6 and dry["game_running"] is None
@@ -266,7 +294,7 @@ def test_app():
 
     # csv export -> reset -> import geeft dezelfde toewijzing terug
     csv_text = c.get("/api/sounds/export").text
-    assert csv_text.startswith("﻿code;motortype;")
+    assert csv_text.startswith("﻿code;motortype;") and ";Turbo;SuperCSC;SuperDSC;Transmission;vast" in csv_text.splitlines()[0]
     before = {x["code"]: x["target"] for x in c.get("/api/sounds/state").json()["cars"]}
     assert c.post("/api/sounds/reset", json={"all": True}).json()["reset"] >= 6
     imp = c.post("/api/sounds/import", json={"csv": csv_text.replace("CAR_5;", "GEEN_AUTO;", 1)}).json()
@@ -275,7 +303,7 @@ def test_app():
     assert all(after[k] == before[k] for k in before if k != "CAR_5")
     bad = csv_text.replace("G_V8NM_European_Sport_6_Exh", "G_V8NM_Niet_1_Exh")
     assert c.post("/api/sounds/import", json={"csv": bad}).json()["rejected_total"] >= 1
-    print("OK   app: scan, toewijzen, preview, toepassen, terugzetten, csv")
+    print("OK   app: scan, toewijzen, preview, toepassen, terugzetten, csv, turboprofielen (1.11)")
 
 
 if __name__ == "__main__":

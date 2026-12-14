@@ -6,6 +6,11 @@ combinatie geven (binnen hetzelfde motortype) en dat met back-up in de game zett
   data/uploads en data/cars, maar alleen namen waarvan de EngineSynth-zip/xml echt in de game staat.
   Gegroepeerd op motortype, afgeleid uit de naam (G_V8TTM_... -> V8, E_E0NM_... -> elektrisch).
 - Backfire, TurboBOV, GearCrack en Limiter: waarden die in de game-xml's bij hetzelfde motortype voorkomen.
+- Ronde 9 (1.11): ook de profielen van Turbo, SuperCSC/SuperDSC (compressor) en Transmission
+  (<Channel Name="Turbo" Profile=".."/>): die verwijzen via ModularCarConfig.xml naar versleutelde EngineSynth-zips,
+  dus eigen geluid kan daar niet, wel het profiel van een andere auto met hetzelfde motortype. Alleen auto's die
+  zo'n kanaal al hebben; een kanaal toevoegen doet ModLab niet. BOV/Backfire/GearCrack/Limiter zijn FMOD-banken:
+  eigen geluid daarvoor via Effectgeluiden.
 - 'Uniek toewijzen' is deterministisch (vaste seed): zelfde autolijst + seed = zelfde uitkomst.
 - Toepassen schrijft ALLEEN gewijzigde xml's naar mediapc/Audio/ModularCars, met eerst een back-up op de server
   (zelfde formaat als /api/game/backups, terug te zetten met /api/game/restore) en een .bak naast het bestand
@@ -38,8 +43,9 @@ LEVELS = ("Stock", "Street", "Sport", "Race")
 CHANNELS = ("Engine", "Exhaust", "Intake")
 SUFFIX = {"Engine": "_Eng", "Exhaust": "_Exh", "Intake": "_Int"}
 PROPS = ("Backfire", "TurboBOV", "GearCrack", "Limiter")
+PROFILES = ("Turbo", "SuperCSC", "SuperDSC", "Transmission")   # ronde 9 (1.11): <Channel Name=".." Profile=".."/>
 DEFAULT_LEVELS = ("Stock", "Race")
-ALL_SLOTS = tuple(f"{ch}_{lv}" for ch in CHANNELS for lv in LEVELS) + PROPS
+ALL_SLOTS = tuple(f"{ch}_{lv}" for ch in CHANNELS for lv in LEVELS) + PROPS + PROFILES
 VALUE_OK = re.compile(r"[A-Za-z0-9_.\-]{1,120}")
 CODE_OK = re.compile(r"[A-Za-z0-9_.\-]{1,80}")
 TYPE_RE = re.compile(r"^[GDE]_([A-Z]+\d+)")
@@ -77,6 +83,10 @@ def parse_xml(text):
             for k, v in re.findall(r'(\w+)="([^"]*)"', m.group(2)):
                 if k in LEVELS:
                     out[f"{m.group(1)}_{k}"] = v
+        elif m.group(1) in PROFILES:
+            prof = dict(re.findall(r'(\w+)="([^"]*)"', m.group(2))).get("Profile")
+            if prof is not None:
+                out[m.group(1)] = prof
     for m in re.finditer(r'<Property\s+Name="(\w+)"\s+Value="([^"]*)"', text):
         if m.group(1) in PROPS:
             out[m.group(1)] = m.group(2)
@@ -88,6 +98,13 @@ def rewrite_xml(text, changes):
     for slot, value in changes.items():
         if not VALUE_OK.fullmatch(value or ""):
             raise ValueError(f"ongeldige waarde voor {slot}: {value!r}")
+        if slot in PROFILES:   # 1.11: alleen een bestaand profiel vervangen, nooit een kanaal toevoegen
+            tag = re.search(r'<Channel\s+Name="' + slot + r'"[^>]*?/?>', text)
+            if not tag or not re.search(r'\sProfile="[^"]*"', tag.group(0)):
+                raise ValueError(f"deze auto heeft geen {slot}-profiel in de xml (een kanaal toevoegen kan niet)")
+            nt = re.sub(r'(\sProfile=")[^"]*(")', lambda m: m.group(1) + value + m.group(2), tag.group(0), count=1)
+            text = text[:tag.start()] + nt + text[tag.end():]
+            continue
         if slot in PROPS:
             pat = re.compile(r'(<Property\s+Name="' + slot + r'"\s+Value=")[^"]*(")')
             text, n = pat.subn(lambda m: m.group(1) + value + m.group(2), text, count=1)
@@ -146,7 +163,7 @@ def build_pools(sources, valid_names=None, prop_sources=None):
         t = car_type(vals)
         if not t:
             continue
-        for p in PROPS:
+        for p in PROPS + PROFILES:
             v = vals.get(p)
             if v and VALUE_OK.fullmatch(v):
                 pools.setdefault(t, {}).setdefault(p, set()).add(v)
@@ -228,7 +245,8 @@ def unified_diff(old, new, name):
                                         fromfile=f"{name} (nu)", tofile=f"{name} (nieuw)", n=1))
 
 
-CSV_COLS = ["code", "motortype"] + [f"{ch}_{lv}" for ch in CHANNELS for lv in LEVELS] + list(PROPS) + ["vast"]
+CSV_COLS = ["code", "motortype"] + [f"{ch}_{lv}" for ch in CHANNELS for lv in LEVELS] + list(PROPS) + list(PROFILES) \
+    + ["vast"]
 
 
 def to_csv(rows):
@@ -292,6 +310,8 @@ def register(app, C):
         vals = {f"{ch}_{lv}": c.get(f"{ch}_{lv}", "") for ch in CHANNELS for lv in LEVELS}
         for p in PROPS:
             vals[p] = (c.get("props") or {}).get(p, "")
+        for p in PROFILES:
+            vals[p] = (c.get("profiles") or {}).get(p, "")
         return vals
 
     def extra_sources():
@@ -345,7 +365,7 @@ def register(app, C):
         ch = channel_of(slot)
         if ch in CHANNELS:
             return value.endswith(SUFFIX[ch]) and (not valid or value.lower() in valid)
-        if slot in PROPS:
+        if slot in PROPS or slot in PROFILES:
             return any(value in p.get(slot, []) for p in pools.values())
         return False
 
@@ -360,7 +380,7 @@ def register(app, C):
             a = st["cars"].get(c["code"]) or {}
             rows.append({"code": c["code"], "type": car_type(current(c)), "source": c.get("source"),
                          "current": current(c), "target": target_values(c, st), "changed": sorted(ch),
-                         "locked": bool(a.get("locked"))})
+                         "locked": bool(a.get("locked")), "profiles_known": "profiles" in c})
         types = Counter(r["type"] or "onbekend" for r in rows)
         return {"cars": rows, "pools": pools, "seed": st["seed"], "levels": st["levels"],
                 "all_synth": bool(st.get("all_synth")),
@@ -390,7 +410,7 @@ def register(app, C):
                 if code in locked:
                     continue
                 a = st["cars"].setdefault(code, {})
-                keep = {k: v for k, v in (a.get("values") or {}).items() if k in PROPS}
+                keep = {k: v for k, v in (a.get("values") or {}).items() if k in PROPS or k in PROFILES}
                 a["values"] = {**keep, **vals}
                 a["locked"] = False
             st["seed"], st["levels"] = seed, levels
@@ -417,6 +437,10 @@ def register(app, C):
             raise HTTPException(404, "auto niet gevonden")
         if value and not valid_value(slot, value, car_type(current(c)), pools, valid):
             raise HTTPException(400, f"{value} is geen geldige waarde voor {slot} (niet in de game gevonden)")
+        if value and slot in PROFILES and not current(c).get(slot):
+            raise HTTPException(400, f"{code} heeft geen {slot}-profiel in de auto-xml (een kanaal toevoegen kan niet)"
+                                + ("" if "profiles" in c else "; of de autolijst is van vóór deze versie: scan de "
+                                                               "autolijst opnieuw bij FH6 Audio"))
         with lock:
             st = load_state()
             a = st["cars"].setdefault(code, {"values": {}})
@@ -562,6 +586,8 @@ def register(app, C):
                     for k, v in ch.items():
                         if k in PROPS:
                             r.setdefault("props", {})[k] = v
+                        elif k in PROFILES:
+                            r.setdefault("profiles", {})[k] = v
                         else:
                             r[k] = v
                     r["source"], r["xml_rel"] = "mediapc", dst

@@ -27,6 +27,8 @@ from plugins import fh6_gamefiles as G
 LEVELS = ("Stock", "Street", "Sport", "Race")
 CHANNELS = ("Engine", "Exhaust", "Intake")
 TREES = ("media", "mediapc")          # mediapc overschrijft media (zoals carindex)
+# ronde 9 (1.11): kanalen met een profiel uit ModularCarConfig.xml (versleutelde EngineSynth-zips in de game)
+PROFILE_CHANNELS = ("Turbo", "SuperCSC", "SuperDSC", "Transmission")
 NAME_OK = re.compile(r"[A-Za-z0-9_.\-]+")
 
 # Best-effort merkcodes -> zoeknaam. Onbekende codes worden gewoon als zoekwoord gebruikt.
@@ -391,7 +393,9 @@ def register(app, C, carindex, fsmod):
         car = {"code": code, "make_code": make, "model_code": rest, "source": tree, "xml_rel": rel,
                # webronde 3 punt 6: grootte zoals in de maplijst, zodat /api/cars/refresh wijzigingen ziet zonder te lezen
                "xml_size": size if size is not None else len(raw),
-               "rst_mod": p["rst"], "rpm_scalar": p.get("rpm_scalar", {}).get("Stock", ""), "props": p["props"]}
+               "rst_mod": p["rst"], "rpm_scalar": p.get("rpm_scalar", {}).get("Stock", ""), "props": p["props"],
+               "profiles": {n: p["channels"][n]["Profile"] for n in PROFILE_CHANNELS
+                            if (p["channels"].get(n) or {}).get("Profile")}}
         parts = {}
         for ch in CHANNELS:
             a = p["channels"].get(ch, {})

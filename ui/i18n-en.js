@@ -1456,5 +1456,10 @@ I18N.phrases({
 "Dec-niveau": "Dec level",
 "simulatorbijsturing": "simulator tweaks",
 "idle-factor": "idle factor",
-"idle-opname": "idle recording"
+"idle-opname": "idle recording",
+"Turbo, compressor en transmissie": "Turbo, supercharger and transmission",
+"Profielen onbekend: scan de autolijst opnieuw bij": "Profiles unknown: scan the car list again in",
+"Deze auto heeft geen turbo-, compressor- of transmissieprofiel in de xml (een kanaal toevoegen kan niet).": "This car has no turbo, supercharger or transmission profile in its xml (adding a channel is not possible).",
+"Kies het profiel van een andere auto met hetzelfde motortype: de turbo-, compressor- en transmissiegeluiden zelf zitten in versleutelde banken van de game, dus een eigen opname kan hier niet. Eigen blow-off- en knalgeluid:": "Pick the profile of another car with the same engine type: the turbo, supercharger and transmission sounds themselves are in encrypted game banks, so your own recording is not possible here. Your own blow-off and backfire sound:",
+"Effectgeluiden": "Effect sounds"
 });

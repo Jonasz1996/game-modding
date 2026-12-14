@@ -19,6 +19,7 @@ Echte app: engine_start op een synthetische koude start, /api/cars/{code}/engine
 after_start.
 1.9   lange opnames stuksgewijs: met kleine blokken bit voor bit dezelfde curve, score, praatvensters, kwaliteit en
       ingelezen audio als in één keer; de helpers zijn gelijk aan resample_poly/sosfiltfilt/uniform_filter1d
+1.11  turbo-, compressor- en transmissieprofiel per auto (Geluid per auto) en een link vanuit het resultaat
 1.14  ruis per toerentalbereik (alleen een ruisige bovenkant, zoals wind boven ~5000 rpm in een onboard-video) wordt
       weggeknipt en het hoge bereik aangevuld; idle-kandidaten en -loops zonder spraak eerst, anders de stilste met
       melding; gas los met te weinig cycli zoekt verder (ook 'revving'); idle-rpm op de halve schaal rechtgezet;
@@ -245,6 +246,9 @@ CARS = {c["code"]: c for c in (
     car("FER_F40_87", "G_V8TT_Euro_Street_5_Exh"),
     car("TOY_SupraRZHE_98", "G_I6TT_Asian_Street_2_Exh"),
 )}
+# 1.11: huidige knal-/blow-off-/compressorprofielen van de auto (zoals /api/cars/{code} ze geeft)
+CARS["DOD_ChallengerSRTHellcat_15"].update(props={"Backfire": "BF_V8_US", "TurboBOV": "BOV_Generic", "GearCrack": "Manual"},
+                                           profiles={"SuperDSC": "DSC_V8_Hellcat"})
 
 
 def roles(acc=10.0, dec=20.0, idle=1.0, acc_alts=(), dec_alts=()):
@@ -700,7 +704,8 @@ def full(cl, C):
     html = (ROOT / "ui/fh6-autoaudio.html").read_text()
     check(all(k in html for k in ("id=\"dfill\"", "id=\"irpm\"", "id=\"race\"", "j.warnings", "j.range", "j.levels",
                                   "dec_fill:", "idle_rpm:", "race:", "v.reject", "j.car.lines", "j.car.gen",
-                                  "v.version_en", "id=\"ncut\"", "noise_cut:", "j.noise_cut", "octS", "talkS", "dcyc")),
+                                  "v.version_en", "id=\"ncut\"", "noise_cut:", "j.noise_cut", "octS", "talkS", "dcyc",
+                                  "/fh6-sounds.html?car=", "j.car.fx")),
           "pagina: nieuwe opties en meldingen (ook afgewezen video's, model, generatie, ruis, spraak, octaaf)")
     audio = (ROOT / "ui/fh6-audio.html").read_text()
     check("d.noise.warning" in audio, "FH6 Audio stap 03: ruismelding bij 'analyseer stuk'")
@@ -711,6 +716,8 @@ def full14(run):
     hc, mus = "DOD_ChallengerSRTHellcat_15", "FOR_MustangGT_18"
     world(main=[HNOISY], rpm={hc: (800, 6200)}, search=[("dyno pull", [HDYN])])
     j = run({"code": hc, "max_videos": 1})
+    check(j["car"]["fx"] == {"Backfire": "BF_V8_US", "TurboBOV": "BOV_Generic", "SuperDSC": "DSC_V8_Hellcat"},
+          f"1.11 huidige knal-, blow-off- en compressorprofielen in het resultaat ({j['car'].get('fx')})")
     nc = j.get("noise_cut") or []
     check(j["state"] == "done" and len(nc) == 1 and nc[0]["role"] == "Acc" and nc[0]["kept"] == [1500, 4900]
           and nc[0]["was"] == [1500, 6627] and nc[0]["worst_db"] == 0.9 and nc[0]["cut"] == [[4900, 6627]],
