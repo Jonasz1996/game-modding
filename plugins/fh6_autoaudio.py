@@ -28,6 +28,21 @@ Opties (zoals vanavond met de hand bij de Supra en de Porsche):
                   build horen gaan opnieuw door de pijplijn van nu (knippen, cold start, dec, plofjes, AI-bewerking,
                   hoog bereik aanvullen). Maakt een nieuwe build en installeert niets.
 Installeren doet de gebruiker zelf in FH6 Audio → Installeren (met back-up, game dicht).
+
+Ronde 9 (13 auto's gebouwd en in-game beluisterd):
+  - motortype-check (1.1): uitvoeringen van dezelfde modellijn (Skyline GT-R tegen GT-T/RB25, WRX STI tegen WRX,
+    Mustang GT tegen EcoBoost/Dark Horse/GT350 ...) en motorcodes (RB26 tegen RB25, 2JZ-GTE tegen 2JZ-GE) in de titel
+    zwaar afgestraft; de AI zegt per video of het dezelfde motor is. Wat toch gebruikt wordt, staat als waarschuwing
+    in het resultaat en de samenvatting.
+  - aftermarket (1.2): bij een gewone of 'origineel'-wens is een aftermarket-uitlaat (Akrapovic, race exhaust ...)
+    alleen het laatste redmiddel (ook bij cold start en het aanvullen) en wordt altijd vermeld; bij 'rauw/luid' mag het.
+  - hoog bereik (1.3/1.12C): vergelijkt de bruikbare cycli (niet het rpm-einde van het knipsel) met MaxRPM van de
+    game-bank van de auto (of de begrenzer volgens de AI) en toont "Acc tot X van Y rpm".
+  - dec_fill (1.12D): dekt gas los te weinig toerental, dan zoekt ModLab "<auto> downshift" / "lift off overrun".
+  - cold start (1.5): eerst het stuk direct na de startpiek; idle_rpm = toerental waarop de game de idle afspeelt.
+  - race (1.10): 'auto' = de Race-uitlaat krijgt het eigen geluid als daar het originele (versleutelde) gamegeluid
+    of dezelfde bank als Stock zit; een leesbare racebank in mediapc (RST/eigen) blijft. Het resultaat toont welke
+    upgrades het eigen geluid hebben.
 """
 from __future__ import annotations
 
@@ -56,6 +71,11 @@ DEC_BOOST_DB = 6.0
 HIGH_GAP = 400          # een aanvulstuk eindigt minstens zoveel rpm hoger dan het hoogste Acc-stuk
 HIGH_MIN_SPAN = 2000    # ... en is een lange trek (rpm-bereik)
 HIGH_MAX = 2            # maximaal zoveel aanvulstukken
+HIGH_MARGIN = 200       # ronde 9: haalt Acc het doel (MaxRPM/begrenzer) tot op zoveel rpm, dan niet aanvullen
+DEC_GAP = 400           # een Dec-aanvulstuk reikt minstens zoveel rpm verder (boven of onder) dan wat Dec al dekt
+DEC_HIGH_MARGIN = 1000  # Dec moet tot zo dicht bij het doel reiken ...
+DEC_MIN_SPAN = 2000     # ... en minstens zoveel rpm dekken, anders aanvullen
+DEC_MAX = 2
 IDLE_GAIN = 4.0
 SPECTACLE_WORDS = ("rauw", "raw", "spektakel", "spectacle", "knetter", "plof", "pops", "crackle", "luid", "loud",
                    "agressief", "aggressive")
@@ -72,6 +92,228 @@ BAD_WORDS = ("straight pipe", "straightpipe", "decat", "tuned", "stage 2", "stag
 AFTERMARKET = ("taitec", "akrapovic", "armytrix", "fi exhaust", "capristo", "milltek", "remus", "tomei", "hks",
                "apexi", "fujitsubo", "invidia", "borla", "magnaflow", "cat-back", "catback", "cat back", "muffler delete",
                "downpipe", "resonator delete", "valvetronic", "ipe ", "innotech", "eisenmann", "supersprint")
+# ronde 9 (1.2): als woorden (met grenzen), zodat 'ipe' niet in 'pipe' zit en 'corsa' (Opel) niet meetelt
+AFTERMARKET_RE = re.compile(
+    r"\b(?:taitec|akrapovi[cč]|armytrix|fi[\s-]?exhaust|capristo|milltek|remus|tomei|hks|apexi|a'pexi|fujitsubo|"
+    r"invidia|borla|magnaflow|cat[\s-]?back|muffler[\s-]?delete|downpipes?|resonator[\s-]?delete|ipe|innotech|"
+    r"eisenmann|supersprint|race[\s-]?exhaust|racing[\s-]?exhaust|straight[\s-]?pipe[sd]?|x[\s-]?pipe|h[\s-]?pipe|"
+    r"titanium[\s-]?exhaust|custom[\s-]?exhaust|aftermarket|kline|novitec|larini|quicksilver[\s-]?exhaust|"
+    r"tubi[\s-]?style|scorpion[\s-]?exhaust|gintani|awe[\s-]?(?:tuning|exhaust)|corsa[\s-]?(?:exhaust|performance)|"
+    r"flowmaster|kooks|long[\s-]?tubes?|headers|cammed|decat|de[\s-]?cat|catless|valved[\s-]?exhaust|"
+    r"ryft|frequency[\s-]?intelligent|soul[\s-]?performance|maxton|hamann|mansory)\b")
+RAW_WISH = ("aftermarket", "getuned", "tuned", "straight", "race exhaust", "akrapovi", "sportuitlaat")
+
+
+def aftermarket_hits(title):
+    """Aftermarket-uitlaatwoorden in een titel ('Huracan Akrapovic' -> ['akrapovic'])."""
+    return list(dict.fromkeys(m.group(0).lower() for m in AFTERMARKET_RE.finditer((title or "").lower())))
+
+
+def stock_wanted(wish):
+    """Ronde 9 (1.2): origineel klinken is de standaard; alleen een wens als 'rauw', 'luid', 'spektakel' of
+    'aftermarket' laat een aftermarket-uitlaat gewoon meedoen."""
+    w = (wish or "").lower()
+    return not (wants_spectacle(w) or any(x in w for x in RAW_WISH))
+
+
+# Ronde 9 (1.1): uitvoeringen van dezelfde modellijn. Per familie (regex op de autonaam): (uitvoering, regex op een
+# titel, motor). Een titel die alleen een ANDERE uitvoering noemt, is waarschijnlijk een andere auto: zwaar afgestraft
+# als de motor verschilt (R34 GT-T met RB25 bij een GT-R), licht als alleen de uitlaat/afstelling verschilt
+# (Huracán Performante bij een gewone Huracán). '~' = optionele spatie of streepje. Derde veld: standaard-uitvoering
+# als de autonaam er geen noemt (alleen waar dat eenduidig is).
+TRIM_FAMILIES = [
+    (r"\bskyline\b|\bbc?nr3[234]\b|\b[eh]r3[234]\b", [
+        ("GT-R", r"\bgt~r(?![a-z])|\bbc?nr3[234]\b|\brb26|\bv~spec\b|\bm~spec\b|\bn[uü]r\b", "RB26"),
+        ("GT-T/GTS", r"\bgt~t(?![a-z])|\bgts(?:~t|~4|~25t?)?(?![a-z])|\b25~?gt\b|\brb2[05]|\b[eh]r3[234]\b|\becr33\b", "RB25"),
+    ], None),
+    (r"\bimpreza\b|\bwrx\b|\bsti\b", [
+        ("WRX STI", r"\bsti\b|\bej257\b|\bej207\b|\bspec~c\b|\b22b\b", "EJ257"),
+        ("WRX", r"\bwrx\b(?!~sti)|\bfa2[04]", "FA20"),
+        ("Impreza", r"\b2\.[05]i\b|\bimpreza~(?:rs|sport|premium)\b", "FB"),
+    ], None),
+    (r"\bmustang\b", [
+        ("GT", r"\bgt\b(?!~\d)|\bcoyote\b|\b5\.0\b|\bbullitt\b|\bmach~1\b|\bcalifornia~special\b", "Coyote"),
+        ("Dark Horse", r"\bdark~horse\b", "Coyote DH"),
+        ("EcoBoost", r"\becoboost\b|\b2\.3l?\b", "EcoBoost"),
+        ("V6", r"\bv6\b|\b3\.[78]l?\b", "V6"),
+        ("GT350", r"\bgt~350|\bvoodoo\b", "Voodoo"),
+        ("GT500", r"\bgt~500|\bpredator\b", "Predator"),
+        ("Boss 302", r"\bboss~302\b", "Road Runner"),
+        ("Mach-E", r"\bmach~e\b", "EV"),
+    ], None),
+    (r"\b911\b|\b99[12]\b|\b99[67]\b|\bcarrera\b(?!~gt\b)", [
+        ("Turbo", r"\bturbo~s\b|\b(?:911|99[1-7](?:\.2)?)~turbo\b", "Turbo"),
+        ("GT3", r"\bgt3(?:~?rs|~touring)?\b", "GT3"),
+        ("GT2", r"\bgt2(?:~?rs)?\b", "GT2"),
+        ("Carrera", r"\bcarrera(?!~gt\b)(?:~[24]?s|~4|~gts|~t)?\b|\btarga\b|\b911~(?:s|4s|gts|t)\b", "Carrera"),
+    ], None),
+    (r"\bcorvette\b|\bstingray\b|\bz06\b|\bzr~?1\b", [
+        ("Stingray", r"\bstingray\b|\blt[12]\b|\bz51\b|\bgrand~sport\b", "LT"),
+        ("Z06", r"\bz06\b|\blt[46]\b|\bls7\b", "Z06"),
+        ("ZR1", r"\bzr~?1\b|\blt5\b|\bls9\b", "ZR1"),
+        ("E-Ray", r"\be~ray\b", "LT hybride"),
+    ], None),
+    (r"\bhurac[aá]n\b", [
+        ("Huracán", r"\blp~?6[14]0\b|\blp~?580\b|\bevo\b|\bhurac[aá]n~(?:coupe|spyder)\b", "V10"),
+        ("Performante", r"\bperformante\b", "V10"),
+        ("STO", r"\bsto\b", "V10"),
+        ("Tecnica", r"\btecnica\b", "V10"),
+        ("Sterrato", r"\bsterrato\b", "V10"),
+    ], None),
+    (r"\br8\b", [
+        ("V10", r"\bv10\b|\b5\.2\b|\bplus\b|\bperformance\b", "V10"),
+        ("V8", r"\bv8\b|\b4\.2\b", "V8"),
+        ("e-tron", r"\be~tron\b", "EV"),
+    ], None),
+    (r"\bvantage\b", [
+        ("V8", r"\bv8\b|\b4\.[037]\b|\bamg\b", "V8"),
+        ("V12", r"\bv12\b|\b5\.9\b|\b6\.0\b|\b5\.2\b", "V12"),
+    ], "V8"),
+    (r"\bmclaren\b", [
+        ("600LT", r"\b600~?lt\b", "M838TE"), ("570S/GT", r"\b570~?(?:s|gt)\b|\b540~?c\b", "M838TE"),
+        ("620R", r"\b620~?r\b", "M838TE"), ("720S", r"\b720~?s\b", "M840T"), ("750S", r"\b750~?s\b", "M840T"),
+        ("765LT", r"\b765~?lt\b", "M840T"), ("Senna", r"\bsenna\b", "M840TR"), ("Elva", r"\belva\b", "M840T"),
+        ("650S", r"\b650~?s\b", "M838T"), ("675LT", r"\b675~?lt\b", "M838T"), ("12C", r"\b(?:mp4~?)?12~?c\b", "M838T"),
+        ("P1", r"\bp1\b", "M838TQ"), ("Artura", r"\bartura\b", "M630"), ("F1", r"\bmclaren~f1\b|\bf1~lm\b", "S70"),
+        ("Speedtail", r"\bspeedtail\b", "M840T"), ("GT", r"\bmclaren~gt\b", "M840TE"),
+    ], None),
+    (r"\bchallenger\b|\bcharger\b", [
+        ("Hellcat", r"\bhellcat\b|\bredeye\b|\bdemon\b|\bjailbreak\b|\b6\.2\b|\bsupercharged\b", "6.2 SC"),
+        ("Scat Pack/392", r"\bscat~pack\b|\b392\b|\b6\.4\b|\bsrt~?8\b|\bshaker\b", "6.4"),
+        ("R/T", r"\br/t\b|\b5\.7\b", "5.7"),
+        ("V6", r"\bsxt\b|\bv6\b|\b3\.6\b|\bpentastar\b", "V6"),
+    ], None),
+    (r"\bsupra\b", [
+        ("RZ (2JZ-GTE)", r"\b2jz~gte\b|\btwin~turbo\b|\brz\b|\bgte\b", "2JZ-GTE"),
+        ("SZ (2JZ-GE)", r"\b2jz~ge\b|\bsz(?:~r)?\b|\bnon~turbo\b|\bnaturally~aspirated\b", "2JZ-GE"),
+    ], None),
+    (r"\bm3\b|\b3~series\b|\b3er\b", [
+        ("M3", r"\bm3\b|\bs5[0458]\b|\bs65\b|\bs14\b", "M"),
+        ("3 Series", r"\b(?:m?3[1-4]\d[id]|33[05]i|330e)\b|\bb5[78]\b|\bb4[68]\b|\bn5[245]\b|\bn20\b", "B"),
+    ], None),
+    (r"\bm4\b|\b4~series\b", [
+        ("M4", r"\bm4\b|\bs5[58]\b", "M"),
+        ("4 Series", r"\b(?:m?4[2-4]0[id]|435i)\b|\bb5[78]\b|\bb4[68]\b", "B"),
+    ], None),
+    (r"\bm5\b|\b5~series\b", [
+        ("M5", r"\bm5\b|\bs6[238]\b|\bs85\b|\bs38\b", "M"),
+        ("5 Series", r"\b(?:m?5[2-5]0[id]|535i|550i)\b", "B"),
+    ], None),
+    (r"\bc~?63\b|\bc~?43\b|\bc~?class\b", [
+        ("C63", r"\bc~?63s?\b|\bm177\b|\bm156\b|\bblack~series\b", "V8"),
+        ("C43/C450", r"\bc~?4[35]0?\b", "V6"),
+        ("C200/C300", r"\bc~?(?:180|200|220|250|300)d?\b", "I4"),
+    ], None),
+    (r"\bamg~gt\b", [
+        ("AMG GT (V8)", r"\bamg~gt(?:~[rsc]|~black~series|~pro)?\b(?!~\d)|\bm178\b", "M178"),
+        ("AMG GT 43/53", r"\bgt~?(?:43|53)\b", "I6"),
+        ("AMG GT 63", r"\bgt~?63s?\b", "M177"),
+    ], None),
+    (r"\bgolf\b", [
+        ("Golf R", r"\bgolf~r(?:~?32)?\b(?!~?line)|\br32\b", "R"),
+        ("GTI", r"\bgti\b|\bclubsport\b|\btcr\b", "GTI"),
+        ("GTD/TDI", r"\bgtd\b|\btdi\b", "TDI"),
+    ], None),
+    (r"\bcivic\b", [
+        ("Type R", r"\btype~r\b|\bfk[28]\b|\bfl5\b|\bek9\b|\bep3\b|\bfn2\b|\bk20c1\b", "Type R"),
+        ("Si", r"\bsi\b|\bk20c2\b", "Si"),
+    ], None),
+    (r"\bfocus\b", [
+        ("RS", r"\bfocus~rs\b|\brs\b", "RS"),
+        ("ST", r"\bfocus~st\b|\bst\b", "ST"),
+    ], None),
+] + [(rf"\baudi\b.*\br?s~?{n}\b|\br?s~?{n}\b.*\baudi\b", [
+        (f"RS{n}", rf"\brs~?{n}\b", f"RS{n}"), (f"S{n}", rf"\bs~?{n}\b", f"S{n}")], None) for n in range(3, 9)]
+
+
+def _trx(p):
+    return re.compile(p.replace("~", r"[\s-]?"))
+
+
+TRIMS = [(_trx(f), [(n, _trx(r), m) for n, r, m in mem], d) for f, mem, d in TRIM_FAMILIES]
+# motorcodes van dezelfde reeks: andere code in de titel (en de eigen niet) = andere motor (RB25 bij RB26)
+ENGINE_CODES = [
+    ("RB", re.compile(r"\brb~?(2[056])(?:dett|det|de|e)?\b".replace("~", r"[\s-]?")), lambda m: m.group(1)),
+    ("JZ", re.compile(r"\b([12])jz[\s-]?(gte|ge)\b"), lambda m: m.group(1) + m.group(2)),
+    ("SR", re.compile(r"\bsr(20|18)(det|de|ve)?\b"), lambda m: m.group(1) + (m.group(2) or "")),
+    ("VQ", re.compile(r"\bvq(3[57])(vhr|hr|de)?\b"), lambda m: m.group(1)),
+    ("GM-LT", re.compile(r"\blt([1-6])\b"), lambda m: m.group(1)),
+    ("GM-LS", re.compile(r"\bls([1-79]|a|x)\b"), lambda m: m.group(1)),
+    ("BMW", re.compile(r"\b([sbn])(5[0-8]|6[2358]|8[5]|14|4[68]|20|26)\b"), lambda m: m.group(1) + m.group(2)),
+    ("MB", re.compile(r"\bm(1[5-9]\d|2[0-9]\d)\b"), lambda m: m.group(1)),
+    ("Honda-K", re.compile(r"\bk(20|24)(a|c|z)?\d?\b"), lambda m: m.group(1)),
+    ("4G6", re.compile(r"\b4g(63|64)t?\b"), lambda m: m.group(1)),
+]
+
+
+def _norm(t):
+    return re.sub(r"\s+", " ", re.sub(r"[‐–—_]", "-", str(t or "").lower()))
+
+
+def version_en(s):
+    return (s or "").replace(" i.p.v. ", " instead of ").replace(
+        "andere motor of uitvoering volgens de AI", "another engine or version according to the AI")
+
+
+def engine_codes(text):
+    """Motorcodes in een tekst: {(reeks, sleutel): zoals geschreven}, bv. {('RB', '26'): 'RB26DETT'}."""
+    t = _norm(text)
+    out = {}
+    for fam, rx, key in ENGINE_CODES:
+        for m in rx.finditer(t):
+            out.setdefault((fam, key(m)), m.group(0).upper())
+    return out
+
+
+def trim_context(name, model="", wish="", engine=""):
+    """Welke uitvoering de auto is: familie + uitvoering uit (eerst) de wens, dan het AI-model, dan de autonaam; plus
+    de motorcodes. None als niets bekend is (dan geen controle)."""
+    fam = None
+    whole = _norm(" ".join([name or "", model or ""]))
+    for frx, members, default in TRIMS:
+        if frx.search(whole):
+            fam = (members, default)
+            break
+    target = None
+    if fam:
+        members, default = fam
+        for src in (wish, model, name):
+            hit = [m for m in members if m[1].search(_norm(src))]
+            if hit:
+                target = hit[0]
+                break
+        if target is None and default:
+            target = next((m for m in members if m[0] == default), None)
+    codes = engine_codes(" ".join([engine or "", wish or "", model or "", name or ""]))
+    if not target and not codes:
+        return None
+    return {"members": fam[0] if fam and target else [], "target": target, "codes": codes,
+            "label": (target[0] if target else "") + (" · " if target and codes else "")
+            + " ".join(sorted(set(codes.values())))}
+
+
+def trim_conflict(title, ctx):
+    """(straf, uitleg) voor een titel die een andere uitvoering of motor noemt dan de auto. (0, None) als het klopt
+    of de titel er niets over zegt."""
+    if not ctx:
+        return 0.0, None
+    t = _norm(title)
+    tgt = ctx.get("target")
+    if tgt:
+        named = [m for m in ctx["members"] if m[1].search(t)]
+        if named and not any(m[0] == tgt[0] for m in named):
+            other = named[0]
+            heavy = other[2] != tgt[2]
+            return (6.0 if heavy else 2.5), f"{other[0]} i.p.v. {tgt[0]}"
+    mine = ctx.get("codes") or {}
+    if mine:
+        tc = engine_codes(t)
+        fams = {f for f, _ in mine}
+        clash = sorted(c for c in tc if c[0] in fams and c not in mine)
+        if clash and not (set(tc) & set(mine)):
+            want = [v for k, v in sorted(mine.items()) if k[0] == clash[0][0]]
+            return 6.0, f"{tc[clash[0]]} i.p.v. {'/'.join(want)}"
+    return 0.0, None
 WISH_EN = {"origineel": "stock", "standaard": "stock", "rauw": "raw", "luid": "loud", "stil": "quiet",
            "knetters": "pops crackles", "ploffen": "pops", "uitlaat": "exhaust", "stationair": "idle"}
 MAKE_ALIAS = {"honda": ["acura"], "acura": ["honda"], "nissan": ["datsun", "infiniti"], "datsun": ["nissan"],
@@ -172,8 +414,10 @@ def fallback_queries(make, name, model=""):
     return list(dict.fromkeys(q.strip() for q in out))
 
 
-def title_score(r, make_words, wish="", year=None):
-    """Trefwoordregels voor een zoekresultaat (0..10). Hoger = beter bruikbaar als motoropname van een stockauto."""
+def title_score(r, make_words, wish="", year=None, trim=None, stock=None):
+    """Trefwoordregels voor een zoekresultaat (0..10). Hoger = beter bruikbaar als motoropname van een stockauto.
+    trim: trim_context() van de auto (ronde 9: andere uitvoering/motor zwaar afgestraft). stock: origineel gewenst
+    (standaard volgens de wens): een aftermarket-uitlaat kost dan 6 punten, bij 'rauw/luid' niets."""
     t = f" {(r.get('title') or '').lower()} "
     ch = (r.get("channel") or "").lower()
     s = 5.0
@@ -181,7 +425,9 @@ def title_score(r, make_words, wish="", year=None):
         s -= 4
     s += 0.6 * sum(w in t for w in GOOD_WORDS)
     s -= 2.0 * sum(w in t for w in BAD_WORDS)
-    s -= 2.5 * sum(w in t for w in AFTERMARKET)          # aftermarket-uitlaat = niet origineel
+    if aftermarket_hits(t) and (stock_wanted(wish) if stock is None else stock):
+        s -= 6.0                     # aftermarket-uitlaat = niet origineel: alleen als laatste redmiddel
+    s -= trim_conflict(t, trim)[0]   # R34 GT-T bij een GT-R, WRX bij een STI, RB25 bij RB26 ...
     if year:
         ys = [int(y) for y in re.findall(r"\b((?:19|20)\d\d)\b", t)]
         if ys:
@@ -233,17 +479,76 @@ def pick_segments(scores, cyl):
     return out
 
 
-def high_fill_pick(cands, top, n=HIGH_MAX):
-    """Aanvulstukken voor het hoge toerengebied: lange trekken (>= HIGH_MIN_SPAN rpm) die minstens HIGH_GAP rpm
-    hoger eindigen dan het hoogste Acc-stuk tot nu toe, met genoeg bruikbare cycli. Hoogste eerst."""
+def usable_span(c):
+    """(laag, hoog) toerental dat de BRUIKBARE cycli van een knipsel dekken (ronde 9, 1.12C: de Hellcat-trek liep tot
+    6627 rpm, de bruikbare granules maar tot 5902). Zonder die info: het bereik van de curve."""
+    u = c.get("usable_info") or {}
+    ends = sorted(float(v) for v in (c.get("rpm_start"), c.get("rpm_end")) if v)
+    lo = u.get("lo") or (ends[0] if ends else None)
+    hi = u.get("hi") or (ends[-1] if ends else None)
+    return (float(lo) if lo else None), (float(hi) if hi else None)
+
+
+def fill_gain(top, target):
+    """Hoeveel hoger een aanvulstuk minstens moet reiken: HIGH_GAP zonder doel; met een doel (MaxRPM/begrenzer) de
+    helft van wat ontbreekt, tussen 150 en HIGH_GAP rpm (Hellcat: 5902 van ~6200 -> 150)."""
+    if not target:
+        return HIGH_GAP
+    return max(150.0, min(float(HIGH_GAP), (float(target) - float(top)) * 0.5))
+
+
+def high_fill_pick(cands, top, n=HIGH_MAX, target=None):
+    """Aanvulstukken voor het hoge toerengebied: lange trekken (>= HIGH_MIN_SPAN rpm) waarvan de bruikbare cycli
+    hoger reiken dan wat Acc nu dekt (zie fill_gain), met genoeg bruikbare cycli. Hoogste eerst."""
+    need = float(top) + fill_gain(top, target)
     ok = [c for c in cands if c.get("rpm_start") and c.get("rpm_end") and (c.get("usable") or 0) >= MIN_USABLE
-          and c["rpm_end"] >= top + HIGH_GAP and c["rpm_end"] - c["rpm_start"] >= HIGH_MIN_SPAN]
+          and (usable_span(c)[1] or 0) >= need and abs(c["rpm_end"] - c["rpm_start"]) >= HIGH_MIN_SPAN]
     out = []
-    for c in sorted(ok, key=lambda c: (-round(c["rpm_end"], -2), -(c.get("usable") or 0))):
+    for c in sorted(ok, key=lambda c: (-round(usable_span(c)[1], -2), -(c.get("usable") or 0))):
         if not any(overlaps(c, o) for o in out):
             out.append(c)
         if len(out) >= n:
             break
+    return out
+
+
+def dec_cover(cs):
+    """(laag, hoog) toerental dat de bruikbare cycli van alle Dec-stukken samen dekken."""
+    spans = [usable_span(c) for c in cs]
+    los = [s[0] for s in spans if s[0]]
+    his = [s[1] for s in spans if s[1]]
+    return (min(los) if los else None), (max(his) if his else None)
+
+
+def dec_needs_fill(cs, target):
+    """Ronde 9 (1.12D): gas los dekt te weinig (Hellcat: 4215 -> 3075 rpm, 32 cycli)? Te laag (hoogste bruikbare cyclus
+    meer dan DEC_HIGH_MARGIN onder het doel) of te smal (minder dan DEC_MIN_SPAN rpm)."""
+    lo, hi = dec_cover(cs)
+    if not lo or not hi:
+        return True
+    return (hi - lo) < DEC_MIN_SPAN or bool(target and hi < float(target) - DEC_HIGH_MARGIN)
+
+
+def dec_fill_pick(cands, have, n=DEC_MAX):
+    """Dec-aanvulstukken: genoeg bruikbare cycli en minstens DEC_GAP rpm verder dan wat Dec al dekt (boven of onder);
+    het stuk dat het meeste bereik toevoegt eerst."""
+    lo, hi = dec_cover(have)
+    out, cur = [], [lo, hi]
+    for _ in range(n):
+        best = None
+        for c in cands:
+            if (c.get("usable") or 0) < MIN_USABLE or any(overlaps(c, o) for o in have + out):
+                continue
+            clo, chi = usable_span(c)
+            if not clo or not chi:
+                continue
+            add = max(0.0, chi - (cur[1] or 0)) + max(0.0, (cur[0] or chi) - clo)
+            if (cur[1] is None or chi >= cur[1] + DEC_GAP or clo <= (cur[0] or 0) - DEC_GAP) and (best is None or add > best[0]):
+                best = (add, c, clo, chi)
+        if not best:
+            break
+        out.append(best[1])
+        cur = [min(v for v in (cur[0], best[2]) if v), max(v for v in (cur[1], best[3]) if v)]
     return out
 
 
@@ -309,7 +614,8 @@ def ai_car(ask, info, wish):
     sys_ = ("You identify real cars behind Forza Horizon 6 car codes for finding engine sound recordings. "
             "Answer ONLY with JSON: {\"model\": real make + model + generation/trim, \"engine\": engine code and "
             "type (e.g. '2JZ-GTE inline-6 twin-turbo'), \"cylinders\": number, \"aspiration\": one of "
-            "na/turbo/biturbo/supercharged/electric, \"queries\": [3 YouTube search strings for a STOCK car: make, "
+            "na/turbo/biturbo/supercharged/electric, \"redline_rpm\": stock rev limiter in rpm (number, null if "
+            "unsure), \"queries\": [3 YouTube search strings for a STOCK car: make, "
             "model, engine, and words like exhaust, acceleration, onboard, cold start], \"avoid\": [words that mark "
             "tuned or wrong videos]}. The bank names and burble/backfire presets hint at layout and origin; "
             "a bank name like I6TC = inline-6 turbo, V8NM = V8 naturally aspirated, RST = recorded sound. "
@@ -325,20 +631,27 @@ def ai_car(ask, info, wish):
     return j
 
 
-def ai_rank(ask, model, results, wish):
+def ai_rank(ask, model, results, wish, engine="", trim=""):
+    """AI-oordeel per video: {id: (score 0-10, waarom, zelfde motor True/False/None)}."""
     sys_ = ("You judge YouTube videos as source material for a STOCK engine sound mod of the given car. Answer ONLY "
-            "with JSON: {\"ranked\": [{\"id\": video id, \"score\": 0-10, \"why\": short}]}. High: the right car, "
-            "stock or near-stock exhaust, clear engine sound, acceleration/onboard/revving/cold start, little talking "
-            "or music. Low: other car, heavily tuned (big hp numbers, straight pipe, swaps), games, compilations, "
-            "music.")
+            "with JSON: {\"ranked\": [{\"id\": video id, \"score\": 0-10, \"same_engine\": true/false/null, \"why\": "
+            "short}]}. High: the right car, stock or near-stock exhaust, clear engine sound, acceleration/onboard/"
+            "revving/cold start, little talking or music. Low: other car, heavily tuned (big hp numbers, straight pipe, "
+            "swaps), aftermarket exhausts (Akrapovic, race exhaust, ...) unless the wish asks for raw/loud, games, "
+            "compilations, music. same_engine: false when the title shows another version or engine of the same model "
+            "line (e.g. Skyline GT-T/RB25 for a GT-R/RB26, WRX for a WRX STI, Mustang EcoBoost/GT350 for a Mustang GT), "
+            "true when it is clearly the same, null when the title does not say.")
     lst = [{"id": r["id"], "title": r.get("title"), "channel": r.get("channel"), "minutes": round((r.get("dur") or 0) / 60, 1)}
            for r in results[:15]]
-    j = llm_json(ask, sys_, json.dumps({"car": model, "wish": wish, "videos": lst}, ensure_ascii=False))
+    j = llm_json(ask, sys_, json.dumps({"car": model, "engine": engine or None, "version": trim or None, "wish": wish,
+                                        "videos": lst}, ensure_ascii=False))
     out = {}
     for x in (j or {}).get("ranked") or []:
         if isinstance(x, dict) and x.get("id"):
             try:
-                out[str(x["id"])] = (max(0.0, min(10.0, float(x.get("score")))), str(x.get("why") or "")[:160])
+                same = x.get("same_engine")
+                out[str(x["id"])] = (max(0.0, min(10.0, float(x.get("score")))), str(x.get("why") or "")[:160],
+                                     same if isinstance(same, bool) else None)
             except (TypeError, ValueError):
                 pass
     return out
@@ -349,7 +662,7 @@ def ai_summary(ask, facts):
             "{\"nl\": 2-4 Dutch sentences, \"en\": the same in English}. Mention the recording used, what is good and "
             "the weak point (rpm range or loops corrected), and that installing is one click in FH6 Audio → Install. "
             "Use ONLY the facts given: no horsepower, exhaust brands, history, sound character or numbers that are "
-            "not in the facts. When unsure, leave it out.")
+            "not in the facts. When unsure, leave it out. If 'warnings' are given, mention them.")
     raw = json.dumps(facts, ensure_ascii=False)
     j = llm_json(ask, sys_, raw[:6000])
     if not isinstance(j, dict) or not j.get("nl"):
@@ -380,14 +693,74 @@ def template_summary(f):
           + (f"Dec: {dec['n']}/{dec['of']} ({dec['lo']}-{dec['hi']} rpm). " if dec else "")
           + (f"Hoog bereik aangevuld met {len(hf['added'])} lange trek(ken) (eerst tot {hf['top_before']} rpm). "
              if (hf := f.get("high_fill") or {}).get("added") else "")
+          + (f"Gas los aangevuld met {len(df['added'])} stuk(ken). " if (df := f.get("dec_fill") or {}).get("added") else "")
+          + (rng.get("nl", "") + " " if (rng := f.get("range") or {}) else "")
+          + (lv.get("nl", "") + " " if (lv := f.get("levels") or {}) else "")
           + "Installeren: FH6 Audio → Installeren (met back-up, game dicht).")
     en = (f"Built for {f['car']} from '{f['acc_title']}'. "
           + (f"Acc: {acc['n']}/{acc['of']} granules usable ({acc['lo']}-{acc['hi']} rpm). " if acc else "")
           + (f"Dec: {dec['n']}/{dec['of']} ({dec['lo']}-{dec['hi']} rpm). " if dec else "")
           + (f"High range filled with {len(hf['added'])} long pull(s) (was up to {hf['top_before']} rpm). "
              if hf.get("added") else "")
+          + (f"Lift-off filled with {len(df['added'])} piece(s). " if df.get("added") else "")
+          + (rng.get("en", "") + " " if rng else "")
+          + (lv.get("en", "") + " " if lv else "")
           + "Install: FH6 Audio → Install (with backup, game closed).")
-    return {"nl": nl, "en": en}
+    return with_warnings({"nl": nl, "en": en}, f.get("warnings"))
+
+
+def race_levels(banks, parts, mode="auto"):
+    """Ronde 9 (1.10): op welke uitlaat-upgrades het eigen geluid komt. Stock/Street/Sport altijd; Race bij 'yes', of
+    bij 'auto' als de Race-uitlaat dezelfde bank als Stock gebruikt of alleen het originele (versleutelde) gamegeluid
+    heeft. Een leesbare racebank in mediapc (RST-pack of een eigen mod) blijft bij 'auto' staan. Geeft (levels, info)."""
+    race = banks.get("Exhaust_Race") or ""
+    part = next((p for p in parts if p.get("name") == race), None)
+    readable = bool(part and "mediapc" in (part.get("zip") or {}))
+    inc = mode == "yes" or (mode == "auto" and bool(race) and (race == banks.get("Exhaust_Stock") or not readable))
+    levels = list(LEVELS) + (["Race"] if inc else [])
+    info = {"built": levels, "race": race or None, "race_kept": bool(race) and not inc, "race_readable": readable}
+    if inc:
+        info["nl"] = "Eigen geluid op alle uitlaten: Stock, Street, Sport en Race."
+        info["en"] = "Own sound on every exhaust: Stock, Street, Sport and Race."
+    elif race:
+        why_nl = "racebank in mediapc, bv. RST" if readable and mode == "auto" else "zo gekozen"
+        why_en = "race bank in mediapc, e.g. RST" if readable and mode == "auto" else "as chosen"
+        info["nl"] = (f"Eigen geluid op de Stock-, Street- en Sport-uitlaat; de Race-uitlaat houdt {race} ({why_nl}). "
+                      "Kies in de game geen Race-uitlaat om je mod te horen.")
+        info["en"] = (f"Own sound on the Stock, Street and Sport exhaust; the Race exhaust keeps {race} ({why_en}). "
+                      "Do not pick the Race exhaust in the game to hear your mod.")
+    else:
+        info["nl"] = "Eigen geluid op de Stock-, Street- en Sport-uitlaat."
+        info["en"] = "Own sound on the Stock, Street and Sport exhaust."
+    return levels, info
+
+
+def with_warnings(summary, warnings):
+    """Ronde 9: waarschuwingen (andere uitvoering, aftermarket-uitlaat) altijd in de samenvatting, ook als de AI
+    die schreef."""
+    out = dict(summary)
+    for w in warnings or []:
+        for k in ("nl", "en"):
+            if w.get(k) and w[k] not in out.get(k, ""):
+                out[k] = (out.get(k, "") + (" Let op: " if k == "nl" else " Note: ") + w[k]).strip()
+    return out
+
+
+def range_note(acc_hi, target, src):
+    """'Acc tot 5860 van ~6500 rpm (MaxRPM game-bank)' (ronde 9, 1.3)."""
+    if not acc_hi:
+        return None
+    if not target:
+        return {"nl": f"Acc tot {round(acc_hi)} rpm (doeltoerental onbekend).",
+                "en": f"Acc up to {round(acc_hi)} rpm (target rpm unknown).", "acc_hi": round(acc_hi), "target": None}
+    src_nl = {"bank": "MaxRPM van de game-bank", "ai": "begrenzer volgens de AI"}.get(src, src or "")
+    src_en = {"bank": "MaxRPM of the game bank", "ai": "rev limiter according to the AI"}.get(src, src or "")
+    short = target - acc_hi > HIGH_MARGIN
+    return {"nl": f"Acc tot {round(acc_hi)} van ~{round(target)} rpm ({src_nl})"
+                  + ("; daarboven maakt de build de loops uit het hoogste stuk (hoger afgespeeld)." if short else "."),
+            "en": f"Acc up to {round(acc_hi)} of ~{round(target)} rpm ({src_en})"
+                  + ("; above that the build makes the loops from the highest piece (played higher)." if short else "."),
+            "acc_hi": round(acc_hi), "target": round(target), "src": src, "short": bool(short)}
 
 
 class Stop(Exception):
@@ -494,6 +867,13 @@ def register(app, C):
             j["cleaned"] = {"voice": d.get("voice"), "denoise": d.get("denoise"), "files": len(paths)}
             return {k: mp.get(v, v) for k, v in files.items()}
 
+        def warn(nl, en):
+            """Ronde 9: iets wat de gebruiker moet weten voor hij installeert (resultaat + samenvatting)."""
+            w = {"nl": nl, "en": en}
+            if w not in j["warnings"]:
+                j["warnings"].append(w)
+                step(j["step"] or "auto", "let op: " + nl, "note: " + en)
+
         try:
             from plugins.fh6_cars import MAKES
             code = j["code"]
@@ -529,8 +909,34 @@ def register(app, C):
                         "cyl": cyl, "banks": banks, "queries": queries}
             sname = model if aic.get("model") else simplify_name(name)   # zoeknaam zonder trimcode (RZHE e.d.)
             engine_type = "diesel" if str(car.get("fuel") or "").upper().startswith("D") else "petrol"
-            step("auto", f"{model} · {cyl} cilinders · zoekt: " + " | ".join(queries),
-                 f"{model} · {cyl} cylinders · searching: " + " | ".join(queries), done=True)
+            # ronde 9: welke uitvoering/motor (1.1), origineel of rauw (1.2), doeltoerental (1.3)
+            trim = trim_context(name, model if aic.get("model") else "", j["wish"], j["car"]["engine"])
+            stock = stock_wanted(j["wish"])
+            j["car"].update(version=(trim or {}).get("label") or None, stock=stock)
+            target, target_src = None, None
+            try:
+                er = fn("/api/cars/{code}/engine-rpm", "GET")(code)
+                if 2500 <= float(er.get("max") or 0) <= 16000:
+                    target, target_src = float(er["max"]), "bank"
+                    j["car"]["bank_rpm"] = [er.get("min"), er.get("max")]
+            except HTTPException:
+                pass
+            try:
+                red = float(aic.get("redline_rpm") or 0)
+            except (TypeError, ValueError):
+                red = 0.0
+            if 2500 <= red <= 12000:
+                j["car"]["redline_ai"] = round(red)
+                if not target or red < target - 500:   # generieke bank tot 8000, echte begrenzer 6200: die telt
+                    target, target_src = red, "ai"
+            j["car"]["target_rpm"], j["car"]["target_src"] = (round(target) if target else None), target_src
+            step("auto", f"{model} · {cyl} cilinders"
+                 + (f" · uitvoering {trim['label']}" if trim else "")
+                 + (f" · doel {round(target)} rpm" if target else "") + " · zoekt: " + " | ".join(queries),
+                 f"{model} · {cyl} cylinders"
+                 + (f" · version {trim['label']}" if trim else "")
+                 + (f" · target {round(target)} rpm" if target else "") + " · searching: " + " | ".join(queries),
+                 done=True)
 
             yt = fn("/api/youtube/search", "GET")
             fetch, score = fn("/api/youtube/fetch"), fn("/api/recsearch/score")
@@ -577,7 +983,7 @@ def register(app, C):
                                 results.append(r)
 
                 search(queries)
-                if not any(title_score(r, mw, j["wish"], year) >= 3 for r in results):
+                if not any(title_score(r, mw, j["wish"], year, trim, stock) >= 3 for r in results):
                     fb = fallback_queries(make, name, model)
                     step("zoeken", "niets bruikbaars gevonden, eenvoudiger zoeken: " + " | ".join(fb),
                          "nothing usable found, simpler search: " + " | ".join(fb))
@@ -587,16 +993,38 @@ def register(app, C):
                     raise HTTPException(404, "geen bruikbare video's gevonden (1-15 min), ook niet met eenvoudiger "
                                              "zoektermen: geef bij 'wens' de gangbare naam (bv. 'Supra MK4 A80 2JZ-GTE')")
                 for r in results:
-                    r["rule"] = title_score(r, mw, j["wish"], year)
+                    r["rule"] = title_score(r, mw, j["wish"], year, trim, stock)
+                    r["aftermarket"] = aftermarket_hits(r.get("title"))
+                    r["version"] = trim_conflict(r.get("title"), trim)[1]
+                    # zonder de aftermarket-straf: voor 'laatste redmiddel' (1.2)
+                    r["rule_free"] = title_score(r, mw, j["wish"], year, trim, False) if r["aftermarket"] else r["rule"]
                 results.sort(key=lambda r: -r["rule"])
-                ranked = try_ai("titels", ai_rank, model, results[:15], j["wish"]) or {}
+                ranked = try_ai("titels", ai_rank, model, results[:15], j["wish"], j["car"]["engine"],
+                                (trim or {}).get("label") or "") or {}
                 for r in results:
                     a = ranked.get(r["id"])
-                    r["ai"], r["why"] = (a if a else (None, ""))
+                    r["ai"], r["why"], same = (a if a else (None, "", None))
                     r["total"] = r["rule"] if r["ai"] is None else 0.4 * r["rule"] + 0.6 * r["ai"]
+                    r["total_free"] = r["rule_free"] if r["ai"] is None else 0.4 * r["rule_free"] + 0.6 * r["ai"]
+                    if same is False:   # AI: andere motor/uitvoering (1.1)
+                        r["version"] = r["version"] or "andere motor of uitvoering volgens de AI"
+                        r["total"] = r["total_free"] = min(r["total"], 1.5)
+                    if stock and r["aftermarket"]:   # origineel gewenst: aftermarket alleen als laatste redmiddel
+                        r["total"] = min(r["total"], 2.9)
                 results.sort(key=lambda r: -r["total"])
-                pick = [r for r in results if r["total"] >= 3][:j["max_videos"]] or results[:1]
-                j["videos"] = [{k: r.get(k) for k in ("id", "title", "channel", "dur", "rule", "ai", "why", "total")}
+                pick = [r for r in results if r["total"] >= 3][:j["max_videos"]]
+                if not pick:
+                    last = sorted([r for r in results if r["aftermarket"] and not r["version"] and r["total_free"] >= 3],
+                                  key=lambda r: -r["total_free"])
+                    pick = last[:1] or results[:1]
+                for r in pick:
+                    if r["version"]:
+                        warn(f"video '{(r.get('title') or '')[:70]}' lijkt een andere uitvoering ({r['version']}): "
+                             "er was niets beters; controleer het geluid voor je installeert",
+                             f"video '{(r.get('title') or '')[:70]}' looks like another version "
+                             f"({version_en(r['version'])}): nothing better was found; check the sound before installing")
+                j["videos"] = [{k: r.get(k) for k in ("id", "title", "channel", "dur", "rule", "ai", "why", "total",
+                                                      "aftermarket", "version")}
                                for r in results[:10]]
                 step("zoeken", f"{len(results)} video's, gekozen: " + " | ".join((r.get('title') or '')[:50] for r in pick),
                      f"{len(results)} videos, picked: " + " | ".join((r.get('title') or '')[:50] for r in pick), done=True)
@@ -658,52 +1086,81 @@ def register(app, C):
                                 extras.insert(0, a)
                             break
                 chosen[role] = {"main": main, "extra": extras[:MAX_EXTRA]}   # rustige optrekker (AccLow) eerst
-            if j["opts"]["high_fill"]:
-                acc_all = [chosen["Acc"]["main"]] + chosen["Acc"]["extra"]
-                top = max(float(c["rpm_end"] or 0) for c in acc_all)
-                hi_cands = []
-                for hq in (f"{sname} dyno pull", f"{sname} autobahn"):
+            fetched = {}   # aanvulvideo's (pad -> score + titel), gedeeld tussen hoog bereik en gas los
+
+            def fill_cands(qs, role, what_nl, what_en, accept):
+                """Extra opnames voor een rol (hoog bereik: Acc, gas los: Dec): per zoekopdracht de 2 beste titels
+                ophalen, scoren en hun beste stukken van die rol analyseren; stopt zodra accept(kandidaten) iets geeft.
+                Aftermarket telt bij 'origineel' niet mee (titelscore), een andere uitvoering ook niet (1.1/1.2)."""
+                out = []
+                known = {s_["path"] for s_ in scores}
+                for q in qs:
                     try:
-                        res = [r for r in (yt(q=hq, n=8).get("results") or [])
+                        res = [r for r in (yt(q=q, n=8).get("results") or [])
                                if not r.get("dur") or MIN_DUR <= r["dur"] <= MAX_DUR]
                     except HTTPException as e:
-                        step("knippen", f"hoog bereik zoeken mislukt: {e.detail}", f"high range search failed: {e.detail}")
+                        step("knippen", f"{what_nl} zoeken mislukt: {e.detail}", f"{what_en} search failed: {e.detail}")
                         continue
                     for r in res:
-                        r["rule"] = title_score(r, mw, j["wish"], year)
-                    known = {s_["path"] for s_ in scores}
+                        r["rule"] = title_score(r, mw, j["wish"], year, trim, stock)
                     for r in [r for r in sorted(res, key=lambda r: -r["rule"]) if r["rule"] >= 3][:2]:
                         try:
                             got = fetch({"id": r["id"]})
                             if got["path"] in known:
                                 continue
-                            sc_ = score({"path": got["path"], "cyl": cyl, "engine": engine_type})
+                            sc_ = fetched[got["path"]]["res"] if got["path"] in fetched else \
+                                score({"path": got["path"], "cyl": cyl, "engine": engine_type})
                         except HTTPException:
                             continue
                         known.add(got["path"])
-                        for c in pick_segments([{"path": got["path"], "res": sc_, "title": got.get("title") or r.get("title"),
-                                                 "total": r["rule"]}], cyl)["Acc"][:3]:
-                            try:
-                                hi_cands.append({**analyse(c), "url": got.get("url"), "channel": got.get("channel")})
-                            except HTTPException:
-                                continue
-                    if high_fill_pick(hi_cands, top):
+                        fetched[got["path"]] = {"res": sc_, "title": got.get("title") or r.get("title"), "rule": r["rule"],
+                                                "url": got.get("url"), "channel": got.get("channel"), "query": q}
+                        out += fill_from(got["path"], role)
+                    if accept(out):
                         break
-                fill = high_fill_pick(hi_cands, top)
+                return out
+
+            def fill_from(path, role):
+                f_ = fetched[path]
+                outc = []
+                for c in pick_segments([{"path": path, "res": f_["res"], "title": f_["title"], "total": f_["rule"]}],
+                                       cyl)[role][:3]:
+                    try:
+                        outc.append({**analyse(c), "url": f_["url"], "channel": f_["channel"], "query": f_["query"]})
+                    except HTTPException:
+                        continue
+                return outc
+
+            def keep_raw(cs, query):
+                for c in cs:
+                    if c.get("url") and not any(x["path"] == c["path"] for x in j.get("fill_raw") or []):
+                        j.setdefault("fill_raw", []).append({"path": c["path"], "title": c.get("title"),
+                                                            "url": c.get("url"), "channel": c.get("channel"),
+                                                            "query": query})
+
+            acc_all = [chosen["Acc"]["main"]] + chosen["Acc"]["extra"]
+            top = max(usable_span(c)[1] or 0 for c in acc_all)   # bruikbare cycli, niet het rpm-einde (1.12C)
+            of_nl = f" van ~{round(target)}" if target else ""
+            if j["opts"]["high_fill"] and target and top >= target - HIGH_MARGIN:
+                j["high_fill"] = {"top_before": round(top), "added": [], "target": round(target), "not_needed": True}
+                step("knippen", f"hoog bereik: Acc tot {round(top)}{of_nl} rpm, aanvullen niet nodig",
+                     f"high range: Acc up to {round(top)}{of_nl.replace(' van', ' of')} rpm, no fill needed")
+            elif j["opts"]["high_fill"]:
+                hi_cands = fill_cands([f"{sname} dyno pull", f"{sname} autobahn"], "Acc", "hoog bereik", "high range",
+                                      lambda cs: high_fill_pick(cs, top, target=target))
+                fill = high_fill_pick(hi_cands, top, target=target)
                 chosen["Acc"]["extra"] += fill
-                j["high_fill"] = {"top_before": round(top), "added": [
+                j["high_fill"] = {"top_before": round(top), "target": round(target) if target else None, "added": [
                     {"title": c.get("title"), "rpm": [round(c["rpm_start"]), round(c["rpm_end"])], "usable": c["usable"],
-                     "url": c.get("url")} for c in fill]}
-                for c in fill:
-                    if c.get("url"):
-                        j.setdefault("fill_raw", []).append({"path": c["path"], "title": c.get("title"), "url": c.get("url"),
-                                                            "channel": c.get("channel")})
-                step("knippen", (f"hoog bereik: Acc tot {round(top)} rpm, aangevuld met {len(fill)} lange trek(ken) tot "
-                                 f"{max([round(c['rpm_end']) for c in fill] or [round(top)])} rpm") if fill
-                     else f"hoog bereik: Acc tot {round(top)} rpm, geen betere lange trek gevonden",
-                     (f"high range: Acc up to {round(top)} rpm, filled with {len(fill)} long pull(s) up to "
-                      f"{max([round(c['rpm_end']) for c in fill] or [round(top)])} rpm") if fill
-                     else f"high range: Acc up to {round(top)} rpm, no better long pull found")
+                     "usable_hi": round(usable_span(c)[1]), "url": c.get("url")} for c in fill]}
+                keep_raw(fill, "hoog bereik")
+                up_to = max([round(usable_span(c)[1]) for c in fill] or [round(top)])
+                step("knippen", (f"hoog bereik: Acc tot {round(top)}{of_nl} rpm, aangevuld met {len(fill)} lange "
+                                 f"trek(ken) tot {up_to} rpm") if fill
+                     else f"hoog bereik: Acc tot {round(top)}{of_nl} rpm, geen betere lange trek gevonden",
+                     (f"high range: Acc up to {round(top)}{of_nl.replace(' van', ' of')} rpm, filled with {len(fill)} "
+                      f"long pull(s) up to {up_to} rpm") if fill
+                     else f"high range: Acc up to {round(top)}{of_nl.replace(' van', ' of')} rpm, no better long pull found")
             if j["opts"]["spectacle"] and len(chosen["Dec"]["extra"]) >= 1:
                 pool = [chosen["Dec"]["main"]] + [e for e in chosen["Dec"]["extra"] if (e.get("usable") or 0) >= MIN_USABLE]
                 pk = try_ai("gas los", ai_pick, "dec", model, pool) if len(pool) > 1 else None
@@ -714,8 +1171,35 @@ def register(app, C):
                 if pk:
                     j["choices"]["Dec"] = pk[1]
 
+            # gas los aanvullen (1.12D): dekt Dec te weinig toerental, dan "downshift" / "lift off overrun" erbij
+            dec_all = [chosen["Dec"]["main"]] + chosen["Dec"]["extra"]
+            d_lo, d_hi = dec_cover(dec_all)
+            goal = target or top
+            if j["opts"]["dec_fill"] and not dec_needs_fill(dec_all, goal):
+                j["dec_fill"] = {"range_before": [round(d_lo), round(d_hi)], "added": [], "not_needed": True}
+            elif j["opts"]["dec_fill"]:
+                pool = [c for p_ in list(fetched) for c in fill_from(p_, "Dec")]   # al opgehaalde aanvulvideo's eerst
+                if not dec_fill_pick(pool, dec_all):
+                    pool += fill_cands([f"{sname} downshift", f"{sname} lift off overrun"], "Dec", "gas los", "lift-off",
+                                       lambda cs: dec_fill_pick(cs, dec_all))
+                dfill = dec_fill_pick(pool, dec_all)
+                chosen["Dec"]["extra"] += dfill
+                keep_raw(dfill, "gas los aanvullen")
+                n_lo, n_hi = dec_cover(dec_all + dfill)
+                j["dec_fill"] = {"range_before": [round(d_lo or 0), round(d_hi or 0)],
+                                 "range_after": [round(n_lo or 0), round(n_hi or 0)], "added": [
+                                     {"title": c.get("title"), "rpm": [round(usable_span(c)[0]), round(usable_span(c)[1])],
+                                      "usable": c["usable"], "url": c.get("url")} for c in dfill]}
+                step("knippen", (f"gas los: {round(d_hi or 0)}→{round(d_lo or 0)} rpm, aangevuld met {len(dfill)} stuk(ken): "
+                                 f"nu {round(n_hi or 0)}→{round(n_lo or 0)} rpm") if dfill
+                     else f"gas los: {round(d_hi or 0)}→{round(d_lo or 0)} rpm, geen beter stuk gevonden",
+                     (f"lift-off: {round(d_hi or 0)}→{round(d_lo or 0)} rpm, filled with {len(dfill)} piece(s): "
+                      f"now {round(n_hi or 0)}→{round(n_lo or 0)} rpm") if dfill
+                     else f"lift-off: {round(d_hi or 0)}→{round(d_lo or 0)} rpm, no better piece found")
+
             # cold start: aparte zoekopdracht, het hoge koude stationair als idle
             idle_cands = list(cands["Idle"][:4])
+            first_try = []   # 1.5: eerst het stuk direct na de startpiek van elke cold start-video
             if j["opts"]["cold_start"]:
                 cold = []
                 cq = f"{sname} cold start"
@@ -725,8 +1209,8 @@ def register(app, C):
                 except HTTPException as e:
                     res = []
                     step("knippen", f"cold start zoeken mislukt: {e.detail}", f"cold start search failed: {e.detail}")
-                for r in res:
-                    r["rule"] = title_score({**r, "dur": None}, mw, j["wish"], year)
+                for r in res:   # bij 'origineel' vallen aftermarket-uitlaten (race exhaust ...) hier af (1.2)
+                    r["rule"] = title_score({**r, "dur": None}, mw, j["wish"], year, trim, stock)
                 res = [r for r in sorted(res, key=lambda r: -r["rule"]) if r["rule"] >= 4]
                 for r in res[:2]:
                     try:
@@ -734,10 +1218,12 @@ def register(app, C):
                         sc_ = score({"path": got["path"], "cyl": cyl, "engine": engine_type})
                     except HTTPException:
                         continue
-                    cold += pick_segments([{"path": got["path"], "res": sc_, "title": got.get("title") or r.get("title"),
+                    title_ = got.get("title") or r.get("title")
+                    first_try.append({"path": got["path"], "start": 0.0, "end": None, "title": title_, "cold": True,
+                                      "after_start": True})
+                    cold += pick_segments([{"path": got["path"], "res": sc_, "title": title_,
                                             "total": r["rule"], "cold": True}], cyl)["Idle"][:3]
-                    j["cold_videos"].append({"title": got.get("title") or r.get("title"), "channel": got.get("channel"),
-                                             "url": got.get("url")})
+                    j["cold_videos"].append({"title": title_, "channel": got.get("channel"), "url": got.get("url")})
                     if cold:
                         break
                 step("knippen", f"cold start: {len(cold)} stuk(ken) uit '{cq}'", f"cold start: {len(cold)} piece(s) from '{cq}'")
@@ -746,15 +1232,20 @@ def register(app, C):
             best_loop = fn("/api/audio/best-idle-loop")
             pk = try_ai("idle", ai_pick, "idle", model, idle_cands[:6]) if len(idle_cands) > 1 else None
             first, why = (idle_cands[pk[0]], "AI: " + pk[1]) if pk else rule_pick_idle(idle_cands)
-            order = ([first] if first else []) + [c for c in idle_cands if c is not first]
-            for c in order[:4]:
+            order = first_try + ([first] if first else []) + [c for c in idle_cands if c is not first]
+            for c in order[:4 + len(first_try)]:
                 try:
-                    b = best_loop({"path": c["path"], "start": c["start"], "end": c["end"], "cyl": cyl, "engine": engine_type})
+                    body_ = {"path": c["path"], "start": c["start"], "end": c["end"], "cyl": cyl, "engine": engine_type}
+                    if c.get("after_start"):
+                        body_["after_start"] = True
+                    b = best_loop(body_)
                     rpm = int(b.get("rpm_median") or c.get("rpm") or 850)
                     idle = {"path": c["path"], "start": b["start"], "end": b["end"], "measured_rpm": rpm,
-                            "rpm": COLD_IDLE_RPM if rpm > COLD_HIGH else rpm, "title": c.get("title"),
-                            "cold": bool(c.get("cold"))}
-                    j["choices"]["Idle"] = why if c is first else "volgende kandidaat (beste loop mislukte)"
+                            "rpm": j["opts"]["idle_rpm"] or (COLD_IDLE_RPM if rpm > COLD_HIGH else rpm),
+                            "title": c.get("title"), "cold": bool(c.get("cold")),
+                            "after_start": bool(c.get("after_start") and b.get("after_start"))}
+                    j["choices"]["Idle"] = ("stuk direct na de startpiek (koude start)" if c.get("after_start")
+                                            else why if c is first else "volgende kandidaat (beste loop mislukte)")
                     break
                 except HTTPException:
                     continue
@@ -794,7 +1285,29 @@ def register(app, C):
                          for r in ("Acc", "Dec")}
             if idle:
                 j["cuts"]["Idle"] = {"title": idle["title"], "start": idle["start"], "end": idle["end"], "rpm": idle["rpm"],
-                                     "measured_rpm": idle["measured_rpm"], "cold": idle["cold"], "gain": j["opts"]["idle_gain"]}
+                                     "measured_rpm": idle["measured_rpm"], "cold": idle["cold"], "gain": j["opts"]["idle_gain"],
+                                     "after_start": idle.get("after_start")}
+            # ronde 9: wat gebruikt wordt met een aftermarket-uitlaat of van een andere uitvoering, altijd melden (1.1/1.2)
+            used = {}
+            for role in ("Acc", "Dec"):
+                for c in [chosen[role]["main"]] + chosen[role]["extra"]:
+                    used.setdefault(c.get("title") or "", []).append(role)
+            if idle:
+                used.setdefault(idle.get("title") or "", []).append("Idle")
+            for title_, roles_ in used.items():
+                roles_ = sorted(set(roles_), key=["Acc", "Dec", "Idle"].index)
+                am = aftermarket_hits(title_)
+                if am:
+                    warn(f"aftermarket-uitlaat ({', '.join(am)}) in '{title_[:70]}', gebruikt voor {'/'.join(roles_)}: "
+                         + ("klinkt luider en ruwer dan origineel; er was geen bruikbare stock-opname" if stock
+                            else "zoals gevraagd (rauw/luid)"),
+                         f"aftermarket exhaust ({', '.join(am)}) in '{title_[:70]}', used for {'/'.join(roles_)}: "
+                         + ("sounds louder and rougher than stock; no usable stock recording was found" if stock
+                            else "as asked (raw/loud)"))
+                ver = trim_conflict(title_, trim)[1]
+                if ver:
+                    warn(f"'{title_[:70]}' ({'/'.join(roles_)}) lijkt een andere uitvoering ({ver})",
+                         f"'{title_[:70]}' ({'/'.join(roles_)}) looks like another version ({version_en(ver)})")
             step("knippen", "Acc {a[rpm][0]}→{a[rpm][1]} rpm ({a[usable]} cycli) · Dec {d[rpm][0]}→{d[rpm][1]} ({d[usable]})"
                  .format(a=j["cuts"]["Acc"], d=j["cuts"]["Dec"]) + (f" · Idle {idle['rpm']} rpm" if idle else " · geen idle"),
                  "Acc {a[rpm][0]}→{a[rpm][1]} rpm ({a[usable]} cycles) · Dec {d[rpm][0]}→{d[rpm][1]} ({d[usable]})"
@@ -831,12 +1344,13 @@ def register(app, C):
                     "title": s["title"], "channel": s["channel"], "query": queries[0]} for s in scores]
             for f_ in j.get("fill_raw") or []:
                 raw.append({"path": f_["path"], "label": (f_["title"] or "")[:60], "kind": "youtube", "url": f_["url"],
-                            "title": f_["title"], "channel": f_.get("channel"), "query": "hoog bereik"})
+                            "title": f_["title"], "channel": f_.get("channel"), "query": f_.get("query") or "hoog bereik"})
             if idle and idle.get("cold"):
                 raw.append({"path": idle["path"], "label": (idle["title"] or "")[:60], "kind": "youtube",
                             "title": idle["title"], "query": "cold start"})
+            levels, j["levels"] = race_levels(banks, car.get("parts") or [], j["opts"]["race"])
             body = {"name": code, "part": "Exh", "vehicle": code, "cyl": cyl, "peak_db": -3, "ingame": True,
-                    "reference_id": ref_id, "levels": LEVELS, "sources": sources, "own_copy": True,
+                    "reference_id": ref_id, "levels": levels, "sources": sources, "own_copy": True,
                     "parts": [{"part": "Eng", "sources": json.loads(json.dumps(sources))},
                               {"part": "Int", "sources": json.loads(json.dumps(sources))}],
                     "raw": raw}
@@ -847,6 +1361,8 @@ def register(app, C):
                 body["spectacle"] = "dec"
             if j.get("cleaned"):
                 body["ai_clean"] = j["cleaned"]
+            if j.get("from_build"):   # Bewaarde mods: als nieuwe versie onder de oorspronkelijke build
+                body["rebuilt_from"] = {"job": j["from_build"], "how": "autoaudio", "autoaudio": j["id"]}
             b = run_async(fn("/api/workbench/build")(body))
             bid = b.get("id") or b.get("job_id")
             j["build_job"] = bid
@@ -873,16 +1389,21 @@ def register(app, C):
             j["install_plan"] = {k: dry.get(k) for k in ("files", "effect", "manifest_note", "source")
                                  if k in dry} or {"raw": str(dry)[:1500]}
             acc = pl["granules"].get("Exh Acc")
-            step("controle", ("proefrun ok, niets geschreven" + (f" · Acc {acc['n']}/{acc['of']} granules" if acc else "")),
-                 ("dry run ok, nothing written" + (f" · Acc {acc['n']}/{acc['of']} granules" if acc else "")), done=True)
+            # 1.3: hoe hoog de bruikbare Acc-granules reiken t.o.v. MaxRPM van de game-bank / de begrenzer
+            j["range"] = range_note((acc or {}).get("hi") or top, target, target_src)
+            step("controle", ("proefrun ok, niets geschreven" + (f" · Acc {acc['n']}/{acc['of']} granules" if acc else "")
+                              + (" · " + j["range"]["nl"] if j["range"] else "")),
+                 ("dry run ok, nothing written" + (f" · Acc {acc['n']}/{acc['of']} granules" if acc else "")
+                  + (" · " + j["range"]["en"] if j["range"] else "")), done=True)
 
             # 8. uitleg -----------------------------------------------------
             facts = {"car": model, "acc_title": j["cuts"]["Acc"]["title"], "dec_title": j["cuts"]["Dec"]["title"],
                      "idle_title": (j["cuts"].get("Idle") or {}).get("title"), "cuts": j["cuts"],
                      "granules": pl["granules"], "loops_corrected": pl["odd"], "base": j["base"],
                      "choices": j["choices"], "options": j["opts"], "ai_clean": j.get("cleaned"),
-                     "high_fill": j.get("high_fill"), "from_build": j.get("from_build")}
-            j["summary"] = try_ai("uitleg", ai_summary, facts) or template_summary(facts)
+                     "high_fill": j.get("high_fill"), "dec_fill": j.get("dec_fill"), "from_build": j.get("from_build"),
+                     "range": j.get("range"), "levels": j.get("levels"), "warnings": j["warnings"]}
+            j["summary"] = with_warnings(try_ai("uitleg", ai_summary, facts) or template_summary(facts), j["warnings"])
             step("uitleg", "klaar: installeren kan in FH6 Audio → Installeren", "done: install in FH6 Audio → Install",
                  done=True)
             j["state"] = "done"
@@ -925,10 +1446,21 @@ def register(app, C):
             raise HTTPException(400, "ongeldige idle-versterking")
         if not 0.25 <= ig <= 8:
             raise HTTPException(400, "idle-versterking moet tussen 0,25 en 8 liggen")
+        try:   # 1.5: toerental waarop de game de idle afspeelt; leeg/0 = automatisch (koud stationair -> 850)
+            irpm = int(float(body.get("idle_rpm") or 0))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "ongeldig idle-toerental")
+        if irpm and not 500 <= irpm <= 2000:
+            raise HTTPException(400, "idle-toerental moet tussen 500 en 2000 rpm liggen (of leeg voor automatisch)")
+        race = body.get("race", "auto")
+        race = {True: "yes", False: "no"}.get(race, race) if isinstance(race, bool) else str(race or "auto")
+        if race not in ("auto", "yes", "no"):
+            raise HTTPException(400, "race moet auto, yes of no zijn")
         opts = {"cold_start": bool(body.get("cold_start", True)), "idle_gain": ig,
                 "dec_boost": bool(body.get("dec_boost", True)),
                 "spectacle": bool(body["spectacle"]) if body.get("spectacle") is not None else wants_spectacle(wish),
-                "ai_clean": bool(body.get("ai_clean", True)), "high_fill": bool(body.get("high_fill", True))}
+                "ai_clean": bool(body.get("ai_clean", True)), "high_fill": bool(body.get("high_fill", True)),
+                "dec_fill": bool(body.get("dec_fill", True)), "idle_rpm": irpm or None, "race": race}
         with lock:
             if any(x.get("state") == "running" for x in jobs.values()):
                 raise HTTPException(409, "er loopt al een automatische audiomod")
@@ -937,7 +1469,8 @@ def register(app, C):
                  "use_ai": bool(body.get("use_ai", True)),
                  "max_videos": max(1, min(int(body.get("max_videos") or MAX_VIDEOS), 5)),
                  "opts": opts, "choices": {}, "cold_videos": [], "from_build": fb or None, "from_raw": from_raw,
-                 "created": time.time(), "step": None, "done_steps": [], "log": [], "ai_used": [], "steps": STEPS}
+                 "created": time.time(), "step": None, "done_steps": [], "log": [], "ai_used": [], "steps": STEPS,
+                 "warnings": []}
             jobs[jid] = j
         save(j)
         threading.Thread(target=run, args=(j,), daemon=True).start()
@@ -952,8 +1485,8 @@ def register(app, C):
             except (OSError, ValueError):
                 continue
             d = jobs.get(d["id"], d)
-            out.append({k: d.get(k) for k in ("id", "code", "state", "step", "created", "finished", "build_job", "error",
-                                              "from_build")})
+            out.append({**{k: d.get(k) for k in ("id", "code", "state", "step", "created", "finished", "build_job", "error",
+                                                 "from_build")}, "warn": len(d.get("warnings") or [])})
         return out
 
     @app.get("/api/autoaudio/jobs/{jid}")

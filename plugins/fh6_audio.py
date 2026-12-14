@@ -364,6 +364,43 @@ METHODS = ("new", "blip", "old")  # blip = nieuwe herkenning met de vorige afste
 IDLE_SPREAD_MAX = 0.08  # p10-p90 van het toerental in een idle-loop; daarboven is het geen vast stationair
 
 
+def engine_start(x, ct, cr, conf=None, sr=SR, t0=0.0):
+    """Motorstart in een cold start-opname (ronde 9, 1.5): het eerste moment waarop het niveau minstens 12 dB boven
+    de stilste 1,5 s ervoor springt en hoog blijft, met een motorsignaal erna (zekerheid van de toerentalcurve).
+    De piek is het hoogste toerental in de 5 s erna (opflakkering); 'settle' het eerste moment daarna waarop het
+    toerental binnen 10 % van het koude stationair (mediaan 5-20 s na de start) komt. Tijden in seconden op de
+    tijdas van ct (x begint op t0). None als er geen start in zit (motor draait al vanaf het begin)."""
+    hop = int(0.05 * sr)
+    n = len(x) // hop
+    if n < 60:
+        return None
+    fr = np.asarray(x[: n * hop], np.float32).reshape(n, hop)
+    db = np.convolve(10 * np.log10(np.mean(fr * fr, axis=1) + 1e-12), np.ones(5) / 5, mode="same")
+    ct, cr = np.asarray(ct, float), np.asarray(cr, float)
+    cf = np.asarray(conf, float) if conf is not None and len(conf) == len(ct) else np.ones_like(ct)
+    i = 10
+    while i < n - 40:
+        quiet = float(np.min(db[max(0, i - 30): i]))
+        if db[i] - quiet >= 12 and float(np.median(db[i: i + 60])) - quiet >= 8:
+            on = t0 + i * 0.05
+            w1 = (ct >= on) & (ct <= on + 5)
+            w2 = (ct > on + 5) & (ct <= on + 20)
+            if w1.sum() >= 5 and w2.sum() >= 5 and float(np.median(cf[w1 | w2])) >= 0.2:
+                k = int(np.argmax(np.where(w1, cr, -1.0)))
+                peak_t, peak_r = float(ct[k]), float(cr[k])
+                base = float(np.median(cr[w2]))
+                settle = on + 1.0
+                if peak_r >= base * 1.1:
+                    calm = (ct > peak_t) & (ct <= on + 20) & (cr <= base * 1.1)
+                    settle = float(ct[calm][0]) if calm.any() else peak_t + 1.5
+                return {"onset": round(on, 2), "peak": round(peak_t, 2), "settle": round(max(settle, on + 0.5), 2),
+                        "peak_rpm": round(peak_r), "rpm_after": round(base)}
+            i += 20
+        else:
+            i += 1
+    return None
+
+
 def rpm_max_arg(v):
     """'Max RPM analyse': leeg of 0 = automatisch per motortype (rpmtrack.DEFAULT_MAX), anders 2000-16000."""
     try:
@@ -965,12 +1002,21 @@ def register(app, C):
             c = get_curve(core, rt, path, cyl, engine, rpm_max_arg(body.get("rpm_max")),
                           body.get("octave") or "auto", body.get("method") or "new", body.get("idle_hint"))
             b = end if end is not None else c["dur"]
+            ct, cr = np.asarray(c["times"], float), np.asarray(c["rpms"], float)
+            after = None
+            if body.get("after_start"):
+                # ronde 9 (1.5): cold start-video: eerst het stuk direct na de startpiek (Mustang: 5-20 s na het
+                # starten ~1250 rpm), niet een rustiger stuk minuten later
+                after = engine_start(core.load_audio(path, start, min(b, start + 120.0)), ct, cr, c.get("conf"), t0=start)
+                if not after:
+                    raise ValueError("geen motorstart gevonden in deze opname (koude start): kies het idle-stuk zelf")
+                start = after["settle"] + 0.3
+                b = min(b, max(after["onset"] + 20.0, start + length + 1.0))
             if b - start < length + 0.5:
                 length = max(1.0, b - start - 0.2)
             if b - start < 1.0:
                 raise ValueError("de zoekrange is te kort; kies in Idle een langer stuk (liefst 5 sec of meer)")
             x = core.load_audio(path, start, b)
-            ct, cr = np.asarray(c["times"], float), np.asarray(c["rpms"], float)
             n, e = int(length * SR), int(0.3 * SR)
             win = np.hanning(e)
 
@@ -1011,7 +1057,7 @@ def register(app, C):
                                 f"({idle_lo}-{idle_hi} rpm): controleer de selectie, het motortype en de RPM-schaal")
             return {"start": round(best[1], 2), "end": round(best[2], 2), "rpm_median": round(best[3]),
                     "rpm_spread": round(best[4], 3), "seam_db": round(best[5], 1), "length": round(length, 2),
-                    "warnings": warnings, "warnings_en": [note_en(w) for w in warnings]}
+                    "warnings": warnings, "warnings_en": [note_en(w) for w in warnings], "after_start": after}
         except HTTPException:
             raise
         except Exception as e:

@@ -1205,6 +1205,38 @@ def register(app, C, carindex, fsmod):
 
     C.cars_export_for_base = export_for_base
 
+    def engine_rpm(code, engine=None):
+        """MinRPM/MaxRPM uit de EngineSynth-xml van een motor van de auto (standaard Exhaust Stock), zoals de game die
+        leest (mediapc wint van media): het toerentalbereik van die bank. Ronde 9 (1.3): doel voor 'hoog toerental
+        aanvullen' en 'Acc tot X van Y rpm'. Leest alleen de kleine xml (gecachet naast de basis-export)."""
+        d, c = get_car(code)
+        eng = engine or c["Exhaust_Stock"] or c["Engine_Stock"]
+        if not eng:
+            raise HTTPException(404, "deze auto heeft geen Stock-motor in de auto-xml")
+        check_part(c, eng)
+        xmls = part_files(d, eng)["xml"]
+        xt = pick_tree(xmls, "mediapc")
+        if not xt:
+            raise HTTPException(404, f"{eng}: EngineSynth-xml ontbreekt in de game-map")
+        rel, _, size = engine_rel(d, eng, "xml", xt)
+        try:
+            p = copy_out(source_fs(), rel, CARS / c["code"] / "orig" / "EngineSynth" / f"{eng}.{xt}.xml", size)
+            text = p.read_bytes().decode("utf-8-sig", errors="replace")
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise fs_error(e)
+        out = {"engine": eng, "tree": xt, "min": None, "max": None}
+        for key in ("MinRPM", "MaxRPM"):
+            m = re.search(key + r'="\s*([\d.]+)', text)
+            if m:
+                out[key[:3].lower()] = int(float(m.group(1)))
+        return out
+
+    @app.get("/api/cars/{code}/engine-rpm")
+    def car_engine_rpm(code: str, engine: str = ""):
+        return engine_rpm(code, engine or None)
+
     def engine_exists(name):
         try:
             d = load_index()

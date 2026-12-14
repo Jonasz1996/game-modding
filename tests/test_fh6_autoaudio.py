@@ -107,6 +107,8 @@ def main():
 
     @app.post("/api/audio/best-idle-loop")
     def idle(body: dict):
+        if body.get("after_start") and not calls.get("start_ok"):   # ronde 9: geen motorstart in deze nepvideo
+            raise HTTPException(400, "geen motorstart gevonden")
         return {"start": 2.0, "end": 6.5, "rpm_median": 1500 if "dddd" in body["path"] else 820}  # dddd = cold start
 
     @app.post("/api/audio/split")

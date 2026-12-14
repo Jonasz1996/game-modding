@@ -18,6 +18,7 @@ button{cursor:pointer}button:hover{border-color:var(--ac)}button.pri{background:
 .steps{list-style:none;padding:0;margin:8px 0}.steps li{margin:3px 0}
 table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;font-size:13px;vertical-align:top}
 #q{min-width:320px}#res button{margin:2px}
+.warnbox ul{margin:4px 0 0 18px;padding:0}.warnbox{border-left-color:var(--warn)}
 pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10px;white-space:pre-wrap;max-height:300px;overflow:auto;font-size:12px}
 </style></head><body><main>
 <div class="top"><div><h1>🤖 <span data-i18n="title"></span></h1><div class="muted" data-i18n="sub"></div></div>
@@ -37,7 +38,10 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
   <label><input type="checkbox" id="spec"> <span data-i18n="spec"></span></label>
   <label><input type="checkbox" id="aiclean" checked> <span data-i18n="aiclean"></span></label>
   <label title="Lange trekken (dyno, Autobahn) bijzoeken als de opnames het hoge toerengebied niet halen"><input type="checkbox" id="hfill" checked> <span data-i18n="hfill"></span></label>
+  <label data-i18n-title="dfillT"><input type="checkbox" id="dfill" checked> <span data-i18n="dfill"></span></label>
   <label><span data-i18n="igain"></span> <input id="igain" type="number" min="0.25" max="8" step="0.5" value="4" style="width:70px"></label></div>
+ <div class="row"><label data-i18n-title="irpmT"><span data-i18n="irpm"></span> <input id="irpm" type="number" min="500" max="2000" step="50" style="width:90px" data-i18n-ph="irpmPh"></label>
+  <label data-i18n-title="raceT"><span data-i18n="race"></span> <select id="race"><option value="auto" data-i18n="raceAuto"></option><option value="yes" data-i18n="raceYes"></option><option value="no" data-i18n="raceNo"></option></select></label></div>
  <div class="row"><button class="pri" id="go" disabled data-i18n="go"></button><button id="stop" hidden data-i18n="stop"></button><span id="st" class="muted"></span></div>
 </div>
 
@@ -75,6 +79,14 @@ I18N.add({
  inst:{nl:'Installeren: FH6 Audio → Installeren → kies build {b} → Controleer → Installeer (met back-up, game dicht).',en:'Install: FH6 Audio → Install → pick build {b} → Check → Install (with backup, game closed).'},
  ai:{nl:'AI gebruikt voor: {w}',en:'AI used for: {w}'},noai:{nl:'zonder AI (regels)',en:'without AI (rules)'},
  vids:{nl:'Video\'s (beste eerst)',en:'Videos (best first)'},cuts:{nl:'Knipsels',en:'Cuts'},q:{nl:'Kwaliteit',en:'Quality'},
+ dfill:{nl:'gas los aanvullen',en:'fill lift-off range'},dfillT:{nl:'Dekt gas los (Dec) te weinig toerental, dan zoekt ModLab "downshift" en "lift off overrun" erbij',en:'If lift-off (Dec) covers too little rpm, ModLab also searches "downshift" and "lift off overrun"'},
+ irpm:{nl:'idle-toerental in de game',en:'idle rpm in the game'},irpmPh:{nl:'auto',en:'auto'},irpmT:{nl:'Toerental waarop de game de idle afspeelt (toonhoogte). Leeg = automatisch: een koud stationair boven 1100 rpm wordt 850 rpm',en:'Rpm at which the game plays the idle (pitch). Empty = automatic: a cold idle above 1100 rpm becomes 850 rpm'},
+ race:{nl:'Race-uitlaat',en:'Race exhaust'},raceT:{nl:'Automatisch: de Race-uitlaat krijgt ook je geluid als daar het originele gamegeluid zit; een racebank in mediapc (bv. RST) blijft staan',en:'Automatic: the Race exhaust also gets your sound if it has the original game sound; a race bank in mediapc (e.g. RST) is kept'},
+ raceAuto:{nl:'automatisch',en:'automatic'},raceYes:{nl:'ook eigen geluid',en:'own sound too'},raceNo:{nl:'origineel laten',en:'keep original'},
+ warnT:{nl:'Let op voor je installeert',en:'Check before you install'},
+ dfillR:{nl:'Gas los: eerst {a}→{b} rpm, aangevuld met',en:'Lift-off: was {a}→{b} rpm, filled with'},dfillN:{nl:'Gas los dekt {a}→{b} rpm: aanvullen niet nodig',en:'Lift-off covers {a}→{b} rpm: no fill needed'},dfillX:{nl:'Gas los: {a}→{b} rpm, geen beter stuk gevonden',en:'Lift-off: {a}→{b} rpm, no better piece found'},
+ hfillOk:{nl:'Hoog bereik: Acc tot {r} rpm, aanvullen niet nodig',en:'High range: Acc up to {r} rpm, no fill needed'},
+ ver:{nl:'uitvoering',en:'version'},measured:{nl:'{r} rpm gemeten',en:'{r} rpm measured'},aftm:{nl:'aftermarket',en:'aftermarket'},afterStart:{nl:'direct na de startpiek',en:'right after the start peak'},
 });
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -93,25 +105,29 @@ function render(j){$('jobBox').hidden=false;const L=I18N.lang==='en';
  let h='';
  if(j.state==='error')h+=`<p class="bad">${esc(t('error',{e:tr(j.error)}))}</p>`;
  if(j.state==='cancelled')h+=`<p class="warn">${esc(t('cancelled'))}</p>`;
+ if(j.warnings&&j.warnings.length)h+=`<div class="tip warnbox"><b class="warn">⚠ ${esc(t('warnT'))}</b><ul>`+j.warnings.map(w=>`<li>${esc(L?w.en:w.nl)}</li>`).join('')+'</ul></div>';
  if(j.state==='done'){h+=`<h3 class="ok">✓ ${esc(t('resT'))}</h3>`;
   if(j.summary)h+=`<p>${esc(L?j.summary.en:j.summary.nl)}</p>`;
   const n=(j.install_plan&&j.install_plan.files||[]).length;h+=`<p>${esc(t('files',{n}))}</p><p><b>${esc(t('inst',{b:j.build_job}))}</b></p>`}
- h+=`<p class="muted">${esc(j.ai_used&&j.ai_used.length?t('ai',{w:j.ai_used.join(', ')}):t('noai'))}${j.car?' · '+esc(j.car.model)+' · '+esc(j.car.cyl)+' cyl':''}</p>`;
- if(j.cuts)h+=`<h3>${esc(t('cuts'))}</h3><table>`+Object.entries(j.cuts).map(([r,c])=>`<tr><td>${esc(r)}</td><td>${esc(c.title||'')}</td><td>${esc((+c.start).toFixed(1))}–${esc((+c.end).toFixed(1))} s</td><td>${Array.isArray(c.rpm)?esc(c.rpm.join('→')):esc(c.rpm)} rpm</td><td>${c.usable!=null?esc(c.usable)+' cyc':''}${c.extra?' +'+esc(c.extra):''}${c.cold?' · cold start':''}${c.gain?' · ×'+esc(c.gain):''}</td></tr>`).join('')+'</table>';
+ h+=`<p class="muted">${esc(j.ai_used&&j.ai_used.length?t('ai',{w:j.ai_used.join(', ')}):t('noai'))}${j.car?' · '+esc(j.car.model)+' · '+esc(j.car.cyl)+' cyl':''}${j.car&&j.car.version?' · '+esc(t('ver'))+' '+esc(j.car.version):''}</p>`;
+ if(j.range)h+=`<p class="${j.range.short?'warn':'muted'}">${esc(L?j.range.en:j.range.nl)}</p>`;
+ if(j.levels)h+=`<p class="${j.levels.race_kept?'warn':'muted'}">${esc(L?j.levels.en:j.levels.nl)}</p>`;
+ if(j.cuts)h+=`<h3>${esc(t('cuts'))}</h3><table>`+Object.entries(j.cuts).map(([r,c])=>`<tr><td>${esc(r)}</td><td>${esc(c.title||'')}</td><td>${esc((+c.start).toFixed(1))}–${esc((+c.end).toFixed(1))} s</td><td>${Array.isArray(c.rpm)?esc(c.rpm.join('→')):esc(c.rpm)} rpm</td><td>${c.usable!=null?esc(c.usable)+' cyc':''}${c.extra?' +'+esc(c.extra):''}${c.cold?' · cold start':''}${c.after_start?' ('+esc(t('afterStart'))+')':''}${c.measured_rpm&&c.measured_rpm!==c.rpm?' · '+esc(t('measured',{r:c.measured_rpm})):''}${c.gain?' · ×'+esc(c.gain):''}</td></tr>`).join('')+'</table>';
  if(j.choices&&Object.keys(j.choices).length)h+='<p class="muted">'+Object.entries(j.choices).map(([r,w])=>esc(r)+': '+esc(w)).join(' · ')+'</p>';
  if(j.opts)h+='<p class="muted">'+[j.opts.dec_boost?t('decb'):'',j.opts.spectacle?t('spec'):'',j.cleaned?t('aiclean')+' ('+esc(j.cleaned.files)+')':''].filter(Boolean).join(' · ')+'</p>';
  if(j.from_build)h+=`<p class="muted">${esc(t('fromB',{b:j.from_build}))}</p>`;
- if(j.high_fill)h+='<p class="muted">'+(j.high_fill.added&&j.high_fill.added.length?esc(t('hfillR',{r:j.high_fill.top_before}))+' '+j.high_fill.added.map(a=>esc(a.title||'')+' ('+esc(a.rpm.join('→'))+' rpm, '+esc(a.usable)+' cyc)').join(' · '):esc(t('hfillN',{r:j.high_fill.top_before})))+'</p>';
+ if(j.high_fill)h+='<p class="muted">'+(j.high_fill.added&&j.high_fill.added.length?esc(t('hfillR',{r:j.high_fill.top_before}))+' '+j.high_fill.added.map(a=>esc(a.title||'')+' ('+esc(a.rpm.join('→'))+' rpm, '+esc(a.usable)+' cyc)').join(' · '):esc(t(j.high_fill.not_needed?'hfillOk':'hfillN',{r:j.high_fill.top_before})))+'</p>';
+ if(j.dec_fill){const rb=j.dec_fill.range_before||[];h+='<p class="muted">'+(j.dec_fill.added&&j.dec_fill.added.length?esc(t('dfillR',{a:rb[1],b:rb[0]}))+' '+j.dec_fill.added.map(a=>esc(a.title||'')+' ('+esc(a.rpm.join('–'))+' rpm, '+esc(a.usable)+' cyc)').join(' · '):esc(t(j.dec_fill.not_needed?'dfillN':'dfillX',{a:rb[1],b:rb[0]})))+'</p>'}
  if(j.quality&&j.quality.granules)h+=`<h3>${esc(t('q'))}</h3><div>`+Object.entries(j.quality.granules).map(([k,g])=>`${esc(k)}: ${g.n}/${g.of} (${g.lo}–${g.hi} rpm)`).join(' · ')+'</div>';
- if(j.videos)h+=`<details><summary>${esc(t('vids'))}</summary><table>`+j.videos.map(v=>`<tr><td><a href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank">${esc(v.title)}</a></td><td>${esc(v.channel||'')}</td><td>${(+v.total).toFixed(1)}</td><td class="muted">${esc(v.why||'')}</td></tr>`).join('')+'</table></details>';
+ if(j.videos)h+=`<details><summary>${esc(t('vids'))}</summary><table>`+j.videos.map(v=>`<tr><td><a href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank">${esc(v.title)}</a></td><td>${esc(v.channel||'')}</td><td>${(+v.total).toFixed(1)}</td><td class="muted">${esc(v.why||'')}${v.version?' <span class="warn">· '+esc(L?String(v.version).replace(' i.p.v. ',' instead of '):v.version)+'</span>':''}${v.aftermarket&&v.aftermarket.length?' <span class="warn">· '+esc(t('aftm'))+': '+esc(v.aftermarket.join(', '))+'</span>':''}</td></tr>`).join('')+'</table></details>';
  $('result').innerHTML=h;$('stop').hidden=j.state!=='running';$('go').disabled=j.state==='running'||!CODE;
  $('st').textContent=j.state==='running'?t('running'):''}
 async function poll(){clearInterval(TIMER);const tick=async()=>{try{const j=await api('/api/autoaudio/jobs/'+JOB);render(j);if(j.state!=='running'){clearInterval(TIMER);hist()}}catch(e){}};await tick();TIMER=setInterval(tick,3000)}
-async function hist(){try{const l=await api('/api/autoaudio/jobs');$('hist').innerHTML=l.length?l.map(x=>`<div><a href="#" data-j="${esc(x.id)}">${esc(fmt(x.created))} · ${esc(x.code)}</a> · ${esc(x.state)}${x.build_job?' · build '+esc(x.build_job):''}${x.error?' · <span class="bad">'+esc(tr(x.error))+'</span>':''}</div>`).join(''):esc(t('none'));
+async function hist(){try{const l=await api('/api/autoaudio/jobs');$('hist').innerHTML=l.length?l.map(x=>`<div><a href="#" data-j="${esc(x.id)}">${esc(fmt(x.created))} · ${esc(x.code)}</a> · ${esc(x.state)}${x.build_job?' · build '+esc(x.build_job):''}${x.warn?' · <span class="warn">⚠ '+esc(x.warn)+'</span>':''}${x.error?' · <span class="bad">'+esc(tr(x.error))+'</span>':''}</div>`).join(''):esc(t('none'));
  document.querySelectorAll('#hist [data-j]').forEach(a=>a.onclick=e=>{e.preventDefault();JOB=a.dataset.j;poll()});
  const run=l.find(x=>x.state==='running');if(run&&!JOB){JOB=run.id;poll()}}catch(e){}}
 $('find').onclick=find;$('q').onkeydown=e=>{if(e.key==='Enter')find()};
-$('go').onclick=async()=>{try{const r=await api('/api/autoaudio/start',{code:CODE,wish:$('wish').value,use_ai:$('useai').checked,max_videos:+$('maxv').value,cold_start:$('cold').checked,dec_boost:$('decb').checked,spectacle:$('spec').checked,ai_clean:$('aiclean').checked,high_fill:$('hfill').checked,idle_gain:+$('igain').value||4});JOB=r.id;poll()}catch(e){$('st').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('go').onclick=async()=>{try{const r=await api('/api/autoaudio/start',{code:CODE,wish:$('wish').value,use_ai:$('useai').checked,max_videos:+$('maxv').value,cold_start:$('cold').checked,dec_boost:$('decb').checked,spectacle:$('spec').checked,ai_clean:$('aiclean').checked,high_fill:$('hfill').checked,dec_fill:$('dfill').checked,idle_rpm:+$('irpm').value||0,race:$('race').value,idle_gain:+$('igain').value||4});JOB=r.id;poll()}catch(e){$('st').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
 $('stop').onclick=()=>JOB&&api('/api/autoaudio/jobs/'+JOB+'/cancel',{}).catch(()=>{});
 $('wish').addEventListener('input',()=>{if(/rauw|raw|spekta|spectac|knetter|plof|pops|crackle|luid|loud|agress/i.test($('wish').value))$('spec').checked=true});
 const ph=()=>{$('q').placeholder=t('qPh');$('wish').placeholder=t('wishPh')};
