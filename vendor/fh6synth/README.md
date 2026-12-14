@@ -31,7 +31,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r fh6synth/requirements.txt
 .venv/bin/python fh6synth/fh6synth.py --help
 ```
-Heb je geen sudo maar wel `uv`? Dan werkt `uv venv .venv && uv pip install --python .venv/bin/python -r fh6synth/requirements.txt` ook. Zo is het op pikaosz4 geïnstalleerd.
+Heb je geen sudo maar wel `uv`? Dan werkt `uv venv .venv && uv pip install --python .venv/bin/python -r fh6synth/requirements.txt` ook. Zo werkt het ook op een machine zonder sudo.
 
 ### Windows 10/11
 1. Installeer Python 3.11 of nieuwer, op een van twee manieren:
@@ -60,7 +60,7 @@ PY ../fh6synth/fh6synth.py build config.json --dry-run      # toont wat er zou g
 PY ../fh6synth/fh6synth.py build config.json --wav-preview  # bouwt echt (~1 min)
 ```
 Dit maakt een kunstmatige V8 (sweeps + idle) en bouwt er een motor van in `testmotor/out/`. Er is geen internet of game voor nodig.
-Heb je de map `samples/` niet (alleen op pikaosz4), laat `--template` dan weg. Dan maakt de tool geen kanaal-xml en geeft hij daar een melding over.
+Heb je de map `samples/` niet (alleen op de ontwikkelmachine), laat `--template` dan weg. Dan maakt de tool geen kanaal-xml en geeft hij daar een melding over.
 
 ---
 

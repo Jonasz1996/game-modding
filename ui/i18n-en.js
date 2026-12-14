@@ -843,7 +843,7 @@ I18N.phrases({
 "maakt van de actieve opname een schone kopie (DC-offset, rumble, stilte aan de randen); het origineel blijft staan": "makes a clean copy of the active recording (DC offset, rumble, silence at the edges); the original is kept",
 "map": "folder",
 "map bestaat niet": "folder does not exist",
-"map op de share, bv. Users/Jonas/Desktop/_MODS/BMW_E#M#_#": "folder on the share, e.g. Users/Jonas/Desktop/_MODS/BMW_E#M#_#",
+"map op de share, bv. Users/Me/Desktop/_MODS/BMW_E#M#_#": "folder on the share, e.g. Users/Me/Desktop/_MODS/BMW_E#M#_#",
 "map te diep genest": "folder nested too deep",
 "mappen doorlopen": "scanning folders",
 "media (origineel, vaak versleuteld": "media (original, often encrypted",

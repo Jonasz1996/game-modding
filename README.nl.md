@@ -44,7 +44,7 @@ de installers; onder de aanbevolen waarde waarschuwen ze.
 
 ## Wat het doet
 
-ModLab bundelt Jonas' modding-tools achter één webpagina. Op de startpagina staan twee kaarten: **Forza Horizon 6
+ModLab bundelt een reeks modding-tools achter één webpagina. Op de startpagina staan twee kaarten: **Forza Horizon 6
 modding tool** (`ui/fh6.html`, alle FH6-tools hieronder) en **ReShade**. De pagina's zijn NL/EN (`ui/i18n.js`).
 
 

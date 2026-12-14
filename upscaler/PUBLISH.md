@@ -1,6 +1,6 @@
 # ModLab-AI-worker als publieke image
 
-Image: `ghcr.io/jonasz1996/modlab-ai-worker:<versie>` (eerste versie `1.0.0`; altijd een vaste tag, nooit `latest`).
+Image: `ghcr.io/jbogaert-labs/modlab-ai-worker:<versie>` (eerste versie `1.0.0`; altijd een vaste tag, nooit `latest`).
 Draaien zonder build: [`compose.yml`](compose.yml). Geen geheimen, interne adressen of hostnamen in image of compose;
 alles via env-variabelen met neutrale standaardwaarden (zie de kop van `compose.yml`).
 
@@ -13,13 +13,13 @@ GPU is niet nodig om te bouwen, en de lopende worker wordt niet geraakt.
    GitHub → Settings → Developer settings → Personal access tokens.
 2. Voer dit uit in de map `upscaler/` van de repo:
    ```
-   GHCR_TOKEN=<token> ./publish.sh 1.0.0
+   GHCR_USER=<je GitHub-gebruiker> GHCR_TOKEN=<token> ./publish.sh 1.0.0
    ```
    Het script bouwt de image, logt in op ghcr.io, pusht de vaste tag en toont de digest.
-3. De eerste keer is het pakket privé. Ga naar GitHub → je profiel → Packages → `modlab-ai-worker` →
+3. De eerste keer is het pakket privé. Ga naar GitHub → de organisatie → Packages → `modlab-ai-worker` →
    Package settings → Change visibility → **Public**. Via het label `org.opencontainers.image.source` hangt het pakket
    al aan deze repo.
-4. Controleer zonder inloggen met `docker pull ghcr.io/jonasz1996/modlab-ai-worker:1.0.0`.
+4. Controleer zonder inloggen met `docker pull ghcr.io/jbogaert-labs/modlab-ai-worker:1.0.0`.
 
 Een nieuwe versie maak je met `./publish.sh 1.0.1`. Pas daarna de standaardwaarde van `WORKER_VERSION` in `compose.yml` aan.
 
