@@ -1438,5 +1438,8 @@ I18N.phrases({
 "Te weinig vrije ruimte op het doel": "Not enough free space on the target",
 "Back-up loopt": "Backup running",
 "andere inhoud": "different content",
-"Zelfde naam, andere inhoud (bv. origineel en mod): geen dubbel.": "Same name, different content (e.g. original and mod): not a duplicate."
+"Zelfde naam, andere inhoud (bv. origineel en mod): geen dubbel.": "Same name, different content (e.g. original and mod): not a duplicate.",
+"AI bezet": "AI busy",
+"na # s wachten": "after # s of waiting",
+"AI was bezet, regels gebruikt": "AI was busy, rules used"
 });

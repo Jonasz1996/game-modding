@@ -45,6 +45,8 @@ NAME = "Automatische audiomod"
 OPS = []
 
 MAX_VIDEOS = 3
+AI_BUSY_WAIT = 90        # s wachten als de GPU van de AI-box bezet is (model van een andere dienst), eerste keer
+AI_BUSY_WAIT_AGAIN = 15  # daarna per AI-stap
 MIN_DUR, MAX_DUR = 60, 15 * 60      # langer: de opnamescore heeft dan te veel RAM nodig (CT 130 heeft 4 GB)
 MIN_USABLE = 8          # minimaal aantal bruikbare cycli voor een Acc/Dec-stuk
 MAX_EXTRA = 3
@@ -462,7 +464,17 @@ def register(app, C):
         a = getattr(hook, "ask", None) if hook else None
         if not a:
             return None
-        return lambda s, u: a("audio", s, u)
+        import inspect
+        try:
+            has_wait = "wait_s" in inspect.signature(a).parameters
+        except (TypeError, ValueError):
+            has_wait = False
+
+        def call(s, u, wait_s=None):
+            if has_wait:
+                return a("audio", s, u, wait_s=AI_BUSY_WAIT if wait_s is None else wait_s)
+            return a("audio", s, u)
+        return call
 
     def run(j):
         def step(name, msg_nl, msg_en=None, done=False):
@@ -477,17 +489,29 @@ def register(app, C):
         def try_ai(what, f, *a):
             if not j["use_ai"]:
                 return None
-            ask = ask_fn()
-            if not ask:
+            ask0 = ask_fn()
+            if not ask0:
                 return None
+            # eerste keer bezet: tot AI_BUSY_WAIT s wachten; daarna kort, zodat de taak niet minutenlang blijft hangen
+            wait = AI_BUSY_WAIT_AGAIN if j.get("ai_busy") else AI_BUSY_WAIT
+
+            def ask(s, u):
+                return ask0(s, u, wait_s=wait)
             try:
                 r = f(ask, *a)
                 j["ai_used"].append(what)
                 return r
             except Exception as e:
-                d = getattr(e, "detail", None) or str(e)
-                step(j["step"], f"AI ({what}) niet gebruikt: {str(d)[:160]}; regels gebruikt",
-                     f"AI ({what}) not used: {str(d)[:160]}; rules used")
+                d = str(getattr(e, "detail", None) or str(e))
+                if d.startswith("AI bezet"):
+                    b = j.setdefault("ai_busy", {"steps": [], "reason": ""})
+                    b["steps"].append(what)
+                    b["reason"] = d[:200]
+                    step(j["step"], f"AI ({what}) was bezet, regels gebruikt: {d[:160]}",
+                         f"AI ({what}) was busy, rules used: {d[:160]}")
+                    return None
+                step(j["step"], f"AI ({what}) niet gebruikt: {d[:160]}; regels gebruikt",
+                     f"AI ({what}) not used: {d[:160]}; rules used")
                 return None
 
         def clean_files(files):

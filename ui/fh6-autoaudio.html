@@ -73,7 +73,7 @@ I18N.add({
  resT:{nl:'Klaar voor installatie',en:'Ready to install'},build:{nl:'Build',en:'Build'},
  files:{nl:'Proefrun: {n} bestand(en) zouden geschreven worden; niets is geschreven.',en:'Dry run: {n} file(s) would be written; nothing was written.'},
  inst:{nl:'Installeren: FH6 Audio → Installeren → kies build {b} → Controleer → Installeer (met back-up, game dicht).',en:'Install: FH6 Audio → Install → pick build {b} → Check → Install (with backup, game closed).'},
- ai:{nl:'AI gebruikt voor: {w}',en:'AI used for: {w}'},noai:{nl:'zonder AI (regels)',en:'without AI (rules)'},
+ ai:{nl:'AI gebruikt voor: {w}',en:'AI used for: {w}'},noai:{nl:'zonder AI (regels)',en:'without AI (rules)'},aibusy:{nl:'AI was bezet (GPU bij een andere dienst); regels gebruikt voor: {w}. Start later opnieuw voor de AI-keuzes, of zet het GPU-venster op de AI-pagina ruimer.',en:'AI was busy (GPU used by another service); rules used for: {w}. Start again later for the AI choices, or widen the GPU window on the AI page.'},
  vids:{nl:'Video\'s (beste eerst)',en:'Videos (best first)'},cuts:{nl:'Knipsels',en:'Cuts'},q:{nl:'Kwaliteit',en:'Quality'},
 });
 const $=id=>document.getElementById(id);
@@ -97,6 +97,7 @@ function render(j){$('jobBox').hidden=false;const L=I18N.lang==='en';
   if(j.summary)h+=`<p>${esc(L?j.summary.en:j.summary.nl)}</p>`;
   const n=(j.install_plan&&j.install_plan.files||[]).length;h+=`<p>${esc(t('files',{n}))}</p><p><b>${esc(t('inst',{b:j.build_job}))}</b></p>`}
  h+=`<p class="muted">${esc(j.ai_used&&j.ai_used.length?t('ai',{w:j.ai_used.join(', ')}):t('noai'))}${j.car?' · '+esc(j.car.model)+' · '+esc(j.car.cyl)+' cyl':''}</p>`;
+ if(j.ai_busy&&j.ai_busy.steps&&j.ai_busy.steps.length)h+=`<p class="warn">${esc(t('aibusy',{w:j.ai_busy.steps.join(', ')}))}<br><small class="muted">${esc(tr(j.ai_busy.reason||''))}</small></p>`;
  if(j.cuts)h+=`<h3>${esc(t('cuts'))}</h3><table>`+Object.entries(j.cuts).map(([r,c])=>`<tr><td>${esc(r)}</td><td>${esc(c.title||'')}</td><td>${esc((+c.start).toFixed(1))}–${esc((+c.end).toFixed(1))} s</td><td>${Array.isArray(c.rpm)?esc(c.rpm.join('→')):esc(c.rpm)} rpm</td><td>${c.usable!=null?esc(c.usable)+' cyc':''}${c.extra?' +'+esc(c.extra):''}${c.cold?' · cold start':''}${c.gain?' · ×'+esc(c.gain):''}</td></tr>`).join('')+'</table>';
  if(j.choices&&Object.keys(j.choices).length)h+='<p class="muted">'+Object.entries(j.choices).map(([r,w])=>esc(r)+': '+esc(w)).join(' · ')+'</p>';
  if(j.opts)h+='<p class="muted">'+[j.opts.dec_boost?t('decb'):'',j.opts.spectacle?t('spec'):'',j.cleaned?t('aiclean')+' ('+esc(j.cleaned.files)+')':''].filter(Boolean).join(' · ')+'</p>';
