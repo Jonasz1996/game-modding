@@ -1,0 +1,38 @@
+# ModLab — Docker Compose
+# Install/update with one line: https://docs.jbogaert.be/modlab/  (the installer puts this file in /opt/modlab
+# or %USERPROFILE%\modlab next to a generated .env). Settings come from .env; never put secrets in this file.
+#   prebuilt image:   docker compose pull && docker compose up -d
+#   build from source (git checkout): MODLAB_VERSION=$(git describe --always --dirty) docker compose up -d --build
+services:
+  modlab:
+    image: ghcr.io/jbogaert-labs/modlab:${MODLAB_TAG:-latest}
+    build:
+      context: .
+      # version shown in the UI (top right)
+      args:
+        MODLAB_VERSION: ${MODLAB_VERSION:-}
+    restart: unless-stopped
+    ports:
+      # web UI; ModLab has no login of its own: put a reverse proxy with authentication in front if it faces the internet
+      - "${MODLAB_PORT:-8000}:8000"
+      # FH6 Data Out (telemetry) from the game PC
+      - "5685:5685/udp"
+    volumes: ["./data:/data"]
+    # lets ModLab reach Ollama on the same machine (Linux and Docker Desktop)
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      MODLAB_DATA: /data
+      FREESOUND_API_KEY: ${FREESOUND_API_KEY:-}
+      MODLAB_TELEMETRY_PORT: "5685"
+      # memory budget (MB) for heavy audio analyses
+      MODLAB_ANALYSIS_MB: ${MODLAB_ANALYSIS_MB:-2000}
+      # optional: AI upscaling of textures through a separate GPU container (see upscaler/)
+      MODLAB_UPSCALE_URL: ${MODLAB_UPSCALE_URL:-}
+      # AI assistant (/ai.html): Ollama and the AI worker; everything can also be set on the page
+      MODLAB_OLLAMA_URL: ${MODLAB_OLLAMA_URL:-http://host.docker.internal:11434}
+      MODLAB_AI_WORKER_URL: ${MODLAB_AI_WORKER_URL:-}
+      MODLAB_AI_WORKER_TOKEN: ${MODLAB_AI_WORKER_TOKEN:-}
+      # key that encrypts stored API keys (Fernet); empty = data/ai/secret.key
+      MODLAB_SECRET_KEY: ${MODLAB_SECRET_KEY:-}
+      # local time for the GPU window
+      TZ: ${TZ:-Europe/Brussels}
