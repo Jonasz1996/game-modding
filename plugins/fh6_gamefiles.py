@@ -149,3 +149,53 @@ def free_space(fs, rel=""):
         return shutil.disk_usage(fs._p(rel)).free
     except Exception:
         return None
+
+
+# ---------------------------------------------------------------- zipmanifest.user.xml terugzetten (bug 1.15)
+MANIFEST_NAME = "zipmanifest.user.xml"
+_PATH_RE = __import__("re").compile(r'path="([^"]*)"')
+
+
+def manifest_key(rel):
+    """mediapc/Audio/EngineSynth/X.zip -> game:\\mediapc\\audio\\enginesynth\\x.zip (zoals in het manifest)."""
+    return ("game:\\" + rel.replace("/", "\\")).lower()
+
+
+def is_manifest(rel):
+    return (rel or "").replace("\\", "/").rsplit("/", 1)[-1].lower() == MANIFEST_NAME and "/" not in rel.strip("/")
+
+
+def manifest_restore_lines(cur_raw, bak_raw, relevant):
+    """Zet in het HUIDIGE manifest alleen de regels terug waarvoor relevant(path) waar is, zoals ze in de back-up
+    stonden (regel terug, of weg als hij er toen niet was). Alle andere regels (mods die later geïnstalleerd zijn:
+    kaart, andere auto's, velgen, ...) blijven staan. Nooit het hele bestand overschrijven.
+    Geeft (nieuwe bytes, [(path, 'terug'|'weg'|'bijgewerkt')])."""
+    bak = {}
+    for line in bak_raw.decode("utf-8-sig", "replace").replace("\r\n", "\n").split("\n"):
+        m = _PATH_RE.search(line)
+        if m and relevant(m.group(1).lower()):
+            bak[m.group(1).lower()] = line
+    bom = cur_raw.startswith(b"\xef\xbb\xbf")
+    text = cur_raw.decode("utf-8-sig", "replace")
+    nl = "\r\n" if "\r\n" in text else "\n"
+    out, seen, changes = [], set(), []
+    for line in text.replace("\r\n", "\n").split("\n"):
+        m = _PATH_RE.search(line)
+        k = m.group(1).lower() if m else None
+        if k is not None and relevant(k):
+            if k in bak and k not in seen:
+                if line.strip() != bak[k].strip():
+                    changes.append((k, "bijgewerkt"))
+                out.append(bak[k])
+                seen.add(k)
+            elif k not in bak:
+                changes.append((k, "weg"))
+            continue
+        out.append(line)
+    missing = [k for k in bak if k not in seen]
+    if missing:
+        end = max((i for i, l in enumerate(out) if "</ZipFiles>" in l), default=len(out))
+        out[end:end] = [bak[k] for k in missing]
+        changes += [(k, "terug") for k in missing]
+    new = nl.join(out).encode("utf-8")
+    return (b"\xef\xbb\xbf" + new if bom else new), changes
