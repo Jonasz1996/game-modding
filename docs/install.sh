@@ -20,9 +20,10 @@ DOCS_URL="https://docs.jbogaert.be/${REPO}/"
 RAW_URL="https://raw.githubusercontent.com/${ORG}/${REPO}/${BRANCH}"
 COMPOSE_URL="${MODLAB_COMPOSE_URL:-${RAW_URL}/compose.yaml}"
 
-# Minimum requirements (same values as the table in README.md and docs/install.md)
+# Requirements "without optional parts" (same values as the first table in README.md and docs/install.md;
+# measured: ~170 MB RAM and 1.8 GB disk at rest). Local AI on the same machine needs more: see "With everything".
 MIN_CPUS=2;      REC_CPUS=4
-MIN_RAM_MB=2048; REC_RAM_MB=4096
+MIN_RAM_MB=512;  REC_RAM_MB=2048
 MIN_DISK_GB=5;   REC_DISK_GB=20
 
 if [ -t 1 ]; then B=$'\e[1m'; R=$'\e[31m'; Y=$'\e[33m'; G=$'\e[32m'; N=$'\e[0m'; else B=""; R=""; Y=""; G=""; N=""; fi
@@ -69,7 +70,7 @@ ok "CPU: $ARCH, $CPUS cores"
 # 2. RAM (MemTotal is a bit below the nominal size, so allow 10% margin)
 RAM_MB=$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / 1024 ))
 if [ "$RAM_MB" -lt $(( MIN_RAM_MB * 9 / 10 )) ]; then die "${RAM_MB} MB RAM; ModLab needs at least ${MIN_RAM_MB} MB."; fi
-if [ "$RAM_MB" -lt $(( REC_RAM_MB * 9 / 10 )) ]; then warn "${RAM_MB} MB RAM; ${REC_RAM_MB} MB recommended."; fi
+if [ "$RAM_MB" -lt $(( REC_RAM_MB * 9 / 10 )) ]; then warn "${RAM_MB} MB RAM; ${REC_RAM_MB} MB recommended for audio analyses (local AI on this machine: 4 GB or more)."; fi
 ok "RAM: ${RAM_MB} MB"
 
 # 3. Free disk space where ModLab and Docker store data
@@ -161,3 +162,4 @@ echo "   Open:  http://${HOST_IP:-localhost}:${PORT_NOW}/"
 echo "   Docs:  ${DOCS_URL}"
 echo "   Folder: ${DIR}  (update: run the same command again)"
 echo "   FH6 telemetry: in the game set Data Out IP to this machine, port 5685 (UDP)."
+echo "   Local AI on this machine needs more RAM/disk: see \"With everything\" in the docs."

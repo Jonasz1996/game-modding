@@ -25,8 +25,9 @@
     $ComposeUrl = if ($env:MODLAB_COMPOSE_URL) { $env:MODLAB_COMPOSE_URL } else { "https://raw.githubusercontent.com/$Org/$Repo/$Branch/compose.yaml" }
     $NonInteractive = ($env:NONINTERACTIVE -eq '1')
 
-    # Minimum requirements (same values as the table in README.md and docs/install.md).
-    # Windows needs more RAM than Linux because Docker Desktop runs a WSL 2 virtual machine.
+    # Requirements "without optional parts" (same values as the first table in README.md and docs/install.md).
+    # ModLab itself needs ~170 MB RAM; Windows needs more because Docker Desktop runs a WSL 2 virtual machine.
+    # Local AI on the same PC: see "With everything" (8 GB minimum, 16 GB recommended).
     $MinCpus = 2;     $RecCpus = 4
     $MinRamGB = 4;    $RecRamGB = 8
     $MinDiskGB = 5;   $RecDiskGB = 20
@@ -68,7 +69,7 @@
         # 2. RAM (reported total is a bit below the nominal size, so allow 10% margin)
         $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
         if ($ramGB -lt ($MinRamGB * 0.9)) { Fail "$ramGB GB RAM; ModLab with Docker Desktop needs at least $MinRamGB GB." }
-        if ($ramGB -lt ($RecRamGB * 0.9)) { Warn "$ramGB GB RAM; $RecRamGB GB recommended (16 GB if you also run local AI)." }
+        if ($ramGB -lt ($RecRamGB * 0.9)) { Warn "$ramGB GB RAM; $RecRamGB GB recommended (local AI on this PC: 16 GB)." }
         Ok "RAM: $ramGB GB"
 
         # 3. Free disk space on the drive of the install folder
