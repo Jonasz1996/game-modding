@@ -56,7 +56,7 @@ def check(name, cond, extra=""):
 
 # ---------------------------------------------------------------- nep-AI-server
 FAKE = {"chat": "{}", "seen": [], "cloud_status": 200, "vram": 6000, "oom": False}
-KEY = "sk-test-ABCDEFGHIJ1234567890wxyz"
+KEY = "sk-test-ABCDEFGHIJ1234567890wxyz"  # gitleaks:allow (nep-sleutel voor de test)
 
 
 class H(BaseHTTPRequestHandler):

@@ -21,7 +21,7 @@
 #   UPSCALE_TILE     tegelgrootte voor opschalen; lager bij weinig VRAM (512)
 services:
   ai-worker:
-    image: ghcr.io/jonasz1996/modlab-ai-worker:${WORKER_VERSION:-1.0.0}
+    image: ghcr.io/jbogaert-labs/modlab-ai-worker:${WORKER_VERSION:-1.0.0}
     container_name: modlab-ai-worker
     restart: unless-stopped
     ports: ["${WORKER_PORT:-7860}:${WORKER_PORT:-7860}"]

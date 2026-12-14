@@ -1,0 +1,30 @@
+# Publiceert een schone release van ModLab naar jbogaert-labs/modlab (handmatig via Actions > Run workflow).
+# Standaard DRY-RUN: er wordt niets gepusht; je krijgt een artifact met de export en de release-notes om na te kijken.
+# Nodig in deze repo: secret RELEASE_APP_PRIVATE_KEY en variabele RELEASE_APP_ID (Settings > Secrets and variables).
+# Dit is de enige workflow die in deze dev-repo draait (geen test-CI: tests draaien lokaal).
+name: Publiceer naar jbogaert-labs/modlab
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versie zonder v, bv. 1.0.0 (moet als '## [x.y.z]' in CHANGELOG.md staan)"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry-run: alleen exporteren en scannen, niets pushen"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    uses: jbogaert-labs/.github/.github/workflows/publish-to-public.yml@main
+    with:
+      version: ${{ inputs.version }}
+      public_repo: jbogaert-labs/modlab
+      dry_run: ${{ inputs.dry_run }}
+    secrets:
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

@@ -86,7 +86,7 @@ More detail: [docs/install.md](docs/install.md) ([Nederlands](docs/install.nl.md
 
 ## What it does
 
-ModLab puts Jonas' modding tools behind one web page. The start page has two cards: the **Forza Horizon 6 modding
+ModLab puts a set of modding tools behind one web page. The start page has two cards: the **Forza Horizon 6 modding
 tool** (`ui/fh6.html`, all FH6 tools below) and **ReShade**. Every page is available in Dutch and English: use the
 NL/EN button at the top right (the choice is stored per browser in `localStorage['modlab-lang']`).
 
@@ -244,7 +244,7 @@ messages can also send an `*_en` field.
 
 ## License
 
-ModLab itself: MIT. The underlying tools and shader packs have their own licences (Freesound = CC0/CC-BY per sample,
+ModLab itself: MIT (see [LICENSE](LICENSE)). The underlying tools and shader packs have their own licences (Freesound = CC0/CC-BY per sample,
 ReShade shaders = per repo).
 
 ## About this project

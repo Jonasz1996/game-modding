@@ -1,0 +1,2 @@
+docs\.jbogaert\.be
+^/tmp/export/tests/test_fh6_branding\.py:[0-9]+:.*(10\.1\.2\.3|10\.0\.0\.5)

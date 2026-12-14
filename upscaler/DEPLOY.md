@@ -17,7 +17,7 @@ Geen andere wijziging nodig; ModLab gebruikt alleen `/api/tags`, `/api/ps`, `/ap
 
 ## 2. ModLab-AI-worker (nieuw, deze map)
 
-Kant-en-klaar zonder build: publieke image `ghcr.io/jonasz1996/modlab-ai-worker:<versie>` met `compose.yml`
+Kant-en-klaar zonder build: publieke image `ghcr.io/jbogaert-labs/modlab-ai-worker:<versie>` met `compose.yml`
 (zie [PUBLISH.md](PUBLISH.md)); de tabel hieronder is de variant die zelf bouwt.
 
 Container voor GPU-taken: Real-ESRGAN-opschaling (textures) en opnames opschonen (FH6 Audio, vinkje AI-bewerking), beheerbaar vanuit ModLab (status, VRAM vrijgeven, model

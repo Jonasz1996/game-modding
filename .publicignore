@@ -1,0 +1,7 @@
+# Niet mee naar de publieke repo jbogaert-labs/modlab (rsync --exclude-from; .git, .claude, .env*, workflows van
+# deze dev-repo, .publicignore en .release-allow gaan er altijd al uit)
+__pycache__/
+*.pyc
+data/
+.venv/
+node_modules/
