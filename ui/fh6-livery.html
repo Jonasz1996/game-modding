@@ -215,7 +215,7 @@ async function loadLib(){$('grid').innerHTML=`<span class="muted">${t('bibliothe
  $('ddecal').innerHTML=LIB.decals.map(d=>`<option>${esc(d)}</option>`).join('');
  $('tdecal').innerHTML=LIB.decals.map(d=>`<option ${d==='decal094'?'selected':''}>${esc(d)}</option>`).join('');pickers();showOrig();render();staged()}
 function renderSrc(){if(!LIB)return;$('src').innerHTML=`${t('bron')}: ${esc(LIB.source)} · ${LIB.vinyls.length} ${t('vormen')} · ${LIB.decals.length} decals · ${LIB.hires} hi-res meshes`+
-  (LIB.installed?` · <span class="ok">${t('eigen Decals.zip staat in mediapc')}</span>`:'')+(LIB.errors.length?` · <span class="bad">${esc(LIB.errors.join('; '))}</span>`:'');
+  (LIB.installed?` · <span class="ok">${t('eigen Decals.zip staat in mediapc')}</span>`:'')+(LIB.errors.length?` · <span class="bad">${esc(LIB.errors.map(x=>I18N.err(x)).join('; '))}</span>`:'');
  const v=$('set').value;$('set').innerHTML=`<option value="">${t('alle sets')}</option>`+LIB.sets.map(s=>`<option value="${esc(s.set)}">${esc(s.set)} (${s.count})</option>`).join('');$('set').value=v}
 function dlabel(n){const e=LIB&&LIB.decal_names&&LIB.decal_names[n];return e?(LANG==='en'?e.en:e.nl):''}
 function dtitle(n){const l=dlabel(n);return l?`${n} – ${l}`:n}
@@ -276,7 +276,7 @@ async function showPlan(id){CURPLAN=id;clearTimeout(PT);let j;try{j=await api('/
  $('pjob').style.display='';$('ptitle').textContent=j.name;$('psrc').src=`/api/livery/plans/${id}/source.png`;
  $('pbar').style.width=(100*j.done/j.total||0)+'%';
  $('ptext').innerHTML=j.state==='running'?`${t('bezig')}: ${j.done} ${t('van')} ${j.total} ${t('vormen')}${j.rmse!=null?' · '+t('afwijking')+' '+(j.rmse*100).toFixed(1)+'%':''}`:
-  j.state==='done'?`<span class="ok">${t('klaar')}</span>: ${j.result_shapes??j.done} ${t('vormen')} · ${t('afwijking')} ${((j.rmse||0)*100).toFixed(1)}%`:`<span class="bad">${t('mislukt')}: ${esc(j.error||t('onbekend'))}</span>`;
+  j.state==='done'?`<span class="ok">${t('klaar')}</span>: ${j.result_shapes??j.done} ${t('vormen')} · ${t('afwijking')} ${((j.rmse||0)*100).toFixed(1)}%`:`<span class="bad">${t('mislukt')}: ${esc(I18N.err(j.error)||t('onbekend'))}</span>`;
  if(j.state==='running'){$('pprev').removeAttribute('src');$('pdl').innerHTML='';$('psteps').innerHTML='';PT=setTimeout(()=>showPlan(id),1200);return}
  if(j.state==='done'){$('pprev').src=`/api/livery/plans/${id}/preview.svg?t=${Date.now()}`;
   $('pdl').innerHTML=['preview.svg','steps.csv','geometrize.json'].map(f=>`<a href="/api/livery/plans/${id}/${f}?download=true&lang=${LANG}">${f}</a>`).join(' · ')+
@@ -342,7 +342,7 @@ async function unstage(n){const j=await api('/api/livery/decal/unstage',{decal:n
 function planHtml(j){return `<table><tr><th>${t('doel')}</th><td>${esc(j.target)} ${j.exists?'<span class="warn">'+t('(wordt overschreven, eerst back-up)')+'</span>':t('(nieuw)')}</td></tr>
  <tr><th>decals</th><td>${esc((j.decals||[]).join(', '))}</td></tr><tr><th>${t('grootte')}</th><td>${j.size?(j.size/1e6).toFixed(1)+' MB':''}</td></tr>
  <tr><th>zipmanifest</th><td>${j.manifest?esc(j.manifest)+'<br><small>'+esc(j.manifest_line)+'</small>':'<span class="bad">'+t('niet gevonden')+'</span>'}</td></tr>
- <tr><th>game</th><td>${j.game_running===true?'<span class="bad">'+t('draait, sluit eerst af')+'</span>':j.game_running===false?'<span class="ok">'+t('niet actief')+'</span>':'<span class="warn">'+t('onbekend (lokale bron)')+'</span>'}</td></tr></table>`+(j.warning?`<div class="tip warn">${esc(j.warning)}</div>`:'')}
+ <tr><th>game</th><td>${j.game_running===true?'<span class="bad">'+t('draait, sluit eerst af')+'</span>':j.game_running===false?'<span class="ok">'+t('niet actief')+'</span>':'<span class="warn">'+t('onbekend (lokale bron)')+'</span>'}</td></tr></table>`+(j.warning?`<div class="tip warn">${esc(I18N.err(j.warning))}</div>`:'')}
 $('dplan').onclick=async()=>{try{const j=await api('/api/livery/decal/install',{dry_run:true});$('dout').innerHTML=planHtml(j);$('dinst').disabled=j.game_running===true}catch(e){$('dout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
 $('dinst').onclick=async()=>{if(!confirm(t('Eigen decals in de game zetten? Er komt eerst een back-up op de game-pc.')))return;
  try{const j=await api('/api/livery/decal/install',{dry_run:false});$('dout').innerHTML=planHtml(j)+`<pre>${esc(j.log.join('\n'))}</pre>`;$('dinst').disabled=true;loadLib()}catch(e){$('dout').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};

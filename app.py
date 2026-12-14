@@ -165,6 +165,48 @@ class Ctx:
 C = Ctx()
 app = FastAPI(title="ModLab")
 
+# Webcheck ronde 2: security-headers in de app zelf, voor installaties zonder Nginx Proxy Manager ervoor.
+# 'unsafe-inline' is nodig: de pagina's gebruiken inline <script> en onclick. Externe bronnen alleen voor
+# afbeeldingen en audio (zoekresultaten, Freesound-voorbeelden). Een header die de proxy al zette, blijft staan.
+# MODLAB_CSP vervangt de CSP; MODLAB_SECURITY_HEADERS=0 zet alles uit.
+CSP_DEFAULT = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+               "img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' data: blob:; "
+               "font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; "
+               "form-action 'self'; frame-ancestors 'self'")
+SECURITY_HEADERS = {
+    b"content-security-policy": os.environ.get("MODLAB_CSP", CSP_DEFAULT).encode(),
+    b"x-frame-options": b"SAMEORIGIN",
+    b"x-content-type-options": b"nosniff",
+    b"referrer-policy": b"strict-origin-when-cross-origin",
+    b"permissions-policy": (b"camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), "
+                            b"fullscreen=(self), screen-wake-lock=(self)"),
+    b"cross-origin-opener-policy": b"same-origin",
+}
+
+
+class SecurityHeaders:
+    """Pure ASGI (geen BaseHTTPMiddleware): streams, Range en WebSockets blijven ongemoeid."""
+
+    def __init__(self, app_):
+        self.app = app_
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def send_h(msg):
+            if msg["type"] == "http.response.start":
+                have = {k.lower() for k, _ in msg.get("headers", [])}
+                msg["headers"] = list(msg.get("headers", [])) + [(k, v) for k, v in SECURITY_HEADERS.items()
+                                                                 if k not in have]
+            await send(msg)
+
+        await self.app(scope, receive, send_h)
+
+
+if os.environ.get("MODLAB_SECURITY_HEADERS", "1") != "0":
+    app.add_middleware(SecurityHeaders)
+
 
 @app.exception_handler(RequestValidationError)
 async def readable_validation(request: Request, exc: RequestValidationError):

@@ -75,6 +75,24 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await page.goto(BASE + '/index.html?mask=0'); await sleep(500);
   check('7: ?mask=0 zet uit', await page.evaluate(() => !window.ModLabMask && !localStorage.getItem('modlab-mask')));
 
+  // ---- ronde 2: geen pagina breekt door de CSP; serverfouten in het Engels
+  const fs = require('fs'), path = require('path');
+  const all = fs.readdirSync(path.join(__dirname, '..', 'ui')).filter(f => f.endsWith('.html'));
+  await ctx.addInitScript(() => { window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI)); });
+  const viol = [];
+  for (const pg of all) {
+    const p2 = await ctx.newPage(); p2.on('pageerror', e => errors.push(pg + ': ' + e.message));
+    await p2.goto(BASE + '/' + pg); await sleep(900);
+    const v = await p2.evaluate(() => window.__csp || []); if (v.length) viol.push(pg + ': ' + v.join(','));
+    await p2.close();
+  }
+  check('r2: geen CSP-blokkades op ' + all.length + " pagina's", !viol.length, viol.join(' | '));
+  await page.goto(BASE + '/fh6-tirefx.html'); await sleep(500);
+  await page.evaluate(() => I18N.set('en')); await sleep(800);
+  const d = await page.evaluate(async () => (await (await fetch('/api/handling/surfaces')).json()).detail);
+  check('r2: serverfout in het Engels', /not found|required/.test(d) && !/niet gevonden|verplicht/.test(d), d);
+  await page.evaluate(() => I18N.set('nl'));
+
   check('geen JS-fouten', !errors.length, errors.join(' | '));
   await browser.close();
   console.log(fails.length ? `\n${fails.length} FOUT(EN)` : '\nALLES OK');

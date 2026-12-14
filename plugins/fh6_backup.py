@@ -335,6 +335,31 @@ def register(app, C):
         extra = [rel for low, (rel, _) in sorted(now.items()) if low not in known]
         return {"changed": changed, "missing": missing, "extra": extra, "same": same}
 
+    def manifest_scope(man):
+        """Welke manifestregels bij deze back-up horen (functie path -> bool), of None = hele bestand (alleen als
+        de back-up uitdrukkelijk alleen het zipmanifest bevat)."""
+        if partial(man):
+            keys = {G.manifest_key(p) for p in man.get("paths", []) + man.get("absent", []) if p.lower().endswith(".zip")}
+            return lambda k: k in keys
+        dirs = [G.manifest_key(p) + "\\" for k in man.get("sections", []) if k != "zipmanifest"
+                for p in SECTIONS.get(k, {}).get("paths", [])]
+        if not dirs:
+            return None
+        return lambda k: any(k.startswith(d) for d in dirs)
+
+    def restore_manifest(g, tfs, root, bid, f, relevant):
+        real = g.find(f["rel"])
+        bak = tfs.read_bytes(G.join(root, bid, "files", f["rel"]))
+        if not real:   # er is geen manifest meer: dan is er ook niets van andere mods te verliezen
+            g.write_bytes(f["rel"], bak)
+            return f"{f['rel']}: ontbrak, hele bestand teruggezet"
+        cur = g.read_bytes(real)
+        new, ch = G.manifest_restore_lines(cur, bak, relevant)
+        if new == cur:
+            return None
+        g.write_bytes(real, new)
+        return f"{f['rel']}: {len(ch)} regel(s) teruggezet, regels van andere mods ongemoeid"
+
     def do_restore(g, tfs, root, man, bid, delete_extra):
         """Herstel uitvoeren (synchroon). Eerst een automatische back-up van de huidige staat."""
         label = f"automatisch vóór herstel van {bid}"
@@ -346,9 +371,17 @@ def register(app, C):
         todo = [f for f in man["files"] if f["rel"] in want]
         set_job(id=bid, message="terugzetten", files_total=len(todo), files_done=0,
                 bytes_total=sum(f["size"] for f in todo), bytes_done=0)
-        written, removed = [], []
+        written, removed, notes = [], [], []
         for i, f in enumerate(todo):
             if not allowed(man, f["rel"]):
+                continue
+            if G.is_manifest(f["rel"]) and manifest_scope(man) is not None:
+                # 1.15: zipmanifest.user.xml nooit in zijn geheel terugzetten, alleen de regels van deze back-up
+                note = restore_manifest(g, tfs, root, bid, f, manifest_scope(man))
+                if note:
+                    written.append(f["rel"])
+                    notes.append(note)
+                set_job(files_done=i + 1)
                 continue
             dst = g.find(f["rel"]) or f["rel"]
             n, sha = G.copy(tfs, G.join(root, bid, "files", f["rel"]), g, dst, progress=bump)
@@ -362,7 +395,8 @@ def register(app, C):
                 if allowed(man, rel):
                     g.remove(rel)
                     removed.append(rel)
-        rec = {"at": time.time(), "auto_backup": pre["id"], "written": len(written), "removed": len(removed)}
+        rec = {"at": time.time(), "auto_backup": pre["id"], "written": len(written), "removed": len(removed),
+               **({"manifest": notes} if notes else {})}
         man.setdefault("restores", []).append(rec)
         write_json(tfs, G.join(root, bid, "manifest.json"), man)
         return {"id": bid, **rec, "unchanged": d["same"], "removed_files": removed[:50]}

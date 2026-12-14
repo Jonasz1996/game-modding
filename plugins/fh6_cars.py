@@ -1112,7 +1112,25 @@ def register(app, C, carindex, fsmod):
         done = []
         try:
             for rel in man.get("backed_up", []):
-                if rel.rsplit("/", 1)[0] not in ALLOWED_REAL(man) and rel.lower() != MANIFEST:
+                if rel.lower() == MANIFEST.lower():
+                    # 1.15: nooit het hele manifest van toen terugzetten (dan verdwijnen later geïnstalleerde mods):
+                    # alleen de regels van de zips die deze installatie schreef/toevoegde
+                    keys = {G.manifest_key(r) for r in man.get("added", []) + man.get("written", []) + man.get("backed_up", [])
+                            if r.lower().endswith(".zip")}
+                    real = fs.find(rel)
+                    if not real:   # manifest is weg: niets van andere mods te verliezen
+                        fs.write_bytes(rel, (bdir / "files" / rel).read_bytes())
+                        done.append("terug: " + rel)
+                        continue
+                    if not keys:
+                        continue
+                    cur = fs.read_bytes(real)
+                    new, ch = G.manifest_restore_lines(cur, (bdir / "files" / rel).read_bytes(), lambda k: k in keys)
+                    if new != cur:
+                        fs.write_bytes(real, new)
+                        done.append(f"zipmanifest: {len(ch)} regel(s) van deze installatie teruggezet, de rest ongemoeid")
+                    continue
+                if rel.rsplit("/", 1)[0] not in ALLOWED_REAL(man):
                     continue
                 fs.write_bytes(rel, (bdir / "files" / rel).read_bytes())
                 done.append("terug: " + rel)
@@ -1127,10 +1145,11 @@ def register(app, C, carindex, fsmod):
         man["restored"] = time.time()
         (bdir / "manifest.json").write_text(json.dumps(man, indent=1))
         try:
-            reindex_paths(fs, [a.split(": ", 1)[1] for a in done])
+            reindex_paths(fs, [a.split(": ", 1)[1] for a in done if not a.startswith("zipmanifest:")])
         except Exception:
             pass
-        back = [a[len("terug: "):] for a in done if a.startswith("terug: ")]
+        back = [a[len("terug: "):] for a in done if a.startswith("terug: ")] + \
+            [MANIFEST for a in done if a.startswith("zipmanifest:")]
         gone = [a[len("verwijderd: "):] for a in done if a.startswith("verwijderd: ")]
         baks = [g for g in gone if g.lower().endswith(".bak")]
         return {"restored": True, "actions": done, "files_restored": len(back),
