@@ -409,12 +409,23 @@ def talk_windows(x, ct=None, cr=None, win_s=2.0, hop_s=1.0):
     x: audio 48 kHz (elke schaal). Geeft (t0, talk, loud, steady) per venster van win_s s: talk = spraakachtig,
     loud = hoorbaar (niet de stille rest), steady = toerental binnen 15 % (bij gas geven geldt de maat niet)."""
     from scipy.signal import butter, resample_poly, sosfiltfilt
+    try:  # ronde 9 (1.9): herbemonsteren en filteren in stukken, zelfde waarden met veel minder geheugen
+        from rpmtrack import _resample_blocks as resample, _sosfiltfilt_blocks as filtfilt
+    except ImportError:  # oudere fh6synth (MODLAB_TOOL)
+        def resample(v, up, down):
+            return resample_poly(v, up, down)
+
+        def filtfilt(sos, v, inplace=False):
+            return sosfiltfilt(sos, v)
     empty = (np.zeros(0), np.zeros(0, bool), np.zeros(0, bool), np.zeros(0, bool))
-    y = resample_poly(np.asarray(x, dtype=np.float32), 1, 6)  # 48 -> 8 kHz (float32: geen kopie van 48 kHz in float64)
+    y = resample(np.asarray(x, dtype=np.float32), 1, 6)  # 48 -> 8 kHz (float32: geen kopie van 48 kHz in float64)
     if len(y) < 8000 * (win_s + 0.5):
         return empty
-    b = sosfiltfilt(butter(4, [300, 3400], "band", fs=8000, output="sos"), y)
-    env = sosfiltfilt(butter(4, 12, "low", fs=8000, output="sos"), b * b)[::80]  # 100 waarden/s
+    b = filtfilt(butter(4, [300, 3400], "band", fs=8000, output="sos"), y)
+    del y
+    b *= b  # eigen array: in place kwadrateren (zelfde waarden als b * b)
+    env = filtfilt(butter(4, 12, "low", fs=8000, output="sos"), b, inplace=True)[::80].copy()  # 100 waarden/s
+    del b
     e = 10 * np.log10(np.maximum(env, 1e-12))
     ref = float(np.percentile(e, 95))
     ef = np.maximum(e, ref - 35.0)  # stiltes tussen woorden niet laten overheersen
@@ -662,7 +673,7 @@ def score_recording(x, c, cyl, engine="petrol", rpm_max=0, rt=None, ingame=None,
     aud = None
     if lvl is not None and len(lvl) == len(ct) and len(lvl):
         aud = lvl >= float(np.percentile(lvl, 95)) - 25.0
-    peak = float(np.max(np.abs(x))) if len(x) else 0.0
+    peak = float(max(np.max(x), -np.min(x))) if len(x) else 0.0  # 1.9: zonder kopie van |x|
     tw = talk_windows(x, ct, cr)
     rng = ((getattr(ingame, "PROFILE", None) or {}).get("Exh") or {}).get("tilt_range") or {}
 
@@ -1144,6 +1155,17 @@ def register(app, C):
                 scores.pop(next(iter(scores)))
             scores[key] = res
 
+    def quick_curve(a, progress):
+        """Snelle curve (R6-3). Ronde 9 (1.9): eerst het 16 kHz-signaal maken en de audio loslaten tijdens de rondes
+        (de score leest ze daarna opnieuw in); zelfde uitkomst als curve_new(x, quick=True)."""
+        x = load_pm1(a["path"])
+        args = (a["cyl"], a["engine"], a["rpm_max"], a["octave"], a["method"], a["idle_hint"])
+        if not (A._accepts(rt.curve2, "y16") and hasattr(rt, "_prep16_raw")):  # oudere fh6synth (MODLAB_TOOL)
+            return A.curve_new(rt, x, *args, quick=True, progress=progress)
+        y = rt._prep16_raw(x)
+        del x
+        return A.curve_new(rt, None, *args, quick=True, progress=progress, y16=rt._prep16_norm(y))
+
     def full_score(a):
         c = A.get_curve(core, rt, a["path"], a["cyl"], a["engine"], a["rpm_max"], a["octave"], a["method"], a["idle_hint"])
         x = load_pm1(a["path"])
@@ -1197,10 +1219,9 @@ def register(app, C):
                             break
                     j["waiting"] = False
                     if got:
-                        x = load_pm1(a["path"])
-                        cq = A.curve_new(rt, x, a["cyl"], a["engine"], a["rpm_max"], a["octave"], a["method"],
-                                         a["idle_hint"], quick=True, progress=lambda f: j.__setitem__("sub", f))
+                        cq = quick_curve(a, lambda f: j.__setitem__("sub", f))
                         j["stage"], j["sub"] = "quick_score", 0.0
+                        x = load_pm1(a["path"])
                         j["quick"] = {**score_recording(x, cq, a["cyl"], a["engine"], a["rpm_max"], rt, ingame, rc),
                                       "method": a["method"], "quick": True}
                         del x, cq

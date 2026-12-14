@@ -88,16 +88,27 @@ def _import_tool(C):
 
 
 # ---------------------------------------------------------------- audio-helpers
-def read_pcm16(p):
+def read_pcm16(p, block=1 << 20):
+    """PCM16-WAV als float32 -1..1 (meerdere kanalen: gemiddelde). Ronde 9 (1.9): in stukken van `block` frames
+    ingelezen en omgezet, dus zonder de ruwe bytes en een tweede kopie van de hele opname (15 min: piek 173 i.p.v.
+    ~430 MB); dezelfde waarden als in één keer."""
     with wave.open(str(p), "rb") as w:
         if w.getsampwidth() != 2:
             raise ValueError("geen PCM16")
         sr, ch, n = w.getframerate(), w.getnchannels(), w.getnframes()
-        raw = w.readframes(n)
-    x = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
-    if ch > 1:
-        x = x.reshape(-1, ch).mean(axis=1)
-    return x, sr
+        x = np.empty(n, np.float32)
+        i = 0
+        while i < n:
+            raw = w.readframes(min(int(block), n - i))
+            if not raw:
+                break
+            v = np.frombuffer(raw, dtype="<i2").astype(np.float32)
+            v /= 32768.0
+            if ch > 1:
+                v = v.reshape(-1, ch).mean(axis=1)
+            x[i:i + len(v)] = v
+            i += len(v)
+    return (x if i == n else x[:i].copy()), sr
 
 
 def write_pcm16(p, x, sr=SR):
@@ -299,9 +310,10 @@ _CURVE_ERRORS = {}  # R8-2: sleutel -> foutmelding van een curve die op de achte
 
 class AnalysisGate:
     """R8-2: zware analyses (RPM-curve, snelle ronde van de score) samen binnen een geheugenbudget
-    (MODLAB_ANALYSIS_MB, standaard 2000 MB). Korte opnames lopen naast elkaar, lange na elkaar: een curve van 24 min
-    piekt op ~1,5 GB, de snelle ronde op ~1,3 GB. Wie eerst aanschuift, gaat eerst (FIFO); een analyse die alleen al
-    groter is dan het budget mag lopen als er niets anders loopt."""
+    (MODLAB_ANALYSIS_MB, standaard 2000 MB). Korte opnames lopen naast elkaar, lange na elkaar: sinds ronde 9 (1.9,
+    stuksgewijs rekenen) piekt een curve van 15 min op ~0,4 GB (was ~1 GB), de snelle ronde op ~0,3 GB. Wie eerst
+    aanschuift, gaat eerst (FIFO); een analyse die alleen al groter is dan het budget mag lopen als er niets anders
+    loopt."""
 
     def __init__(self, budget_mb):
         self.budget = float(budget_mb)
@@ -347,14 +359,16 @@ GATE = AnalysisGate(_budget_mb())
 
 
 def analysis_mb(path, quick=False):
-    """Geschat piekgeheugen (MB) van een analyse, gemeten op opnames van 10 en 24 min: curve ~1,05 MB en snelle
-    ronde ~0,9 MB per seconde audio (16-bit-WAV op 48 kHz). Geen WAV: het hele budget (loopt dan alleen)."""
+    """Geschat piekgeheugen (MB) van een analyse (16-bit-WAV op 48 kHz). Ronde 9 (1.9): gemeten op opnames van 3, 8
+    en 15 min (bovenop het proces): curve 144/234/408 MB, snelle ronde met score 93/171/297 MB; met marge 100 MB plus
+    0,45 (curve) of 0,35 (snelle ronde) MB per seconde audio. Vroeger 1,05 en 0,9 MB/s. Geen WAV: het hele budget
+    (loopt dan alleen)."""
     try:
         with wave.open(str(path), "rb") as w:
             dur = w.getnframes() / float(w.getframerate() or 1)
     except (OSError, EOFError, wave.Error):
         return GATE.budget
-    return 100.0 + (0.9 if quick else 1.05) * dur
+    return 100.0 + (0.35 if quick else 0.45) * dur
 QUICK_HOP = 0.08  # R6-3: snelle eerste ronde met een kwart van de meetpunten (4 x 20 ms) en zonder verfijningsronde
 # met 4 x zo grote stappen mag het pad per stap ook 4 x zo ver springen; bij 7/s (standaard) bijna een octaaf, waardoor
 # het begin van een snelle trek op een halve schaal belandde (synthetisch 3 x 22 s: Acc 68 / Dec 63 tegen 82 / 87).
@@ -471,7 +485,7 @@ def _accepts(fn, name):
 
 
 def curve_new(rt, x, cyl, engine="petrol", rpm_max=0, octave="auto", method="new", idle_hint=0, quick=False,
-              progress=None):
+              progress=None, y16=None):
     """curve2 + detect_regions2 zoals stap 03 ze gebruikt (method new of blip). quick=True (R6-3): een kwart van
     de meetpunten (QUICK_HOP) en geen verfijningsronde, ongeveer 1/5 van de rekentijd, voor een voorlopige score."""
     hint = {"idle_hint": idle_hint} if idle_hint else {}  # stationair uit de basisbank (stap 02), als die er is
@@ -481,6 +495,8 @@ def curve_new(rt, x, cyl, engine="petrol", rpm_max=0, octave="auto", method="new
         tune = {**tune, "hop_s": QUICK_HOP, "refine": 0, **({} if method == "blip" else {"max_rate": QUICK_MAX_RATE})}
     if progress is not None and _accepts(rt.curve2, "progress"):  # een oudere fh6synth (MODLAB_TOOL) kent dat niet
         tune["progress"] = progress
+    if y16 is not None:  # 1.9: 16 kHz-signaal al gemaakt (de 48 kHz-audio is dan al losgelaten)
+        tune["y16"] = y16
     c = rt.curve2(x, int(cyl), engine, int(rpm_max or 0) or None, octave, **hint, **tune)
     c["regions"] = rt.detect_regions2(c["times"], c["rpms"], c["conf"], c.get("level_db"), engine, **hint)
     c["rpm_max"] = int(rpm_max or rt.DEFAULT_MAX.get(engine, 9000))
@@ -535,7 +551,34 @@ def curve_in_background(core, rt, path, cyl, engine="petrol", rpm_max=0, octave=
     return key
 
 
+def _prepared_audio(core, rt, p):
+    """Ronde 9 (1.9): audio inlezen, de signaaldelen van de kwaliteitscontrole doen en het 16 kHz-signaal voor de
+    curve maken; de 48 kHz-audio daarna meteen loslaten (de rondes van de curve hebben alleen het 16 kHz-signaal
+    nodig). Geeft (y16, duur in s, kwaliteit zonder zekerheid of None)."""
+    x = load_curve_audio(core, p)
+    dur = len(x) / SR
+    try:
+        q = rt.audio_quality(x)
+    except Exception:  # alleen informatie: mag de curve niet tegenhouden
+        q = None
+    y = rt._prep16_raw(x)
+    del x
+    return rt._prep16_norm(y), dur, q
+
+
 def _compute_curve_now(core, rt, p, key, cyl, engine, rpm_max, octave, method, idle_hint=0):
+    if method != "old" and _accepts(rt.curve2, "y16") and hasattr(rt, "audio_quality_conf"):
+        y, dur, q = _prepared_audio(core, rt, p)
+        c = curve_new(rt, None, cyl, engine, rpm_max, octave, method, idle_hint,
+                      progress=lambda f: _CURVE_PROGRESS.__setitem__(key, f), y16=y)
+        del y
+        c["method"] = method
+        c["dur"] = round(dur, 3)
+        try:
+            c["quality"] = rt.audio_quality_conf(q, c.get("conf")) if q is not None else None
+        except Exception:
+            c["quality"] = None
+        return _keep_curve(key, c)
     x = core.load_audio(str(p)) if method == "old" else load_curve_audio(core, p)
     if method == "old":
         c = rt.curve(x, int(cyl), engine, int(rpm_max or 12000), octave)
@@ -550,6 +593,10 @@ def _compute_curve_now(core, rt, p, key, cyl, engine, rpm_max, octave, method, i
         c["quality"] = rt.audio_quality(x, c.get("conf"))
     except Exception:  # alleen informatie: mag de curve niet tegenhouden
         c["quality"] = None
+    return _keep_curve(key, c)
+
+
+def _keep_curve(key, c):
     if len(_CURVES) >= 6:
         _CURVES.pop(next(iter(_CURVES)))
     _CURVES[key] = c

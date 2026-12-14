@@ -17,6 +17,8 @@
 Herbouwen met huidige versie: build krijgt rebuilt_from (versie onder de oorspronkelijke build)
 Echte app: engine_start op een synthetische koude start, /api/cars/{code}/engine-rpm en best-idle-loop met
 after_start.
+1.9   lange opnames stuksgewijs: met kleine blokken bit voor bit dezelfde curve, score, praatvensters, kwaliteit en
+      ingelezen audio als in één keer; de helpers zijn gelijk aan resample_poly/sosfiltfilt/uniform_filter1d
 """
 import json
 import os
@@ -815,6 +817,154 @@ def real_app():
     check('"how": "simulator"' in sim, "simulator markeert zijn herbouw")
 
 
+# ====================================================================== 1.9 stuksgewijs rekenen
+def deep_same(a, b, path=""):
+    """Exact gelijk (arrays: zelfde vorm, type en waarden, NaN op dezelfde plaats); geeft de eerste afwijking."""
+    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+        a_, b_ = np.asarray(a), np.asarray(b)
+        ok = a_.shape == b_.shape and a_.dtype == b_.dtype and np.array_equal(a_, b_, equal_nan=a_.dtype.kind == "f")
+        return None if ok else path or "array"
+    if isinstance(a, dict) and isinstance(b, dict):
+        if list(a) != list(b):
+            return f"{path} sleutels"
+        for k in a:
+            d = deep_same(a[k], b[k], f"{path}.{k}")
+            if d:
+                return d
+        return None
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        if len(a) != len(b) or type(a) is not type(b):
+            return f"{path} lengte"
+        for i, (u, v) in enumerate(zip(a, b)):
+            d = deep_same(u, v, f"{path}[{i}]")
+            if d:
+                return d
+        return None
+    if isinstance(a, float) and isinstance(b, float) and a != a and b != b:
+        return None
+    return None if (a == b and type(a) is type(b)) else f"{path}: {a!r} != {b!r}"
+
+
+def stukken():
+    """1.9: lange opnames stuksgewijs (herbemonsteren, filters, niveau, krukhoek, Viterbi, kwaliteitscontrole,
+    inlezen). Met kleine blokken moet alles bit voor bit gelijk zijn aan in één keer, en in één keer gelijk aan de
+    scipy/numpy-functies van vroeger."""
+    sys.path.insert(0, str(ROOT / "vendor" / "fh6synth"))
+    import rpmtrack as rt
+    import core
+    import ingame
+    import refcompare as rc
+    from scipy.ndimage import uniform_filter1d
+    from scipy.signal import butter, resample_poly, sosfiltfilt
+    from plugins import fh6_audio as FA
+    from plugins import fh6_recsearch as RS
+    rng = np.random.default_rng(19)
+    x32 = (rng.standard_normal(50001) * 3000).astype(np.float32)
+    x64 = x32.astype(np.float64) * 1.01
+    ok = True
+    for up, down in ((1, 3), (1, 6), (2, 5), (3, 64), (1, 60), (7, 9)):
+        a = rt._resample_blocks(x32, up, down, dtype=float, block=4096)
+        b = rt._resample_blocks(x32, up, down, block=4096)
+        buf = np.zeros(len(a) + 10)
+        rt._resample_blocks(x64, up, down, out=buf[5:5 + len(a)], block=4096)
+        ok &= deep_same(a, resample_poly(x32.astype(float), up, down)) is None
+        ok &= deep_same(b, resample_poly(x32, up, down)) is None
+        ok &= deep_same(buf[5:5 + len(a)], resample_poly(x64, up, down)) is None and not buf[:5].any() and not buf[-5:].any()
+    check(ok, "1.9 herbemonsteren in stukken = resample_poly over het hele signaal (ook float32 en in een buffer)")
+    ok = True
+    for sos in (butter(2, 18.0, btype="high", fs=16000, output="sos"), butter(4, 4000.0, btype="low", fs=16000, output="sos"),
+                butter(4, [300, 3400], "band", fs=8000, output="sos"), butter(4, 12, "low", fs=8000, output="sos")):
+        for x_ in (x32, x64):
+            ok &= deep_same(rt._sosfiltfilt_blocks(sos, x_, block=3000), sosfiltfilt(sos, x_)) is None
+        xc = x64.copy()
+        got = rt._sosfiltfilt_blocks(sos, xc, inplace=True, block=3000)
+        ok &= got is xc and deep_same(got, sosfiltfilt(sos, x64)) is None
+    check(ok, "1.9 heen-en-terugfilter in stukken = sosfiltfilt (ook in place)")
+    y = rng.standard_normal(40000)
+    idx = np.minimum((np.arange(0, 2.5, 0.02) * 16000).astype(int), len(y) - 1)
+    check(deep_same(rt._sq_mean_at(y, 640, idx, block=3000), uniform_filter1d(y * y, 640, mode="nearest")[idx]) is None
+          and deep_same(rt._sq_mean_at(y, 640, idx), uniform_filter1d(y * y, 640, mode="nearest")[idx]) is None,
+          "1.9 lopend niveau in stukken = uniform_filter1d(y * y) op de meetpunten")
+    xc = (rng.standard_normal(10000) * 1000).astype(np.float32)
+    for st, ln in ((995, 3), (1998, 4), (2996, 9), (3999, 1), (4000, 4), (5996, 2004), (9996, 4)):
+        xc[st:st + ln] = 32000.0 * (1 if st % 2 else -1)
+    near = (xc >= 31360.0) | (xc <= -31360.0)
+    d = np.diff(np.concatenate([[0], near.astype(np.int8), [0]]))
+    runs = np.nonzero(d == -1)[0] - np.nonzero(d == 1)[0]
+    old = int(runs[runs >= 4].sum())
+    check(all(rt._clip_run_samples(xc, 31360.0, block=b_) == old for b_ in (1000, 999, 4000, 1 << 20)) and old == 4 + 9 + 5 + 2004 + 4,  # 3999 + 4000-4003 = één run van 5
+          f"1.9 clipping-runs in stukken (ook over de grens van een stuk) = np.diff over alles ({old})")
+    conf = np.clip(rng.random(500), 0, 1)
+    q1 = rt.audio_quality(xc, conf)
+    check(deep_same(rt.audio_quality_conf(rt.audio_quality(xc), conf), q1) is None and q1.get("clip_pct", 0) > 0
+          and "clear_pct" in q1 and rt.audio_quality_conf({"warnings": []}, conf) == {"warnings": []},
+          "1.9 kwaliteitscontrole eerst zonder zekerheid, clear_pct later aangevuld = in één keer")
+    # inlezen in stukken (mono en stereo)
+    w1, w2 = TMP / "r19_mono.wav", TMP / "r19_stereo.wav"
+    write_wav(w1, 0.5 * np.sin(np.arange(30001) / 7.0))
+    st2 = (np.stack([0.4 * np.sin(np.arange(20001) / 5.0), 0.3 * np.cos(np.arange(20001) / 3.0)], axis=1) * 32767).astype("<i2")
+    with wave.open(str(w2), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(st2.tobytes())
+    ok = True
+    for wp, ch in ((w1, 1), (w2, 2)):
+        with wave.open(str(wp), "rb") as w:
+            raw = w.readframes(w.getnframes())
+        ref = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+        if ch > 1:
+            ref = ref.reshape(-1, ch).mean(axis=1)
+        for b_ in (1000, 4097, 1 << 20):
+            got, sr = FA.read_pcm16(wp, block=b_)
+            ok &= sr == SR and deep_same(got, ref) is None
+    check(ok, "1.9 WAV inlezen in stukken = in één keer (mono en stereo)")
+    # curve, score en praatvensters: kleine blokken = alles in één keer; met y16 = met x
+    rpm = np.concatenate([np.full(4 * SR, 850.0), np.geomspace(1000, 6500, 7 * SR), np.geomspace(6500, 1200, 6 * SR),
+                          np.full(5 * SR, 800.0)])
+    xe = engine_like(rpm, 8, seed=19, var=0.08)
+    xe = xe + 0.02 * rng.standard_normal(len(xe)) * (1 + np.sin(2 * np.pi * 5 * np.arange(len(xe)) / SR))
+    xe32 = (np.clip(0.6 * xe / np.max(np.abs(xe)), -1, 1) * 32767).astype(np.int16).astype(np.float32)
+    keep = (rt.BLOCK, rt.BLOCK_ROWS)
+
+    def run_all():
+        c = rt.curve2(xe32, 8, "petrol")
+        cq = rt.curve2(xe32 / 32768.0, 8, "petrol", hop_s=0.08, refine=0, max_rate=3.5)
+        cb = rt.curve2(xe32, 8, "petrol", dechirp=2, refine=0, B=4.0, idle_hint=850, rpm_max=7000)
+        c["regions"] = rt.detect_regions2(c["times"], c["rpms"], c["conf"], c.get("level_db"), "petrol")
+        sc = RS.score_recording(xe32 / 32768.0, c, 8, "petrol", 0, rt, ingame, rc)
+        tw = RS.talk_windows(xe32 / 32768.0, c["times"], c["rpms"])
+        return {"c": c, "cq": cq, "cb": cb, "score": sc, "talk": tw, "q": rt.audio_quality(xe32, c["conf"])}
+    try:
+        rt.BLOCK, rt.BLOCK_ROWS = 1 << 40, 1 << 40
+        whole = run_all()
+        rt.BLOCK, rt.BLOCK_ROWS = 4096, 64
+        small = run_all()
+    finally:
+        rt.BLOCK, rt.BLOCK_ROWS = keep
+    diff = deep_same(small, whole)
+    check(diff is None and whole["score"]["roles"]["Acc"]["score"] > 0,
+          f"1.9 curve (gewoon, snel, blip), score, praatvensters en kwaliteit: in kleine stukken = in één keer ({diff})")
+    c_x = rt.curve2(xe32, 8, "petrol")
+    y16 = rt._prep16_norm(rt._prep16_raw(xe32))
+    check(deep_same(rt.curve2(None, 8, "petrol", y16=y16), c_x) is None and deep_same(rt._prep16(xe32), rt._prep16(xe32.copy())) is None,
+          "1.9 curve met het vooraf gemaakte 16 kHz-signaal (audio al losgelaten) = curve met de audio")
+    # fh6_audio: nieuw pad (audio los vóór de rondes) = vroeger (audio vasthouden, kwaliteit na de curve)
+    wav = TMP / "r19_engine.wav"
+    write_wav(wav, xe32 / 32768.0)
+    key = FA.curve_key(str(wav), 8, "petrol", 0, "auto", "new", 0)
+    FA._CURVES.pop(key, None)
+    new = FA._compute_curve_now(core, rt, wav, key, 8, "petrol", 0, "auto", "new", 0)
+    xa = FA.load_curve_audio(core, wav)
+    oldc = FA.curve_new(rt, xa, 8, "petrol", 0, "auto", "new", 0)
+    oldc["method"], oldc["dur"] = "new", round(len(xa) / SR, 3)
+    oldc["quality"] = rt.audio_quality(xa, oldc.get("conf"))
+    check(deep_same(new, oldc) is None and FA._CURVES.get(key) is new,
+          f"1.9 curve via de server (audio los vóór de rondes) = vroeger ({deep_same(new, oldc)})")
+    check(FA.analysis_mb(str(wav)) < 120 and FA.analysis_mb(str(wav), quick=True) < FA.analysis_mb(str(wav)),
+          "1.9 geheugenschatting van de analyse volgt de nieuwe pieken (~0,45 MB per seconde)")
+
+
 def main():
     pure()
     tmp = Path(tempfile.mkdtemp(prefix="modlab_r9fake_"))
@@ -822,6 +972,7 @@ def main():
     with TestClient(app) as cl:
         full(cl, C)
     real_app()
+    stukken()
     print()
     if fails:
         print(f"FOUT: {len(fails)} controle(s) mislukt")

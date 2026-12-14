@@ -665,7 +665,7 @@ okb = g8.acquire(tb, timeout=0.5)  # groter dan het budget: mag als er niets and
 g8.release(tb)
 check("R8-2: geheugenbudget: naast elkaar tot het budget, daarna op volgorde; te groot = alleen", ok1 and not ok2 and not ok3
       and ok2b and ok3b and okb and g8.used == 0 and not g8.queue, (ok1, ok2, ok3, ok2b, ok3b, okb, g8.used))
-check("R8-2: schatting piekgeheugen ~1 MB per seconde audio (66 s)", 140 < FA.analysis_mb(str(UPLOAD / "rs_long.wav")) < 200
+check("R8-2/1.9: schatting piekgeheugen ~0,45 MB per seconde audio (66 s)", 120 < FA.analysis_mb(str(UPLOAD / "rs_long.wav")) < 140
       and FA.analysis_mb(str(UPLOAD / "rs_long.wav"), quick=True) < FA.analysis_mb(str(UPLOAD / "rs_long.wav")))
 # curve op de achtergrond: meteen 202 met voortgang, daarna de curve (gelijk aan de gewone aanvraag)
 xb8 = engine_like(np.concatenate([curve, curve]), 8, seed=9, var=0.08)
