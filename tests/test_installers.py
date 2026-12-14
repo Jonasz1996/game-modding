@@ -77,15 +77,20 @@ check("install.sh: set -euo pipefail", "set -euo pipefail" in sh)
 check("install.sh: vraag via /dev/tty", "</dev/tty" in sh and "NONINTERACTIVE" in sh)
 
 # publicatie naar jbogaert-labs/modlab: wat publish-to-public.yml eist
-pub = (ROOT / ".github/workflows/publiceer.yml").read_text()
-rel = (ROOT / ".github/public-workflows/release.yml").read_text()
-check("publiceer.yml: gedeelde workflow + dry_run standaard aan", "publish-to-public.yml@main" in pub
-      and "public_repo: jbogaert-labs/modlab" in pub and "default: true" in pub)
-check("release.yml: release published, amd64+arm64, docs", "types: [published]" in rel
-      and "linux/amd64,linux/arm64" in rel and "docs: true" in rel)
 check("CHANGELOG met versiesectie + LICENSE", re.search(r"(?m)^## \[\d+\.\d+\.\d+\]", (ROOT / "CHANGELOG.md").read_text())
       is not None and (ROOT / "LICENSE").is_file())
-check("geen andere workflows (geen test-CI)", sorted(p.name for p in (ROOT / ".github/workflows").iterdir()) == ["publiceer.yml"])
+# alleen in de dev-repo: de publicatie-workflows en scanregels gaan niet mee naar de publieke export
+if (ROOT / ".github/workflows/publiceer.yml").is_file():
+    pub = (ROOT / ".github/workflows/publiceer.yml").read_text()
+    rel = (ROOT / ".github/public-workflows/release.yml").read_text()
+    check("publiceer.yml: gedeelde workflow + dry_run standaard aan", "publish-to-public.yml@main" in pub
+          and "public_repo: jbogaert-labs/modlab" in pub and "default: true" in pub)
+    check("release.yml: release published, amd64+arm64, docs", "types: [published]" in rel
+          and "linux/amd64,linux/arm64" in rel and "docs: true" in rel)
+    check("geen andere workflows (geen test-CI)",
+          sorted(p.name for p in (ROOT / ".github/workflows").iterdir()) == ["publiceer.yml"])
+else:
+    print("OVERGESLAGEN publicatie-workflows (publieke export)")
 
 # ronde 14/12: Over & updates, Experimental-labels
 idx = (ROOT / "ui/index.html").read_text()
@@ -95,7 +100,6 @@ check("Over & updates: sponsor + koffie (NL+EN)", "https://github.com/sponsors/J
       and "keep receiving updates, new features and projects" in idx)
 i18 = (ROOT / "ui/i18n.js").read_text()
 check("Experimental-lijst + banner", "I.EXPERIMENTAL" in i18 and "markExperimental()" in i18 and "Experimenteel" in i18)
-check(".release-allow: sponsorlink", "sponsors/Jonasz1996" in (ROOT / ".release-allow").read_text())
 
 if shutil.which("shellcheck"):
     r = subprocess.run(["shellcheck", "-S", "warning", str(ROOT / "docs/install.sh")], capture_output=True, text=True)
