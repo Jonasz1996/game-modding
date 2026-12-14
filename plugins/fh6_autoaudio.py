@@ -104,6 +104,7 @@ AFTERMARKET_RE = re.compile(
     r"flowmaster|kooks|long[\s-]?tubes?|headers|cammed|decat|de[\s-]?cat|catless|valved[\s-]?exhaust|"
     r"ryft|frequency[\s-]?intelligent|soul[\s-]?performance|maxton|hamann|mansory)\b")
 RAW_WISH = ("aftermarket", "getuned", "tuned", "straight", "race exhaust", "akrapovi", "sportuitlaat")
+EXHAUST_BAD = ("straight pipe", "straightpipe", "decat")   # BAD_WORDS die alleen over de uitlaat gaan
 
 
 def aftermarket_hits(title):
@@ -134,7 +135,7 @@ TRIM_FAMILIES = [
         ("Impreza", r"\b2\.[05]i\b|\bimpreza~(?:rs|sport|premium)\b", "FB"),
     ], None),
     (r"\bmustang\b", [
-        ("GT", r"\bgt\b(?!~\d)|\bcoyote\b|\b5\.0\b|\bbullitt\b|\bmach~1\b|\bcalifornia~special\b", "Coyote"),
+        ("GT", r"\bgt\b(?!~(?:350|500)\b)|\bcoyote\b|\b5\.0\b|\bbullitt\b|\bmach~1\b|\bcalifornia~special\b", "Coyote"),
         ("Dark Horse", r"\bdark~horse\b", "Coyote DH"),
         ("EcoBoost", r"\becoboost\b|\b2\.3l?\b", "EcoBoost"),
         ("V6", r"\bv6\b|\b3\.[78]l?\b", "V6"),
@@ -156,12 +157,12 @@ TRIM_FAMILIES = [
         ("E-Ray", r"\be~ray\b", "LT hybride"),
     ], None),
     (r"\bhurac[aá]n\b", [
-        ("Huracán", r"\blp~?6[14]0\b|\blp~?580\b|\bevo\b|\bhurac[aá]n~(?:coupe|spyder)\b", "V10"),
+        ("Huracán", r"\blp~?6[14]0(?:~?[24])?\b|\blp~?580(?:~?2)?\b|\bevo\b|\bhurac[aá]n~(?:coupe|spyder)\b", "V10"),
         ("Performante", r"\bperformante\b", "V10"),
         ("STO", r"\bsto\b", "V10"),
         ("Tecnica", r"\btecnica\b", "V10"),
         ("Sterrato", r"\bsterrato\b", "V10"),
-    ], None),
+    ], "Huracán"),
     (r"\br8\b", [
         ("V10", r"\bv10\b|\b5\.2\b|\bplus\b|\bperformance\b", "V10"),
         ("V8", r"\bv8\b|\b4\.2\b", "V8"),
@@ -207,12 +208,13 @@ TRIM_FAMILIES = [
         ("C200/C300", r"\bc~?(?:180|200|220|250|300)d?\b", "I4"),
     ], None),
     (r"\bamg~gt\b", [
-        ("AMG GT (V8)", r"\bamg~gt(?:~[rsc]|~black~series|~pro)?\b(?!~\d)|\bm178\b", "M178"),
+        ("AMG GT (V8)", r"\bamg~gt(?:~[rsc]|~black~series|~pro)?\b(?!~(?:43|53|63)\b)|\bm178\b", "M178"),
         ("AMG GT 43/53", r"\bgt~?(?:43|53)\b", "I6"),
         ("AMG GT 63", r"\bgt~?63s?\b", "M177"),
     ], None),
     (r"\bgolf\b", [
-        ("Golf R", r"\bgolf~r(?:~?32)?\b(?!~?line)|\br32\b", "R"),
+        ("Golf R", r"\bgolf~r\b(?!~?(?:32|line))", "EA888"),
+        ("R32", r"\br32\b|\bvr6\b", "VR6"),
         ("GTI", r"\bgti\b|\bclubsport\b|\btcr\b", "GTI"),
         ("GTD/TDI", r"\bgtd\b|\btdi\b", "TDI"),
     ], None),
@@ -224,6 +226,12 @@ TRIM_FAMILIES = [
         ("RS", r"\bfocus~rs\b|\brs\b", "RS"),
         ("ST", r"\bfocus~st\b|\bst\b", "ST"),
     ], None),
+    (r"\b458\b", [("458 Italia/Spider", r"\bitalia\b|\b458~spider\b", "F136"), ("458 Speciale", r"\bspeciale\b", "F136")],
+     "458 Italia/Spider"),
+    (r"\b488\b", [("488 GTB/Spider", r"\bgtb\b|\b488~spider\b", "F154"), ("488 Pista", r"\bpista\b", "F154")],
+     "488 GTB/Spider"),
+    (r"\b812\b", [("812 Superfast/GTS", r"\bsuperfast\b|\b812~gts\b", "F140"),
+                   ("812 Competizione", r"\bcompetizione\b", "F140")], "812 Superfast/GTS"),
 ] + [(rf"\baudi\b.*\br?s~?{n}\b|\br?s~?{n}\b.*\baudi\b", [
         (f"RS{n}", rf"\brs~?{n}\b", f"RS{n}"), (f"S{n}", rf"\bs~?{n}\b", f"S{n}")], None) for n in range(3, 9)]
 
@@ -316,6 +324,267 @@ def trim_conflict(title, ctx):
             want = [v for k, v in sorted(mine.items()) if k[0] == clash[0][0]]
             return 6.0, f"{tc[clash[0]]} i.p.v. {'/'.join(want)}"
     return 0.0, None
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Ronde 9 (1.13): modelcheck. Alleen het merk controleren was te weinig: voor de F40 kwamen opnames van een Testarossa
+# en bij het aanvullen een getunede F40 (927 pk) en een 488 Pista. Per titel nu een oordeel:
+#   'ok'           juiste modellijn (en generatie, uitvoering), niet getuned
+#   'aftermarket'  juiste auto met een aftermarket-uitlaat terwijl origineel gewenst is (1.2)
+#   'variant'      andere generatie/uitvoering/verwant model, of mogelijk getuned: alleen als fallback, met melding
+#   'weg'          ander model of getuned: nooit gebruiken (Acc, Dec, cold start, aanvullingen)
+TUNED_RE = re.compile((
+    r"\b(?:tuned|tuning|getuned|chip~?tun(?:ed|ing)|remap(?:ped)?|ecu~tuned?|stage~?[1-4]\+?|turbo~kit|big~turbo|"
+    r"single~turbo|turbo~upgrade|upgraded~turbos?|hybrid~turbos?|swap(?:ped)?|built~(?:motor|engine)|"
+    r"forged~(?:internals|engine)|stroker|itbs?|individual~throttle~bodies|e85|flex~fuel|anti~?lag|2~?step|two~step|"
+    r"nitrous|procharg(?:ed|er)|supercharger~kit|cammed|modified|modded)\b").replace("~", r"[\s-]?"))
+HP_RE = re.compile(r"\b(\d{3,4})[\s-]?(hp|whp|bhp|ps|pk|cv|kw)\b")
+TUNED_WISH = ("tuned", "getuned", "tuning", "stage")
+PREFIX_WORDS = {"amg", "srt", "gr", "trd", "nismo", "jcw", "svt", "new", "the"}
+GENERIC_WORDS = {"gt", "gts", "gtr", "gti", "gte", "gtb", "gt2", "gt3", "gt4", "rs", "type", "one", "sport", "sports",
+                 "coupe", "spider", "spyder", "roadster", "cabrio", "cabriolet", "convertible", "sedan", "wagon",
+                 "touring", "turbo", "racing", "race", "special", "edition", "series", "classic", "super", "grand",
+                 "le", "de", "la", "el", "v6", "v8", "v10", "v12", "hybrid", "competition", "performance", "limited",
+                 "street", "track", "pro", "plus"}
+# Modellijnen met generaties: (sleutel, merken, regex op autonaam/model, eigen naam in een titel, andere namen voor
+# dezelfde lijn, verwante modellen (= variant), generaties (naam, regex in een titel, bouwjaar van/tot, motor)).
+# Een andere generatie in de titel = variant: zwaar als de motor verschilt (Supra A90/B58 bij een A80/2JZ).
+LINES = [
+    ("skyline", ("nissan",), r"\bskyline\b", r"\bskyline\b",
+     r"\b(?:bc?n|[eh]c?)?r3[234]\b|\bhakosuka\b|\bkenmeri\b|\bgt~r\b|\brb2[056]", (), [
+         ("C10 Hakosuka", r"\bhakosuka\b|\bkpgc10\b", 1968, 1972, "S20"),
+         ("C110 Kenmeri", r"\bkenmeri\b|\bkpgc110\b", 1972, 1977, "S20"),
+         ("R32", r"\b(?:bc?n|[eh]c?)?r32\b", 1989, 1994, "RB"),
+         ("R33", r"\b(?:bc?n|[eh]c?)?r33\b", 1993, 1998, "RB"),
+         ("R34", r"\b(?:bc?n|[eh]c?)?r34\b", 1998, 2002, "RB"),
+         ("R35", r"\br35\b|\bvr38", 2007, 2030, "VR38")]),
+    ("gtr", ("nissan",), r"\bgt~?r\b", r"\bgt~?r\b", r"\br35\b|\bvr38", (("Skyline", r"\bskyline\b"),), [
+        ("R35", r"\br35\b|\bvr38", 2007, 2030, "VR38"),
+        ("R32-R34", r"\b(?:bc?n|[eh]c?)?r3[234]\b|\brb26", 1989, 2002, "RB26")]),
+    ("supra", ("toyota",), r"\bsupra\b", r"\bsupra\b", r"\ba[789]0\b|\bjza80\b|\b2jz", (), [
+        ("A70 (MK3)", r"\bm?a70\b|\bmk~?(?:3|iii)\b|\b7m~?gte?\b", 1986, 1992, "7M"),
+        ("A80 (MK4)", r"\ba80\b|\bjza80\b|\bmk~?(?:4|iv)\b|\b2jz", 1993, 2002, "2JZ"),
+        ("A90 (MK5)", r"\ba9[01]\b|\bmk~?(?:5|v)\b|\bgr~?supra\b|\bb58\b", 2019, 2030, "B58")]),
+    ("911", ("porsche",), r"\b911\b|\b99[1-7]\b|\b930\b|\b964\b|\bcarrera\b(?!~gt\b)", r"\b911\b",
+     r"\b(?:930|964|993|996|997|991|992)(?:\.[12])?\b|\bcarrera\b(?!~gt\b)", (), [
+         ("930", r"\b930\b", 1975, 1989, "luchtgekoeld"), ("964", r"\b964\b", 1989, 1994, "luchtgekoeld"),
+         ("993", r"\b993\b", 1994, 1998, "luchtgekoeld"), ("996", r"\b996(?:\.[12])?\b", 1998, 2005, "M96"),
+         ("997", r"\b997(?:\.[12])?\b", 2004, 2012, "M96"), ("991", r"\b991(?:\.[12])?\b", 2011, 2019, "9A"),
+         ("992", r"\b992(?:\.[12])?\b", 2019, 2030, "9A")]),
+    ("corvette", ("chevrolet",), r"\bcorvette\b|\bstingray\b|\bz06\b|\bzr~?1\b", r"\bcorvette\b",
+     r"\bvette\b|\bstingray\b|\bz06\b|\bzr~?1\b|\bc[1-8]\b|\bgrand~sport\b", (), [
+         ("C1", r"\bc1\b", 1953, 1962, "C1-C3"), ("C2", r"\bc2\b", 1963, 1967, "C1-C3"), ("C3", r"\bc3\b", 1968, 1982, "C1-C3"),
+         ("C4", r"\bc4\b", 1984, 1996, "C4"), ("C5", r"\bc5\b|\bls[16]\b", 1997, 2004, "LS"),
+         ("C6", r"\bc6\b|\bls[237]\b", 2005, 2013, "LS"), ("C7", r"\bc7\b|\blt[14]\b", 2014, 2019, "LT"),
+         ("C8", r"\bc8\b|\blt[26]\b", 2020, 2030, "LT")]),
+    ("m3", ("bmw",), r"\bm3\b", r"\bm3\b", r"(?!)", (("M4", r"\bm4\b"),), [
+        ("E30", r"\be30\b|\bs14\b", 1986, 1991, "S14"), ("E36", r"\be36\b|\bs5[02]\b", 1992, 1999, "S50"),
+        ("E46", r"\be46\b|\bs54\b", 2000, 2006, "S54"), ("E9x", r"\be9[023]\b|\bs65\b", 2007, 2013, "S65"),
+        ("F80", r"\bf80\b|\bs55\b", 2014, 2018, "S55"), ("G80", r"\bg8[01]\b|\bs58\b", 2021, 2030, "S58")]),
+    ("m4", ("bmw",), r"\bm4\b", r"\bm4\b", r"(?!)", (("M3", r"\bm3\b"),), [
+        ("F82", r"\bf8[23]\b|\bs55\b", 2014, 2020, "S55"), ("G82", r"\bg8[23]\b|\bs58\b", 2021, 2030, "S58")]),
+    ("m5", ("bmw",), r"\bm5\b", r"\bm5\b", r"(?!)", (), [
+        ("E28", r"\be28\b", 1985, 1988, "S38"), ("E34", r"\be34\b|\bs38\b", 1988, 1995, "S38"),
+        ("E39", r"\be39\b|\bs62\b", 1998, 2003, "S62"), ("E60", r"\be6[01]\b|\bs85\b", 2005, 2010, "S85"),
+        ("F10", r"\bf10\b", 2011, 2016, "S63"), ("F90", r"\bf90\b", 2017, 2024, "S63"),
+        ("G90", r"\bg9[09]\b|\bs68\b", 2024, 2030, "S68")]),
+    ("mustang", ("ford",), r"\bmustang\b", r"\bmustang\b", r"\bs[56]50\b|\bs197\b|\bfox~?body\b|\bsn95\b", (), [
+        ("Fox body", r"\bfox~?body\b", 1979, 1993, "5.0 OHV"), ("SN95", r"\bsn95\b|\bnew~edge\b", 1994, 2004, "4.6"),
+        ("S197", r"\bs197\b", 2005, 2014, "S197"), ("S550", r"\bs550\b", 2015, 2023, "Coyote"),
+        ("S650", r"\bs650\b", 2024, 2030, "Coyote")]),
+    ("civic", ("honda",), r"\bcivic\b", r"\bcivic\b", r"\bek9\b|\bep3\b|\bfd2\b|\bfn2\b|\bfk[28]\b|\bfl5\b", (), [
+        ("EK9", r"\bek9\b", 1997, 2000, "B16"), ("EP3", r"\bep3\b", 2001, 2005, "K20A"),
+        ("FD2", r"\bfd2\b", 2007, 2010, "K20A"), ("FN2", r"\bfn2\b", 2007, 2011, "K20A"),
+        ("FK2", r"\bfk2\b", 2015, 2017, "K20C1"), ("FK8", r"\bfk8\b", 2017, 2021, "K20C1"),
+        ("FL5", r"\bfl5\b", 2022, 2030, "K20C1")]),
+    ("golf", ("volkswagen",), r"\bgolf\b", r"\bgolf\b", r"(?!)", (), [
+        ("Mk1", r"\bmk~?(?:1|i)\b", 1974, 1983, "EA827"), ("Mk2", r"\bmk~?(?:2|ii)\b", 1984, 1991, "EA827"),
+        ("Mk3", r"\bmk~?(?:3|iii)\b", 1992, 1997, "Mk3"), ("Mk4", r"\bmk~?(?:4|iv)\b", 1998, 2004, "Mk4"),
+        ("Mk5", r"\bmk~?(?:5|v)\b", 2004, 2008, "Mk5"), ("Mk6", r"\bmk~?(?:6|vi)\b", 2009, 2012, "EA888"),
+        ("Mk7", r"\bmk~?(?:7|vii)(?:\.5)?\b", 2013, 2019, "EA888"), ("Mk8", r"\bmk~?(?:8|viii)(?:\.5)?\b", 2020, 2030, "EA888")]),
+    ("impreza", ("subaru",), r"\bimpreza\b|\bwrx\b|\bsti\b", r"\bimpreza\b|\bwrx\b|\bsti\b", r"\bgc8\b|\b22b\b", (), [
+        ("GC8", r"\bgc8\b|\b22b\b|\bgf8\b", 1992, 2000, "EJ20"),
+        ("GD", r"\bgd[ab]\b|\b(?:blob|bug|hawk)~?eye\b", 2001, 2007, "EJ25"),
+        ("GR/GV", r"\bgr[bf]\b|\bgv[bf]\b", 2008, 2014, "EJ25"), ("VA", r"\bva\b", 2015, 2021, "EJ25"),
+        ("VB", r"\bvb\b|\bfa24\b", 2022, 2030, "FA24")]),
+    ("rx7", ("mazda",), r"\brx~?7\b", r"\brx~?7\b", r"\bf[cd]3s\b", (), [
+        ("SA/FB", r"\bsa22c?\b|\bfb\b", 1978, 1985, "12A"), ("FC", r"\bfc(?:3s)?\b", 1985, 1992, "13B"),
+        ("FD", r"\bfd(?:3s)?\b", 1992, 2002, "13B")]),
+    ("nsx", ("honda", "acura"), r"\bnsx\b", r"\bnsx\b", r"(?!)", (), [
+        ("NA1/NA2", r"\bna[12]\b|\bnsx~?r\b|\bnsx~type~[rs]\b", 1990, 2005, "C30"),
+        ("NC1", r"\bnc1\b|\bhybrid\b", 2016, 2022, "hybride V6")]),
+    ("lancer", ("mitsubishi",), r"\blancer\b|\bevo(?:lution)?\b", r"\blancer\b|\bevo(?:lution)?\b", r"(?!)", (), [
+        ("Evo I-III", r"\bevo(?:lution)?~(?:i{1,3}|[123])\b", 1992, 1995, "4G63"),
+        ("Evo IV-IX", r"\bevo(?:lution)?~(?:iv|vi{0,3}|ix|[4-9])\b|\btommi~makinen\b", 1996, 2007, "4G63"),
+        ("Evo X", r"\bevo(?:lution)?~(?:x|10)\b|\b4b11", 2007, 2016, "4B11")]),
+    ("challenger", ("dodge",), r"\bchallenger\b", r"\bchallenger\b", r"\bhellcat\b|\bredeye\b|\bdemon\b|\bscat~pack\b",
+     (("Charger", r"\bcharger\b"), ("Durango", r"\bdurango\b"), ("Trackhawk", r"\btrackhawk\b")), []),
+    ("charger", ("dodge",), r"\bcharger\b", r"\bcharger\b", r"\bhellcat\b|\bredeye\b|\bscat~pack\b",
+     (("Challenger", r"\bchallenger\b"), ("Durango", r"\bdurango\b"), ("Trackhawk", r"\btrackhawk\b")), []),
+    ("86", ("toyota", "subaru", "scion"), r"\b(?:gt|gr)?~?86\b|\bbrz\b|\bfr~?s\b", r"\b(?:gt|gr)?~?86\b|\bbrz\b|\bfr~?s\b",
+     r"(?!)", (), [
+         ("ZN6/ZC6", r"\bzn6\b|\bzc6\b|\bgt~?86\b|\bfa20\b", 2012, 2020, "FA20"),
+         ("ZN8/ZD8", r"\bzn8\b|\bzd8\b|\bgr~?86\b|\bfa24\b", 2021, 2030, "FA24")]),
+]
+LINES_RX = [(k, mk, _trx(n), _trx(o), _trx(a), [(lab, _trx(r)) for lab, r in rel],
+             [(g, _trx(r), y0, y1, m) for g, r, y0, y1, m in gens]) for k, mk, n, o, a, rel, gens in LINES]
+
+
+def _fold(t):
+    """Kleine letters zonder accenten (Huracán = Huracan), streepjes gelijkgetrokken."""
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(t or ""))
+    return _norm("".join(c for c in t if not unicodedata.combining(c)))
+
+
+def _toks(t):
+    return re.findall(r"[a-z0-9]+", _fold(t))
+
+
+def _grams(t):
+    """Woorden en aaneengeschreven paren/drietallen ('NSX-R' -> 'nsxr', 'GT R' -> 'gtr')."""
+    w = _toks(t)
+    return {"".join(w[i:i + n]) for n in (1, 2, 3) for i in range(len(w) - n + 1)}
+
+
+def generic_line(make_words, text):
+    """Modellijn zonder tabel: het eerste modelwoord na merk en jaartal ('Ferrari F40 1987' -> 'f40'). Te algemeen
+    ('Ford GT', 'AMG ONE') -> samen met merk of voorvoegsel ('fordgt', 'amgone')."""
+    mk = [x for w in make_words for x in _toks(w)]
+    toks = [x for x in _toks(text) if x not in mk and not re.fullmatch(r"(?:19|20)\d\d", x)]
+    pre = ""
+    while toks and toks[0] in PREFIX_WORDS:
+        pre = toks.pop(0)
+    if not toks:
+        return pre or None
+    w = toks[0]
+    if w in GENERIC_WORDS or (len(w) <= 2 and not re.search(r"\d", w)):
+        lead = pre or ("".join(_toks(make_words[0])) if make_words else "")
+        return lead + w
+    return w
+
+
+def line_label(key, text):
+    """'fordgt' -> 'Ford GT', 'f40' -> 'F40': de sleutel zoals hij in de autonaam staat."""
+    words = re.findall(r"[A-Za-z0-9]+", text)
+    for n in (1, 2, 3):
+        for i in range(len(words) - n + 1):
+            if "".join(words[i:i + n]).lower() == key:
+                return " ".join(words[i:i + n])
+    return key.upper()
+
+
+def car_context(make_words, name, model="", wish="", engine="", year=None, stock_hp=None, trim=None):
+    """Alles wat de modelcheck van de auto moet weten: modellijn(en), generatie, uitvoering (trim_context), pk."""
+    mk = [x for w in make_words for x in _toks(w)]
+    lines, gens_car = [], set()
+    srcs = [s for s in (wish, model, name) if s]
+    for k, makes, nrx, orx, arx, rel, gens in LINES_RX:
+        whole = _fold(" ".join(srcs))
+        if not nrx.search(whole) or (makes and not any(m in mk for m in makes)):
+            continue
+        lines.append({"key": k, "label": k.upper() if len(k) <= 3 or re.search(r"\d", k) else k.capitalize(),
+                      "own": orx, "alias": arx, "rel": rel, "gens": gens})
+        for src in srcs:
+            hit = [g for g in gens if g[1].search(_fold(src))]
+            if hit:
+                gens_car = {g[0] for g in hit}
+                break
+        if not gens_car and year:
+            by_year = [g for g in gens if g[2] <= year <= g[3]]
+            if by_year and (len(by_year) == 1 or len({g[4] for g in by_year}) == 1):
+                gens_car = {g[0] for g in by_year}
+        break
+    if not lines:
+        keys = {generic_line(make_words, s) for s in (name, model) if s} - {None}
+        wkeys = {generic_line(make_words, " ".join(wish_terms(wish)))} - {None} if wish_terms(wish) else set()
+        lines = [{"key": k, "label": line_label(k, " ".join(srcs + make_words)), "generic": True}
+                 for k in sorted(keys | wkeys)]
+    return {"make": mk, "lines": lines, "gens": gens_car, "year": year, "stock_hp": stock_hp,
+            "tuned_ok": any(x in (wish or "").lower() for x in TUNED_WISH),
+            "trim": trim if trim is not None else trim_context(name, model, wish, engine)}
+
+
+def hp_values(t):
+    return [float(m.group(1)) * (1.36 if m.group(2) == "kw" else 1.0) for m in HP_RE.finditer(_fold(t))]
+
+
+def title_check(title, ctx, stock=True):
+    """1.13: (oordeel, reden NL, reden EN, straf) voor een titel. Oordelen: zie hierboven."""
+    if not ctx:
+        return "ok", None, None, 0.0
+    t = _fold(title)
+    grams = _grams(title)
+    # modellijn
+    line_ok, rel_hit, gen_line = False, None, None
+    for ln in ctx["lines"]:
+        if ln.get("generic"):
+            if ln["key"] in grams:
+                line_ok = True
+                break
+            continue
+        if ln["own"].search(t):
+            line_ok, gen_line = True, ln
+            break
+        rel_hit = next((lab for lab, rx in ln["rel"] if rx.search(t)), None)
+        if rel_hit:
+            gen_line = ln
+            break
+        if ln["alias"].search(t) or any(g[1].search(t) for g in ln["gens"]):
+            line_ok, gen_line = True, ln
+            break
+    if ctx["lines"] and not line_ok and not rel_hit:
+        want = "/".join(ln["label"] for ln in ctx["lines"])
+        return ("weg", f"ander model (geen {want} in de titel)", f"another model (no {want} in the title)", 10.0)
+    # getuned
+    if not ctx.get("tuned_ok"):
+        m = TUNED_RE.search(t)
+        if m:
+            return "weg", f"getuned ({m.group(0)})", f"tuned ({m.group(0)})", 10.0
+        hps = [v for v in hp_values(title)]
+        sh = ctx.get("stock_hp")
+        if hps and sh and max(hps) > sh * 1.15 + 25:
+            return ("weg", f"getuned ({round(max(hps))} pk, fabriek ~{round(sh)} pk)",
+                    f"tuned ({round(max(hps))} hp, stock ~{round(sh)} hp)", 10.0)
+    out = []   # (straf, nl, en)
+    if rel_hit:
+        out.append((3.0, f"verwant model ({rel_hit})", f"related model ({rel_hit})"))
+    p, why = trim_conflict(title, ctx.get("trim"))
+    if why:
+        out.append((p, why, version_en(why)))
+    if gen_line and ctx.get("gens"):
+        named = [g for g in gen_line["gens"] if g[1].search(t)]
+        if named and not any(g[0] in ctx["gens"] for g in named):
+            mine = [g for g in gen_line["gens"] if g[0] in ctx["gens"]]
+            heavy = not any(g[4] == m[4] for g in named for m in mine)
+            lab = f"{named[0][0]} i.p.v. {'/'.join(sorted(ctx['gens']))}"
+            out.append((6.0 if heavy else 3.0, lab, lab.replace(" i.p.v. ", " instead of ")))
+    if not ctx.get("tuned_ok"):
+        hps = hp_values(title)
+        if hps and not ctx.get("stock_hp") and not re.search(r"\b(?:stock|standaard|serie|original|factory)\b", t):
+            out.append((4.0, f"mogelijk getuned ({round(max(hps))} pk in de titel)",
+                        f"possibly tuned ({round(max(hps))} hp in the title)"))
+    if out:
+        return ("variant", "; ".join(o[1] for o in out), "; ".join(o[2] for o in out), sum(o[0] for o in out))
+    am = aftermarket_hits(t)
+    if am and stock:
+        return "aftermarket", f"aftermarket-uitlaat ({', '.join(am)})", f"aftermarket exhaust ({', '.join(am)})", 6.0
+    return "ok", None, None, 0.0
+
+
+def classify(r, chk):
+    """Oordeel van title_check in een zoekresultaat zetten (check, penalty, version/reject in NL en EN)."""
+    verdict, nl, en, pen = chk
+    r.update(check=verdict, penalty=pen)
+    for k in ("version", "version_en", "reject", "reject_en"):
+        r.pop(k, None)
+    if verdict == "variant":
+        r.update(version=nl, version_en=en)
+    elif verdict == "weg":
+        r.update(reject=nl, reject_en=en)
+    return r
+
+
 WISH_EN = {"origineel": "stock", "standaard": "stock", "rauw": "raw", "luid": "loud", "stil": "quiet",
            "knetters": "pops crackles", "ploffen": "pops", "uitlaat": "exhaust", "stationair": "idle"}
 MAKE_ALIAS = {"honda": ["acura"], "acura": ["honda"], "nissan": ["datsun", "infiniti"], "datsun": ["nissan"],
@@ -335,10 +604,30 @@ def cyl_from(*names):
     return None
 
 
+def split_caps(word):
+    """'AMGGTR' -> 'AMG GTR', 'AMGGT' -> 'AMG GT': aan elkaar geschreven bekende hoofdletterwoorden uit een autocode
+    splitsen (anders haalt simplify_name het hele woord weg). Onbekende codes (RZHE) blijven zoals ze zijn."""
+    known = (KEEP_CAPS | MAKE_CAPS) - {"Z", "M"}
+    if not re.fullmatch(r"[A-Z]{4,12}", word) or word in known:
+        return word
+    best = {0: []}
+    for i in range(len(word)):
+        if i not in best:
+            continue
+        for k in range(2, 7):
+            piece = word[i:i + k]
+            if len(piece) == k and piece in known and (i + k not in best or len(best[i + k]) > len(best[i]) + 1):
+                best[i + k] = best[i] + [piece]
+    return " ".join(best[len(word)]) if len(word) in best else word
+
+
 def car_name(code, makes):
     parts = str(code).split("_")
     make = makes.get(parts[0].upper(), parts[0])
-    model = " ".join(re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Za-z])(?=\d{3,})", " ", p) for p in parts[1:-1] or parts[1:])
+    # 'SkylineGTR' -> 'Skyline GTR', 'SRTHellcat' -> 'SRT Hellcat' (ronde 9: uitvoering herkennen), 'LP6104' -> 'LP 6104'
+    model = " ".join(re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=\d{3,})", " ", p)
+                     for p in parts[1:-1] or parts[1:])
+    model = " ".join(split_caps(w) for w in model.split())
     year = parts[-1] if len(parts) > 2 and re.fullmatch(r"\d{2}", parts[-1]) else ""
     yr = ("20" if year and int(year) < 50 else "19") + year if year else ""
     return make, " ".join(x for x in (make, model, yr) if x)
@@ -435,6 +724,15 @@ def no_videos_error(why):
     if why["long"]:
         nl.append(f"{why['long']} langer dan {MAX_DUR // 60} min")
         en.append(f"{why['long']} longer than {MAX_DUR // 60} min")
+    if why.get("other_model"):
+        nl.append(f"{why['other_model']} van een ander model")
+        en.append(f"{why['other_model']} of another model")
+    if why.get("tuned"):
+        nl.append(f"{why['tuned']} getuned")
+        en.append(f"{why['tuned']} tuned")
+    if why.get("variant"):
+        nl.append(f"{why['variant']} variant(en), aftermarket of mogelijk getuned met een te zwakke titel")
+        en.append(f"{why['variant']} variant(s), aftermarket or possibly tuned with too weak a title")
     if why["failed"]:
         nl.append(f"{len(why['failed'])} zoekopdracht(en) mislukt ({'; '.join(why['failed'])[:200]})")
         en.append(f"{len(why['failed'])} search(es) failed ({'; '.join(why['failed'])[:200]})")
@@ -447,20 +745,26 @@ def no_videos_error(why):
         "(e.g. 'Supra MK4 A80 2JZ-GTE').")
 
 
-def title_score(r, make_words, wish="", year=None, trim=None, stock=None):
+def title_score(r, make_words, wish="", year=None, trim=None, stock=None, ctx=None):
     """Trefwoordregels voor een zoekresultaat (0..10). Hoger = beter bruikbaar als motoropname van een stockauto.
     trim: trim_context() van de auto (ronde 9: andere uitvoering/motor zwaar afgestraft). stock: origineel gewenst
-    (standaard volgens de wens): een aftermarket-uitlaat kost dan 6 punten, bij 'rauw/luid' niets."""
+    (standaard volgens de wens): een aftermarket-uitlaat kost dan 6 punten, bij 'rauw/luid' niets.
+    ctx: car_context() (1.13): dan telt de straf van title_check (ander model/getuned -10, variant, aftermarket)."""
     t = f" {(r.get('title') or '').lower()} "
     ch = (r.get("channel") or "").lower()
     s = 5.0
     if make_words and not any(w in t for w in make_words):
         s -= 4
+    stock = stock_wanted(wish) if stock is None else stock
     s += 0.6 * sum(w in t for w in GOOD_WORDS)
-    s -= 2.0 * sum(w in t for w in BAD_WORDS)
-    if aftermarket_hits(t) and (stock_wanted(wish) if stock is None else stock):
-        s -= 6.0                     # aftermarket-uitlaat = niet origineel: alleen als laatste redmiddel
-    s -= trim_conflict(t, trim)[0]   # R34 GT-T bij een GT-R, WRX bij een STI, RB25 bij RB26 ...
+    # bij 'rauw/luid' is een andere uitlaat geen bezwaar (1.2): die woorden dan niet als slecht tellen
+    s -= 2.0 * sum(w in t for w in BAD_WORDS if stock or w not in EXHAUST_BAD)
+    if ctx is not None:
+        s -= title_check(t, ctx, stock)[3]   # 1.13: ander model, getuned, variant, aftermarket
+    else:
+        if aftermarket_hits(t) and stock:
+            s -= 6.0                     # aftermarket-uitlaat = niet origineel: alleen als laatste redmiddel
+        s -= trim_conflict(t, trim)[0]   # R34 GT-T bij een GT-R, WRX bij een STI, RB25 bij RB26 ...
     if year:
         ys = [int(y) for y in re.findall(r"\b((?:19|20)\d\d)\b", t)]
         if ys:
@@ -648,8 +952,9 @@ def ai_car(ask, info, wish):
             "Answer ONLY with JSON: {\"model\": real make + model + generation/trim, \"engine\": engine code and "
             "type (e.g. '2JZ-GTE inline-6 twin-turbo'), \"cylinders\": number, \"aspiration\": one of "
             "na/turbo/biturbo/supercharged/electric, \"redline_rpm\": stock rev limiter in rpm (number, null if "
-            "unsure), \"queries\": [3 YouTube search strings for a STOCK car: make, "
-            "model, engine, and words like exhaust, acceleration, onboard, cold start], \"avoid\": [words that mark "
+            "unsure), \"hp\": stock power in hp (number, null if unsure), \"queries\": [3 YouTube search strings "
+            "for a STOCK car: make, model, engine, and words like exhaust, acceleration, onboard, cold start], "
+            "\"avoid\": [words that mark "
             "tuned or wrong videos]}. The bank names and burble/backfire presets hint at layout and origin; "
             "a bank name like I6TC = inline-6 turbo, V8NM = V8 naturally aspirated, RST = recorded sound. "
             "name_from_code often contains an internal game trim/chassis code (e.g. RZHE, SRZ) that YouTube titles "
@@ -665,15 +970,19 @@ def ai_car(ask, info, wish):
 
 
 def ai_rank(ask, model, results, wish, engine="", trim=""):
-    """AI-oordeel per video: {id: (score 0-10, waarom, zelfde motor True/False/None)}."""
+    """AI-oordeel per video: {id: (score 0-10, waarom, zelfde motor, zelfde model, getuned)}; True/False/None."""
     sys_ = ("You judge YouTube videos as source material for a STOCK engine sound mod of the given car. Answer ONLY "
-            "with JSON: {\"ranked\": [{\"id\": video id, \"score\": 0-10, \"same_engine\": true/false/null, \"why\": "
+            "with JSON: {\"ranked\": [{\"id\": video id, \"score\": 0-10, \"same_model\": true/false/null, "
+            "\"same_engine\": true/false/null, \"tuned\": true/false/null, \"why\": "
             "short}]}. High: the right car, stock or near-stock exhaust, clear engine sound, acceleration/onboard/"
             "revving/cold start, little talking or music. Low: other car, heavily tuned (big hp numbers, straight pipe, "
             "swaps), aftermarket exhausts (Akrapovic, race exhaust, ...) unless the wish asks for raw/loud, games, "
             "compilations, music. same_engine: false when the title shows another version or engine of the same model "
             "line (e.g. Skyline GT-T/RB25 for a GT-R/RB26, WRX for a WRX STI, Mustang EcoBoost/GT350 for a Mustang GT), "
-            "true when it is clearly the same, null when the title does not say.")
+            "true when it is clearly the same, null when the title does not say. same_model: false when the video is "
+            "about another model or generation (e.g. a Testarossa or 488 Pista for an F40, a GR Supra A90 for a "
+            "Supra A80). tuned: true when the engine is modified (big hp numbers above stock, turbo kit, swap, "
+            "stage 2 ...).")
     lst = [{"id": r["id"], "title": r.get("title"), "channel": r.get("channel"), "minutes": round((r.get("dur") or 0) / 60, 1)}
            for r in results[:15]]
     j = llm_json(ask, sys_, json.dumps({"car": model, "engine": engine or None, "version": trim or None, "wish": wish,
@@ -682,9 +991,8 @@ def ai_rank(ask, model, results, wish, engine="", trim=""):
     for x in (j or {}).get("ranked") or []:
         if isinstance(x, dict) and x.get("id"):
             try:
-                same = x.get("same_engine")
-                out[str(x["id"])] = (max(0.0, min(10.0, float(x.get("score")))), str(x.get("why") or "")[:160],
-                                     same if isinstance(same, bool) else None)
+                b = [x.get(k) if isinstance(x.get(k), bool) else None for k in ("same_engine", "same_model", "tuned")]
+                out[str(x["id"])] = (max(0.0, min(10.0, float(x.get("score")))), str(x.get("why") or "")[:160], *b)
             except (TypeError, ValueError):
                 pass
     return out
@@ -985,16 +1293,38 @@ def register(app, C):
                 if not target or red < target - 500:   # generieke bank tot 8000, echte begrenzer 6200: die telt
                     target, target_src = red, "ai"
             j["car"]["target_rpm"], j["car"]["target_src"] = (round(target) if target else None), target_src
+            # 1.13: modellijn, generatie en fabrieksvermogen (eigen invoer/startlijst bij Opname zoeken, anders de AI)
+            stock_hp = None
+            try:
+                stock_hp = float(fn("/api/recsearch/recommended", "GET")(vehicle=code).get("hp") or 0) or None
+            except Exception:   # Opname zoeken niet geladen of niets bekend: geen probleem
+                stock_hp = None
+            if not stock_hp:
+                try:
+                    stock_hp = float(aic.get("hp") or 0) or None
+                except (TypeError, ValueError):
+                    stock_hp = None
+            if stock_hp and not 40 <= stock_hp <= 2500:
+                stock_hp = None
+            ctx = car_context(mw, name, model if aic.get("model") else "", j["wish"], j["car"]["engine"], year,
+                              stock_hp, trim)
+            j["car"].update(lines=[ln["label"] for ln in ctx["lines"]], gen=sorted(ctx["gens"]) or None,
+                            stock_hp=round(stock_hp) if stock_hp else None)
             step("auto", f"{model} · {cyl} cilinders"
+                 + (f" · model {'/'.join(j['car']['lines'])}" if j["car"]["lines"] else "")
+                 + (f" · generatie {'/'.join(j['car']['gen'])}" if j["car"]["gen"] else "")
                  + (f" · uitvoering {trim['label']}" if trim else "")
                  + (f" · doel {round(target)} rpm" if target else "") + " · zoekt: " + " | ".join(queries),
                  f"{model} · {cyl} cylinders"
+                 + (f" · model {'/'.join(j['car']['lines'])}" if j["car"]["lines"] else "")
+                 + (f" · generation {'/'.join(j['car']['gen'])}" if j["car"]["gen"] else "")
                  + (f" · version {trim['label']}" if trim else "")
                  + (f" · target {round(target)} rpm" if target else "") + " · searching: " + " | ".join(queries),
                  done=True)
 
             yt = fn("/api/youtube/search", "GET")
             fetch, score = fn("/api/youtube/fetch"), fn("/api/recsearch/score")
+            verdicts = {}   # titel -> oordeel uit het zoeken (met het AI-oordeel erbij) voor de meldingen bij de knipsels
             if j.get("from_build"):
                 # "Herbouwen met huidige versie": de bewaarde ruwe opnames, geen nieuwe zoekopdracht
                 scores = []
@@ -1048,7 +1378,7 @@ def register(app, C):
                                 results.append(r)
 
                 search(queries)
-                if not any(title_score(r, mw, j["wish"], year, trim, stock) >= 3 for r in results):
+                if not any(title_score(r, mw, j["wish"], year, trim, stock, ctx) >= 3 for r in results):
                     fb = fallback_queries(make, name, model)
                     step("zoeken", "niets bruikbaars gevonden, eenvoudiger zoeken: " + " | ".join(fb),
                          "nothing usable found, simpler search: " + " | ".join(fb))
@@ -1057,38 +1387,49 @@ def register(app, C):
                 if not results:
                     raise no_videos_error(why)
                 for r in results:
-                    r["rule"] = title_score(r, mw, j["wish"], year, trim, stock)
+                    r["rule"] = title_score(r, mw, j["wish"], year, trim, stock, ctx)
+                    r["base"] = title_score(r, mw, j["wish"], year, None, False)   # zonder model-/uitlaatstraf
                     r["aftermarket"] = aftermarket_hits(r.get("title"))
-                    r["version"] = trim_conflict(r.get("title"), trim)[1]
-                    # zonder de aftermarket-straf: voor 'laatste redmiddel' (1.2)
-                    r["rule_free"] = title_score(r, mw, j["wish"], year, trim, False) if r["aftermarket"] else r["rule"]
+                    classify(r, title_check(r.get("title"), ctx, stock))
+                why["other_model"] = sum(1 for r in results if (r.get("reject") or "").startswith("ander model"))
+                why["tuned"] = sum(1 for r in results if (r.get("reject") or "").startswith("getuned"))
                 results.sort(key=lambda r: -r["rule"])
                 ranked = try_ai("titels", ai_rank, model, results[:15], j["wish"], j["car"]["engine"],
                                 (trim or {}).get("label") or "") or {}
                 for r in results:
                     a = ranked.get(r["id"])
-                    r["ai"], r["why"], same = (a if a else (None, "", None))
+                    r["ai"], r["why"], same, same_model, tuned_ai = (tuple(a) + (None,) * 5)[:5] if a else (None, "", None, None, None)
                     r["total"] = r["rule"] if r["ai"] is None else 0.4 * r["rule"] + 0.6 * r["ai"]
-                    r["total_free"] = r["rule_free"] if r["ai"] is None else 0.4 * r["rule_free"] + 0.6 * r["ai"]
-                    if same is False:   # AI: andere motor/uitvoering (1.1)
-                        r["version"] = r["version"] or "andere motor of uitvoering volgens de AI"
-                        r["total"] = r["total_free"] = min(r["total"], 1.5)
-                    if stock and r["aftermarket"]:   # origineel gewenst: aftermarket alleen als laatste redmiddel
-                        r["total"] = min(r["total"], 2.9)
+                    r["total_base"] = r["base"] if r["ai"] is None else 0.4 * r["base"] + 0.6 * r["ai"]
+                    if tuned_ai is True and not ctx["tuned_ok"] and r["check"] != "weg":   # 1.13
+                        classify(r, ("weg", "getuned volgens de AI", "tuned according to the AI", 10.0))
+                    elif r["check"] != "weg" and (same_model is False or same is False):   # 1.1 / 1.13
+                        nl_ = "ander model volgens de AI" if same_model is False else "andere motor of uitvoering volgens de AI"
+                        en_ = "another model according to the AI" if same_model is False else \
+                            "another engine or version according to the AI"
+                        classify(r, ("variant", "; ".join(x for x in (r.get("version"), nl_) if x),
+                                     "; ".join(x for x in (r.get("version_en"), en_) if x), 6.0))
+                    if r["check"] != "ok":
+                        r["total"] = min(r["total"], 2.9 if r["check"] != "weg" else 0.0)
                 results.sort(key=lambda r: -r["total"])
-                pick = [r for r in results if r["total"] >= 3][:j["max_videos"]]
+                verdicts.update({r.get("title") or "": (r["check"], r.get("version"), r.get("version_en")) for r in results})
+                pick = [r for r in results if r["check"] == "ok" and r["total"] >= 3][:j["max_videos"]]
                 if not pick:
-                    last = sorted([r for r in results if r["aftermarket"] and not r["version"] and r["total_free"] >= 3],
-                                  key=lambda r: -r["total_free"])
-                    pick = last[:1] or results[:1]
-                for r in pick:
-                    if r["version"]:
-                        warn(f"video '{(r.get('title') or '')[:70]}' lijkt een andere uitvoering ({r['version']}): "
-                             "er was niets beters; controleer het geluid voor je installeert",
-                             f"video '{(r.get('title') or '')[:70]}' looks like another version "
-                             f"({version_en(r['version'])}): nothing better was found; check the sound before installing")
+                    # 1.2/1.13: alleen als fallback, met melding: eerst een lichte variant (zelfde motor), dan de juiste
+                    # auto met aftermarket-uitlaat, dan een zware variant; nooit een ander model of getuned
+                    def fb_rank(r):
+                        if r["check"] == "variant":
+                            return 0 if r["penalty"] <= 3 else 2
+                        return 1 if r["check"] == "aftermarket" else 3
+                    fb = sorted([r for r in results if r["check"] != "weg" and (r["check"] == "ok" or r["total_base"] >= 3)],
+                                key=lambda r: (fb_rank(r), -r["total_base"]))
+                    pick = fb[:1]
+                if not pick:
+                    why["variant"] = sum(1 for r in results if r["check"] in ("variant", "aftermarket"))
+                    raise no_videos_error(why)
                 j["videos"] = [{k: r.get(k) for k in ("id", "title", "channel", "dur", "rule", "ai", "why", "total",
-                                                      "aftermarket", "version")}
+                                                      "aftermarket", "check", "version", "version_en", "reject",
+                                                      "reject_en")}
                                for r in results[:10]]
                 step("zoeken", f"{len(results)} video's, gekozen: " + " | ".join((r.get('title') or '')[:50] for r in pick),
                      f"{len(results)} videos, picked: " + " | ".join((r.get('title') or '')[:50] for r in pick), done=True)
@@ -1166,8 +1507,14 @@ def register(app, C):
                         step("knippen", f"{what_nl} zoeken mislukt: {e.detail}", f"{what_en} search failed: {e.detail}")
                         continue
                     for r in res:
-                        r["rule"] = title_score(r, mw, j["wish"], year, trim, stock)
-                    for r in [r for r in sorted(res, key=lambda r: -r["rule"]) if r["rule"] >= 3][:2]:
+                        r["rule"] = title_score(r, mw, j["wish"], year, trim, stock, ctx)
+                        r["check"] = title_check(r.get("title"), ctx, stock)[0]
+                    skipped = [r for r in res if r["check"] != "ok"]
+                    if skipped:   # 1.13: ander model, getuned, variant of aftermarket: nooit als aanvulling
+                        step("knippen", f"{what_nl}: {len(skipped)} video('s) overgeslagen (ander model, getuned of "
+                                        "variant)", f"{what_en}: {len(skipped)} video(s) skipped (another model, tuned "
+                                                    "or variant)")
+                    for r in [r for r in sorted(res, key=lambda r: -r["rule"]) if r["rule"] >= 3 and r["check"] == "ok"][:2]:
                         try:
                             got = fetch({"id": r["id"]})
                             if got["path"] in known:
@@ -1273,9 +1620,11 @@ def register(app, C):
                 except HTTPException as e:
                     res = []
                     step("knippen", f"cold start zoeken mislukt: {e.detail}", f"cold start search failed: {e.detail}")
-                for r in res:   # bij 'origineel' vallen aftermarket-uitlaten (race exhaust ...) hier af (1.2)
-                    r["rule"] = title_score({**r, "dur": None}, mw, j["wish"], year, trim, stock)
-                res = [r for r in sorted(res, key=lambda r: -r["rule"]) if r["rule"] >= 4]
+                for r in res:   # bij 'origineel' vallen aftermarket-uitlaten (race exhaust ...) hier af (1.2), net als
+                    # een ander model, een getunede motor of een variant (1.13)
+                    r["rule"] = title_score({**r, "dur": None}, mw, j["wish"], year, trim, stock, ctx)
+                res = [r for r in sorted(res, key=lambda r: -r["rule"])
+                       if r["rule"] >= 4 and title_check(r.get("title"), ctx, stock)[0] == "ok"]
                 for r in res[:2]:
                     try:
                         got = fetch({"id": r["id"]})
@@ -1351,7 +1700,8 @@ def register(app, C):
                 j["cuts"]["Idle"] = {"title": idle["title"], "start": idle["start"], "end": idle["end"], "rpm": idle["rpm"],
                                      "measured_rpm": idle["measured_rpm"], "cold": idle["cold"], "gain": j["opts"]["idle_gain"],
                                      "after_start": idle.get("after_start")}
-            # ronde 9: wat gebruikt wordt met een aftermarket-uitlaat of van een andere uitvoering, altijd melden (1.1/1.2)
+            # ronde 9: wat gebruikt wordt met een aftermarket-uitlaat of van een variant (andere uitvoering, generatie,
+            # verwant model, mogelijk getuned), altijd melden (1.1/1.2/1.13)
             used = {}
             for role in ("Acc", "Dec"):
                 for c in [chosen[role]["main"]] + chosen[role]["extra"]:
@@ -1368,10 +1718,12 @@ def register(app, C):
                          f"aftermarket exhaust ({', '.join(am)}) in '{title_[:70]}', used for {'/'.join(roles_)}: "
                          + ("sounds louder and rougher than stock; no usable stock recording was found" if stock
                             else "as asked (raw/loud)"))
-                ver = trim_conflict(title_, trim)[1]
-                if ver:
-                    warn(f"'{title_[:70]}' ({'/'.join(roles_)}) lijkt een andere uitvoering ({ver})",
-                         f"'{title_[:70]}' ({'/'.join(roles_)}) looks like another version ({version_en(ver)})")
+                chk = verdicts.get(title_) or title_check(title_, ctx, stock)
+                if chk[0] == "variant":
+                    warn(f"'{title_[:70]}' ({'/'.join(roles_)}) is een variant: {chk[1]}; er was niets beters, "
+                         "controleer het geluid voor je installeert",
+                         f"'{title_[:70]}' ({'/'.join(roles_)}) is a variant: {chk[2]}; nothing better was found, "
+                         "check the sound before installing")
             step("knippen", "Acc {a[rpm][0]}→{a[rpm][1]} rpm ({a[usable]} cycli) · Dec {d[rpm][0]}→{d[rpm][1]} ({d[usable]})"
                  .format(a=j["cuts"]["Acc"], d=j["cuts"]["Dec"]) + (f" · Idle {idle['rpm']} rpm" if idle else " · geen idle"),
                  "Acc {a[rpm][0]}→{a[rpm][1]} rpm ({a[usable]} cycles) · Dec {d[rpm][0]}→{d[rpm][1]} ({d[usable]})"

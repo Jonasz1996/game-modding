@@ -1228,7 +1228,7 @@ def register(app, C, carindex, fsmod):
             raise fs_error(e)
         out = {"engine": eng, "tree": xt, "min": None, "max": None}
         for key in ("MinRPM", "MaxRPM"):
-            m = re.search(key + r'="\s*([\d.]+)', text)
+            m = re.search(r"\b" + key + r"""\s*=\s*["']\s*([\d.]+)""", text)
             if m:
                 out[key[:3].lower()] = int(float(m.group(1)))
         return out

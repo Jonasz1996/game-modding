@@ -375,7 +375,8 @@ def engine_start(x, ct, cr, conf=None, sr=SR, t0=0.0):
     if n < 60:
         return None
     fr = np.asarray(x[: n * hop], np.float32).reshape(n, hop)
-    db = np.convolve(10 * np.log10(np.mean(fr * fr, axis=1) + 1e-12), np.ones(5) / 5, mode="same")
+    # randen herhalen i.p.v. nullen: anders lijkt het begin stiller (of luider) en ziet het een valse start op 0,5 s
+    db = np.convolve(np.pad(10 * np.log10(np.mean(fr * fr, axis=1) + 1e-12), 2, mode="edge"), np.ones(5) / 5, mode="valid")
     ct, cr = np.asarray(ct, float), np.asarray(cr, float)
     cf = np.asarray(conf, float) if conf is not None and len(conf) == len(ct) else np.ones_like(ct)
     i = 10
