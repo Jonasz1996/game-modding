@@ -27,6 +27,8 @@ from plugins import fh6_gamefiles as G
 LEVELS = ("Stock", "Street", "Sport", "Race")
 CHANNELS = ("Engine", "Exhaust", "Intake")
 TREES = ("media", "mediapc")          # mediapc overschrijft media (zoals carindex)
+# ronde 9 (1.11): kanalen met een profiel uit ModularCarConfig.xml (versleutelde EngineSynth-zips in de game)
+PROFILE_CHANNELS = ("Turbo", "SuperCSC", "SuperDSC", "Transmission")
 NAME_OK = re.compile(r"[A-Za-z0-9_.\-]+")
 
 # Best-effort merkcodes -> zoeknaam. Onbekende codes worden gewoon als zoekwoord gebruikt.
@@ -391,7 +393,9 @@ def register(app, C, carindex, fsmod):
         car = {"code": code, "make_code": make, "model_code": rest, "source": tree, "xml_rel": rel,
                # webronde 3 punt 6: grootte zoals in de maplijst, zodat /api/cars/refresh wijzigingen ziet zonder te lezen
                "xml_size": size if size is not None else len(raw),
-               "rst_mod": p["rst"], "rpm_scalar": p.get("rpm_scalar", {}).get("Stock", ""), "props": p["props"]}
+               "rst_mod": p["rst"], "rpm_scalar": p.get("rpm_scalar", {}).get("Stock", ""), "props": p["props"],
+               "profiles": {n: p["channels"][n]["Profile"] for n in PROFILE_CHANNELS
+                            if (p["channels"].get(n) or {}).get("Profile")}}
         parts = {}
         for ch in CHANNELS:
             a = p["channels"].get(ch, {})
@@ -1223,6 +1227,38 @@ def register(app, C, carindex, fsmod):
         return out
 
     C.cars_export_for_base = export_for_base
+
+    def engine_rpm(code, engine=None):
+        """MinRPM/MaxRPM uit de EngineSynth-xml van een motor van de auto (standaard Exhaust Stock), zoals de game die
+        leest (mediapc wint van media): het toerentalbereik van die bank. Ronde 9 (1.3): doel voor 'hoog toerental
+        aanvullen' en 'Acc tot X van Y rpm'. Leest alleen de kleine xml (gecachet naast de basis-export)."""
+        d, c = get_car(code)
+        eng = engine or c["Exhaust_Stock"] or c["Engine_Stock"]
+        if not eng:
+            raise HTTPException(404, "deze auto heeft geen Stock-motor in de auto-xml")
+        check_part(c, eng)
+        xmls = part_files(d, eng)["xml"]
+        xt = pick_tree(xmls, "mediapc")
+        if not xt:
+            raise HTTPException(404, f"{eng}: EngineSynth-xml ontbreekt in de game-map")
+        rel, _, size = engine_rel(d, eng, "xml", xt)
+        try:
+            p = copy_out(source_fs(), rel, CARS / c["code"] / "orig" / "EngineSynth" / f"{eng}.{xt}.xml", size)
+            text = p.read_bytes().decode("utf-8-sig", errors="replace")
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise fs_error(e)
+        out = {"engine": eng, "tree": xt, "min": None, "max": None}
+        for key in ("MinRPM", "MaxRPM"):
+            m = re.search(r"\b" + key + r"""\s*=\s*["']\s*([\d.]+)""", text)
+            if m:
+                out[key[:3].lower()] = int(float(m.group(1)))
+        return out
+
+    @app.get("/api/cars/{code}/engine-rpm")
+    def car_engine_rpm(code: str, engine: str = ""):
+        return engine_rpm(code, engine or None)
 
     def engine_exists(name):
         try:

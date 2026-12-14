@@ -317,6 +317,17 @@ try:
           and c8["channels"]["Exh"].get("spectacle", {}).get("pop_density") == 3.5, res.text[:300])
     res = client.post("/api/workbench/build", json={**b8, "spectacle": "boem"})
     check("Spektakel: onbekende waarde = 400", res.status_code == 400, res.text[:200])
+    # ronde 9: build van 'Herbouwen met huidige versie' (automatische audiomod) = versie van de oorspronkelijke build
+    res = client.post("/api/workbench/build", json={**b8, "rebuilt_from": {"job": jb, "how": "autoaudio",
+                                                                          "autoaudio": "0123456789ab"}})
+    j9 = res.json().get("id") if res.status_code == 200 else None
+    c9 = json.loads((JOBS / j9 / "cfg" / "config.json").read_text()) if j9 else {}
+    check("R9 build met rebuilt_from: versie van de oorspronkelijke build", c9.get("rebuilt_from") == {
+        "job": jb, "root": jb, "how": "autoaudio", "autoaudio": "0123456789ab"}, str(c9.get("rebuilt_from")))
+    res = client.post("/api/workbench/build", json={**b8, "rebuilt_from": {"job": "../../etc", "how": "x"}})
+    j9 = res.json().get("id") if res.status_code == 200 else None
+    c9 = json.loads((JOBS / j9 / "cfg" / "config.json").read_text()) if j9 else {}
+    check("R9 ongeldige rebuilt_from genegeerd", res.status_code == 200 and "rebuilt_from" not in c9, res.text[:200])
     (up / "t9_cold.wav").write_bytes((TMP / "synth" / "idle.wav").read_bytes())
     res = client.post("/api/workbench/rebuild", json={"job_id": jb, "spectacle": "dec",
                                                       "idle_source": {"path": str(up / "t9_cold.wav"), "rpm": 850}})

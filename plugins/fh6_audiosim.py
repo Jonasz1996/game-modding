@@ -234,7 +234,7 @@ def register(app, C):
                     rinfo["note"] = "herbouwen uitgezet: alleen voorstel"
                     break
                 step("herbouwen", f"ronde {rnd}: herbouw van {cur_bid}", f"round {rnd}: rebuilding {cur_bid}")
-                r = run_async(fn("/api/workbench/rebuild")({"job_id": cur_bid, **body}))
+                r = run_async(fn("/api/workbench/rebuild")({"job_id": cur_bid, **body, "how": "simulator"}))
                 nb = r["id"]
                 rinfo["build"] = nb
                 getjob = fn("/api/jobs/{jid}", "GET")

@@ -85,6 +85,8 @@ def main():
         YT["queries"].append(q)
         if "dyno pull" in q or "autobahn" in q:   # aanvulling hoog toerengebied
             return {"results": HIGH if calls.get("hf") else []}
+        if any(k in q for k in ("downshift", "lift off", "revving")):   # aanvulling gas los: hier niets
+            return {"results": []}
         return {"results": YT["fn"](q) if YT["fn"] else VIDEOS}
 
     @app.post("/api/youtube/fetch")
@@ -100,13 +102,15 @@ def main():
 
     @app.post("/api/audio/analyze-region")
     def region(body: dict):
-        usable = {10.0: 3, 40.0: 30, 41.0: 20, 60.0: 25, 20.0: 40, 70.0: 12, 80.0: 50}.get(body["start"], 10)
+        usable = {10.0: 3, 40.0: 30, 41.0: 20, 60.0: 25, 20.0: 70, 70.0: 12, 80.0: 50}.get(body["start"], 10)
         if body["start"] in (80.0, 90.0):
             return {"rpm_start": 2600 if body["start"] == 80.0 else 6000, "rpm_end": 7400, "usable": {"n": usable}}
         return {"rpm_start": 1500, "rpm_end": 6500, "usable": {"n": usable}, "guide": {"t": [0, 1], "r": [1500, 6500]}}
 
     @app.post("/api/audio/best-idle-loop")
     def idle(body: dict):
+        if body.get("after_start") and not calls.get("start_ok"):   # ronde 9: geen motorstart in deze nepvideo
+            raise HTTPException(400, "geen motorstart gevonden")
         return {"start": 2.0, "end": 6.5, "rpm_median": 1500 if "dddd" in body["path"] else 820}  # dddd = cold start
 
     @app.post("/api/audio/split")

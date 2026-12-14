@@ -59,7 +59,7 @@ pre .a{color:var(--ok)}pre .d{color:var(--bad)}pre .h{color:var(--muted)}
    <span id="pager"></span></div></div>
  <div class="tbl"><table><thead><tr><th>auto</th><th>type</th>
   <th>Engine Stock</th><th>Engine Race</th><th>Exhaust Stock</th><th>Exhaust Race</th><th>Intake Stock</th><th>Intake Race</th>
-  <th>Backfire</th><th>TurboBOV</th><th>GearCrack</th><th>Limiter</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+  <th>Backfire</th><th>TurboBOV</th><th>GearCrack</th><th>Limiter</th><th>Turbo</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
  <small>Oranje = anders dan nu in de game (doorgestreept = huidige waarde). Klik een auto om hem aan te passen.</small>
 </div>
 
@@ -120,7 +120,9 @@ pre .a{color:var(--ok)}pre .d{color:var(--bad)}pre .h{color:var(--muted)}
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CH=['Engine','Exhaust','Intake'],LV=['Stock','Street','Sport','Race'],PROPS=['Backfire','TurboBOV','GearCrack','Limiter'];
-const COLS=['Engine_Stock','Engine_Race','Exhaust_Stock','Exhaust_Race','Intake_Stock','Intake_Race',...PROPS];
+// ronde 9 (1.11): profielen uit ModularCarConfig (turbo, compressor, transmissie): alleen kiezen, geen eigen geluid
+const PROFILES=['Turbo','SuperCSC','SuperDSC','Transmission'];
+const COLS=['Engine_Stock','Engine_Race','Exhaust_Stock','Exhaust_Race','Intake_Stock','Intake_Race',...PROPS,'Turbo'];
 let S=null,page=1,cur=null;const PER=50;
 CarSearch.attach('q',()=>{page=1;render()});
 async function api(url,body){const r=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -150,9 +152,9 @@ function cell(c,k){const t=c.target[k]||'',n=c.current[k]||'';
 function render(){
  if(!S)return;const list=filtered(),pages=Math.max(1,Math.ceil(list.length/PER));page=Math.min(page,pages);
  $('pager').innerHTML=`<button onclick="page=Math.max(1,page-1);render()">‹</button> ${page}/${pages} (${list.length}) <button onclick="page=Math.min(${pages},page+1);render()">›</button>`;
- $('rows').innerHTML=list.slice((page-1)*PER,page*PER).map(c=>`<tr onclick="edit('${c.code}')" class="${c.code===cur?'sel':''}"><td><b>${esc(c.code)}</b>${c.source==='media'?' <small>(media)</small>':''}</td><td>${esc(c.type||'?')}</td>${COLS.map(k=>cell(c,k)).join('')}<td>${c.locked?'🔒':''}</td></tr>`).join('')||'<tr><td colspan="13" class="muted">geen auto\'s</td></tr>'}
+ $('rows').innerHTML=list.slice((page-1)*PER,page*PER).map(c=>`<tr onclick="edit('${c.code}')" class="${c.code===cur?'sel':''}"><td><b>${esc(c.code)}</b>${c.source==='media'?' <small>(media)</small>':''}</td><td>${esc(c.type||'?')}</td>${COLS.map(k=>cell(c,k)).join('')}<td>${c.locked?'🔒':''}</td></tr>`).join('')||'<tr><td colspan="14" class="muted">geen auto\'s</td></tr>'}
 function opts(c,k){
- const ch=k.split('_')[0],pool=((S.pools[c.type]||{})[PROPS.includes(k)?k:ch])||[];const t=c.target[k]||'',n=c.current[k]||'';
+ const ch=k.split('_')[0],pool=((S.pools[c.type]||{})[PROPS.includes(k)||PROFILES.includes(k)?k:ch])||[];const t=c.target[k]||'',n=c.current[k]||'';
  const vals=[...new Set([n,t,...pool].filter(Boolean))];
  return vals.map(v=>`<option value="${esc(v)}" ${v===t?'selected':''}>${esc(v)}${v===n?' (nu)':''}</option>`).join('')}
 function edit(code){
@@ -164,7 +166,13 @@ function edit(code){
   <button onclick="resetCar('${c.code}')">Terug naar huidige game-waarden</button><button onclick="preview(['${c.code}'])">Preview diff</button><button onclick="$('edit').style.display='none';cur=null;render()">Sluiten</button></div></div>
   ${CH.map(ch=>`<h3>${ch}</h3><div class="grid">${LV.map(lv=>sel(ch+'_'+lv)).join('')}</div>`).join('')}
   <h3>Overig</h3><div class="grid">${PROPS.map(sel).join('')}</div>
+  <h3>Turbo, compressor en transmissie</h3>${profBlock(c,sel)}
   <small>De lijst toont geluiden van hetzelfde motortype die in de game bestaan; "(nu)" is wat er nu in de game staat.</small>`}
+function profBlock(c,sel){
+ const have=PROFILES.filter(k=>c.current[k]||c.target[k]);
+ if(!c.profiles_known)return '<p class="muted">Profielen onbekend: scan de autolijst opnieuw bij <a href="/fh6-audio.html">FH6 Audio</a>.</p>';
+ if(!have.length)return '<p class="muted">Deze auto heeft geen turbo-, compressor- of transmissieprofiel in de xml (een kanaal toevoegen kan niet).</p>';
+ return `<div class="grid">${have.map(sel).join('')}</div><p class="muted">Kies het profiel van een andere auto met hetzelfde motortype: de turbo-, compressor- en transmissiegeluiden zelf zitten in versleutelde banken van de game, dus een eigen opname kan hier niet. Eigen blow-off- en knalgeluid: <a href="/fh6-fxsounds.html">Effectgeluiden</a>.</p>`}
 async function setVal(code,slot,value){
  try{const r=await api('/api/sounds/set',{code,slot,value});const c=S.cars.find(x=>x.code===code);Object.assign(c,{target:r.target,changed:r.changed,locked:r.locked});
   S.changed_cars=S.cars.filter(x=>x.changed.length).length;render();edit(code)}catch(e){alert(e.message)}}

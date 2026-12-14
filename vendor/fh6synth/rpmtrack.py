@@ -266,7 +266,8 @@ def segment_rpm(times, rpms, start, end, edge=0.3):
 #   idem + 1 verfijningsronde (refine, B 4, band)    86 %  <- standaard (wind 65 %; tikken met bankgrenzen 36 %
 #                                                           tegen 37 % voor dechirp 2 / B 4)
 # De resterende fouten zitten vooral te laag (x0,5 / x0,25) of zijn stukken van een curve die fout zitten.
-from scipy.signal import resample_poly, butter as _butter, sosfiltfilt as _sosfiltfilt  # noqa: E402
+from scipy.signal import resample_poly, butter as _butter, sosfilt as _sosfilt, sosfilt_zi as _sosfilt_zi  # noqa: E402
+from scipy.signal import sosfiltfilt as _sosfiltfilt  # noqa: E402
 
 FS2 = 16000
 HOP2 = 320                 # 20 ms
@@ -274,6 +275,12 @@ F_LO, F_HI = 20.0, 5000.0
 BPO = 96                   # bins per octaaf, voor spectrum en toerentalrooster (0,72 % per bin)
 DEFAULT_MAX = {"petrol": 9000, "diesel": 5500, "highrev": 12000}
 SCALES = (0.5, 2.0, 1 / 3, 3.0, 0.25, 4.0)
+# Ronde 9 (1.9): lange opnames stuksgewijs. Herbemonsteren, heen-en-terugfilters, de lopende niveaumeting, de
+# krukhoek en de Viterbi-invoer werken in blokken van BLOCK samples (of BLOCK_ROWS frames) in plaats van met
+# tussenarrays ter grootte van de hele opname. Elke waarde krijgt dezelfde berekening als vroeger in één keer, dus
+# dezelfde curve en score (tests/test_autoaudio_ronde9.py vergelijkt dat exact); alleen het piekgeheugen daalt.
+BLOCK = 1 << 20
+BLOCK_ROWS = 2048
 
 
 def _tick(progress, frac):
@@ -285,10 +292,111 @@ def _tick(progress, frac):
             pass
 
 
+def _resample_blocks(x, up, down, dtype=None, out=None, block=None):
+    """resample_poly(x, up, down) (standaardvenster, padtype constant) van een 1-D signaal, in stukken. Elk stuk begint
+    op een veelvoud van down en krijgt aan beide kanten een marge die langer is dan het filter, zodat elke
+    uitvoerwaarde exact dezelfde som krijgt als over het hele signaal. dtype: elk stuk eerst naar dit type (zoals
+    resample_poly(np.asarray(x, dtype), ...), maar zonder kopie van de hele opname). out: buffer van de juiste lengte."""
+    block = int(block or BLOCK)
+    g = math.gcd(int(up), int(down))
+    up, down = int(up) // g, int(down) // g
+    x = np.asarray(x)
+    n = len(x)
+
+    def cvt(s):
+        return np.asarray(s, dtype=dtype) if dtype is not None else s
+    step = max(down, (block // down) * down)
+    if up == down == 1 or n <= 2 * step:
+        y = resample_poly(cvt(x), up, down)
+        if out is None:
+            return y
+        out[...] = y
+        return out
+    n_out = -(-n * up // down)
+    m = -(-(24 * max(up, down) + 8) // down) * down  # marge in invoersamples, veelvoud van down
+    for s in range(0, n, step):
+        a, b = max(0, s - m), min(n, s + step + m)
+        seg = resample_poly(cvt(x[a:b]), up, down)
+        k0 = s * up // down
+        k1 = n_out if s + step >= n else (s + step) * up // down
+        off = a * up // down
+        if out is None:
+            out = np.empty(n_out, seg.dtype)
+        out[k0:k1] = seg[k0 - off:k1 - off]
+    return out
+
+
+def _sosfiltfilt_blocks(sos, x, inplace=False, block=None):
+    """sosfiltfilt(sos, x) (padtype odd, standaard padlen) van een 1-D signaal, in stukken: heen en terug met de
+    filtertoestand van stuk tot stuk (sosfilt rekent sample na sample, dus exact dezelfde uitkomst), met één
+    uitvoerbuffer in plaats van ~4 kopieën van de hele opname. inplace=True: de uitkomst komt in x zelf (een eigen,
+    schrijfbare float64-array)."""
+    block = int(block or BLOCK)
+    sos = np.atleast_2d(np.asarray(sos))
+    x = np.asarray(x)
+    n = len(x)
+    n_sec = sos.shape[0]
+    edge = 3 * (2 * n_sec + 1 - min(int((sos[:, 2] == 0).sum()), int((sos[:, 5] == 0).sum())))
+    if x.ndim != 1 or n <= max(edge + 1, 2 * block):
+        return _sosfiltfilt(sos, x)
+    zi = _sosfilt_zi(sos)
+    left = 2 * x[:1] - x[edge:0:-1]  # oneven voortzetting aan beide kanten, zoals sosfiltfilt
+    right = 2 * x[-1:] - x[-2:-(edge + 2):-1]
+    buf = x if inplace else np.empty(n, np.result_type(sos, x, zi))
+    _, z = _sosfilt(sos, left, zi=zi * left[:1])
+    for s in range(0, n, block):
+        ys, z = _sosfilt(sos, x[s:s + block], zi=z)
+        buf[s:s + block] = ys
+    yr, z = _sosfilt(sos, right, zi=z)
+    _, z = _sosfilt(sos, yr[::-1], zi=zi * yr[-1:])
+    for e in range(n, 0, -block):
+        s = max(0, e - block)
+        yb, z = _sosfilt(sos, buf[s:e][::-1], zi=z)
+        buf[s:e] = yb[::-1]
+    return buf
+
+
+def _sq_mean_at(y, size, idx, block=None):
+    """uniform_filter1d(y * y, size, mode='nearest')[idx] zonder y * y en de filteruitvoer over de hele opname:
+    dezelfde lopende som als scipy.ndimage (beginsom, dan + nieuw - oud per sample, delen bij de uitvoer), met
+    cumsum in stukken en de som als overdracht. idx: oplopende sample-indexen."""
+    block = int(block or BLOCK)
+    y = np.asarray(y)
+    n = len(y)
+    s1 = size // 2
+    idx = np.asarray(idx)
+
+    def sq(lo, hi):
+        v = y[np.clip(np.arange(lo, hi) - s1, 0, n - 1)]
+        return v * v
+    vals = np.empty(len(idx))
+    run = np.cumsum(sq(0, size))[-1]
+    for a in range(0, n, block):
+        b = min(n, a + block)
+        if a == 0:
+            v = np.cumsum(np.concatenate(([run], sq(size, b - 1 + size) - sq(0, b - 1))))
+        else:
+            v = np.cumsum(np.concatenate(([run], sq(a - 1 + size, b - 1 + size) - sq(a - 1, b - 1))))[1:]
+        run = v[-1]
+        i0, i1 = np.searchsorted(idx, a), np.searchsorted(idx, b)
+        vals[i0:i1] = v[idx[i0:i1] - a] / size
+    return vals
+
+
+def _prep16_raw(x):
+    """48 kHz -> 16 kHz en hoogdoorlaat 18 Hz (heen en terug), in stukken; nog niet genormaliseerd."""
+    y = _resample_blocks(x, 1, 3, dtype=float)
+    return _sosfiltfilt_blocks(_butter(2, 18.0, btype="high", fs=FS2, output="sos"), y, inplace=True)
+
+
+def _prep16_norm(y):
+    """Normaliseren op de standaardafwijking, in place (zelfde waarden als y / (std + 1e-9))."""
+    y /= (np.std(y) + 1e-9)
+    return y
+
+
 def _prep16(x):
-    y = resample_poly(np.asarray(x, dtype=float), 1, 3)
-    y = _sosfiltfilt(_butter(2, 18.0, btype="high", fs=FS2, output="sos"), y)
-    return y / (np.std(y) + 1e-9)
+    return _prep16_norm(_prep16_raw(x))
 
 
 def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=1.2, Bn=1.0, P=0.5, low_gap=6.0,
@@ -340,12 +448,15 @@ def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=1.2, B
         if ratio <= 0:
             ratio = Fraction(1, 64)
         sr_b = FS2 * ratio.numerator / ratio.denominator
-        yb = resample_poly(y, ratio.numerator, ratio.denominator) if ratio != 1 else y
         W = int(max(64, B * sr_b / fc_c))
         nfft = 1 << int(np.ceil(np.log2(2 * W)))
-        yp = np.pad(yb, (W // 2, W))
-        n_b = len(yb)
-        del yb  # geheugen: alleen de opgevulde kopie is nog nodig (bij 24 min tot ~180 MB per band)
+        if ratio != 1:  # 1.9: in stukken herbemonsteren, meteen in de opgevulde buffer (geen losse kopie + np.pad)
+            n_b = -(-n * ratio.numerator // ratio.denominator)
+            yp = np.zeros(W // 2 + n_b + W, np.result_type(y.dtype, np.float32))
+            _resample_blocks(y, ratio.numerator, ratio.denominator, out=yp[W // 2:W // 2 + n_b])
+        else:
+            n_b = n
+            yp = np.pad(y, (W // 2, W))
         win = np.hanning(W)
         cen = np.minimum((times * sr_b).astype(int), n_b - 1)
         view = np.lib.stride_tricks.sliding_window_view(yp, W)
@@ -406,23 +517,35 @@ def order_salience(y, cyl, r_lo, r_hi, B=5.0, hop_s=0.02, H=6, Af=1.0, Dm=1.2, B
             S[s0:s0 + 512, m_a:m_b] = np.nan_to_num(sc, nan=0.0)
             step += 1
             _tick(progress, step / n_steps)
+        # 1.9: de buffer van deze band loslaten vóór de volgende wordt aangemaakt (de view hield hem anders vast:
+        # bij de laatste banden 2 x ~115 MB tegelijk bij 15 min)
+        del view, yp, frames
     return times, rpm, S
 
 
 def _viterbi2(E, dmax, cost):
-    T, M = E.shape
+    return _viterbi2_rows(E.shape[0], E.shape[1], lambda i, j: E[i:j], dmax, cost)
+
+
+def _viterbi2_rows(T, M, rows_of, dmax, cost, block=None):
+    """Viterbi over T frames en M toerentalbins; rows_of(i, j) geeft de scores van frames i..j-1 (1.9: per blok
+    berekend, zodat de hele scorematrix niet tegelijk in het geheugen hoeft)."""
+    block = int(block or BLOCK_ROWS)
     d = np.arange(-dmax, dmax + 1)
     pen = cost * (d / dmax) ** 2
     back = np.zeros((T, M), np.int16)
+    E = rows_of(0, min(T, block))
     prev = E[0].astype(np.float64)
     pad = np.full(M + 2 * dmax, -1e18)
     rows = np.arange(M)
     for t in range(1, T):
+        if t % block == 0:
+            E = rows_of(t, min(T, t + block))
         pad[dmax:dmax + M] = prev
         cand = np.lib.stride_tricks.sliding_window_view(pad, 2 * dmax + 1) - pen[None, :]
         k = np.argmax(cand, axis=1)
         back[t] = k - dmax
-        prev = cand[rows, k] + E[t]
+        prev = cand[rows, k] + E[t % block]
     path = np.zeros(T, dtype=int)
     path[-1] = int(np.argmax(prev))
     for t in range(T - 1, 0, -1):
@@ -442,7 +565,7 @@ def _smooth_path(r, t, win_s=0.1):
 SC_FACTORS = (0.25, 1 / 3, 0.5, 1.0, 2.0, 3.0, 4.0)
 
 
-def order_spectrum(y, t, rpms, conf=None, B_seg=16, S=1024, o_max=48.0, min_w=0.15):
+def order_spectrum(y, t, rpms, conf=None, B_seg=16, S=1024, o_max=48.0, min_w=0.15, overwrite=False):
     """Gemiddeld ordespectrum langs de gevolgde curve ("computed order tracking").
 
     Het signaal (16 kHz, zoals _prep16) wordt per stuk van B_seg motorcycli herbemonsterd op vaste krukashoek:
@@ -452,16 +575,30 @@ def order_spectrum(y, t, rpms, conf=None, B_seg=16, S=1024, o_max=48.0, min_w=0.
     Zo telt de hele opname mee, met veel minder ruis dan in een los venster van een paar cycli.
 
     Geeft (D, B_seg, gewicht): D[b] is de orde b / B_seg. Orde 1 = de cyclusfrequentie van de curve (rpm/120).
-    Klopt de curve, dan liggen de lijnen op hele ordes en is het halverwege stil."""
+    Klopt de curve, dan liggen de lijnen op hele ordes en is het halverwege stil.
+
+    overwrite=True (1.9): y (float64) mag overschreven worden; het laagdoorlaatfilter komt dan in y zelf (geen kopie
+    van de hele opname). Zelfde uitkomst."""
     from scipy.ndimage import median_filter
     y = np.asarray(y, dtype=float)
     n = len(y)
     t = np.asarray(t, dtype=float)
     r = _smooth_path(rpms, t)
     c = np.ones_like(r) if conf is None else np.clip(np.nan_to_num(np.asarray(conf, dtype=float)), 0, 1)
-    y = _sosfiltfilt(_butter(4, 4000.0, btype="low", fs=FS2, output="sos"), y)
-    rs = np.interp(np.arange(n) / FS2, t, r)
-    theta = np.concatenate([[0.0], np.cumsum(rs[:-1])]) / 120.0 / FS2  # cycli sinds het begin
+    own = bool(overwrite) and y.dtype == np.float64 and y.flags.c_contiguous and y.flags.writeable
+    y = _sosfiltfilt_blocks(_butter(4, 4000.0, btype="low", fs=FS2, output="sos"), y, inplace=own)
+    # cycli sinds het begin: toerental per sample en de lopende som in stukken (1.9; cumsum met de som als
+    # overdracht telt in dezelfde volgorde op, dus dezelfde waarden als over de hele opname)
+    theta = np.zeros(max(1, n))
+    run = None
+    for a in range(0, n - 1, BLOCK):
+        b = min(n - 1, a + BLOCK)
+        rs = np.interp(np.arange(a, b) / FS2, t, r)
+        cs = np.cumsum(rs) if run is None else np.cumsum(np.concatenate(([run], rs)))[1:]
+        theta[1 + a:1 + b] = cs
+        run = cs[-1]
+    theta /= 120.0
+    theta /= FS2
     dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.02
     cc = np.concatenate([[0.0], np.cumsum(c)]) * dt  # integraal van de zekerheid, voor het gemiddelde per stuk
     tc = np.concatenate([t, [t[-1] + dt]])
@@ -474,10 +611,14 @@ def order_spectrum(y, t, rpms, conf=None, B_seg=16, S=1024, o_max=48.0, min_w=0.
     acc = np.zeros(nb)
     wsum = 0.0
     th_off = np.arange(L) / S
-    samples = np.arange(n, dtype=float)
     for s0 in range(0, len(starts), 32):
         st = starts[s0:s0 + 32]
-        pos = np.interp(st[:, None] + th_off[None, :], theta, samples)
+        q = st[:, None] + th_off[None, :]
+        # samplepositie per krukhoek: np.interp op het stuk van theta dat deze stukken overspant, met de
+        # samplenummers als getallen (zelfde uitkomst als met theta en np.arange(n) over de hele opname)
+        j0 = max(0, int(np.searchsorted(theta, q[0, 0], side="right")) - 2)
+        j1 = min(n, int(np.searchsorted(theta, q[-1, -1], side="right")) + 2)
+        pos = np.interp(q, theta[j0:j1], np.arange(j0, j1, dtype=float))
         ta, tb = pos[:, 0] / FS2, pos[:, -1] / FS2
         w = (np.interp(tb, tc, cc) - np.interp(ta, tc, cc)) / np.maximum(tb - ta, 1e-3)
         keep = w >= min_w
@@ -561,12 +702,14 @@ def _wpct(v, w, q):
     return float(v[o][min(len(v) - 1, int(np.searchsorted(cw, q / 100.0 * cw[-1])))])
 
 
-def scale_check(y, t, rpms, conf, cyl, engine="petrol", rpm_max=9000, factors=SC_FACTORS, delta=0.5, idle_hint=None, **kw):
+def scale_check(y, t, rpms, conf, cyl, engine="petrol", rpm_max=9000, factors=SC_FACTORS, delta=0.5, idle_hint=None,
+                overwrite=False, **kw):
     """Kies de schaal van de hele curve met het ordespectrum langs de curve (zie order_spectrum en
     lattice_scores), plus een zachte grens voor wat bij het motortype past (laagste toerental niet onder
     ~0,75 x idle-ondergrens, hoogste niet ver boven het maximum). Geeft een dict met factor, marge (dB) en de
-    scores per factor; factor 1 = curve klopt. Alleen wisselen als dat minstens `delta` dB beter past."""
-    D, B_seg, wsum = order_spectrum(y, t, rpms, conf)
+    scores per factor; factor 1 = curve klopt. Alleen wisselen als dat minstens `delta` dB beter past.
+    overwrite=True: y mag overschreven worden (zie order_spectrum)."""
+    D, B_seg, wsum = order_spectrum(y, t, rpms, conf, overwrite=overwrite)
     if D is None:
         return {"factor": 1.0, "margin": 0.0, "scores": {}, "weight": 0.0}
     sc = lattice_scores(D, B_seg, cyl, factors, **kw)
@@ -595,7 +738,7 @@ def scale_check(y, t, rpms, conf, cyl, engine="petrol", rpm_max=9000, factors=SC
 
 def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, move_cost=3.0, prior_w=1.5,
            hop_s=0.02, dechirp=0, scale="check", return_debug=False, idle_hint=None, refine=1, refine_B=4.0,
-           band=0.4, band_w=20.0, progress=None, **sal_kw):
+           band=0.4, band_w=20.0, progress=None, y16=None, **sal_kw):
     """Toerentalcurve volgens het lijnenmodel (zie order_salience). Zelfde uitvoer als curve() plus 'conf'
     (0..1 per punt), 'alternatives' (hoe goed dezelfde curve x factor zou passen) en 'margin' (dB).
 
@@ -623,12 +766,17 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
     zonder dechirp de schaal (minder octaaffouten op sweeps) en volgt de verfijning toch snel gas geven.
 
     progress (optioneel): functie die de fractie 0..1 van het werk krijgt (rondes en schaalcontrole naar hun
-    geschatte rekentijd). Verandert niets aan de uitkomst."""
+    geschatte rekentijd). Verandert niets aan de uitkomst.
+
+    y16 (optioneel, 1.9): het voorbereide 16 kHz-signaal (_prep16(x)) als de aanroeper het al maakte; x mag dan None
+    zijn. Zo kan de aanroeper de 48 kHz-audio loslaten voor de zware rondes beginnen (zelfde uitkomst). curve2
+    gebruikt y16 aan het eind als werkruimte (het wordt overschreven): geef een eigen kopie mee als je het nog nodig
+    hebt."""
     sal_kw.setdefault("B", 5.0)
     rpm_max = int(rpm_max or DEFAULT_MAX.get(engine, 9000))
     rpm_max = max(2000, min(rpm_max, 16000))
     idle_lo, idle_hi = ENGINE_TYPES.get(engine, ENGINE_TYPES["petrol"])["idle"]
-    y = _prep16(x)
+    y = _prep16(x) if y16 is None else y16
     if len(y) < FS2 * 0.3:
         raise ValueError("opname te kort voor analyse (minstens 0,3 s nodig)")
     ih = float(idle_hint) if idle_hint and 300 <= float(idle_hint) <= 2500 else None
@@ -653,15 +801,22 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
         rounds_done[0] += 1
         a = int(np.searchsorted(grid, r_lo))
         b = int(np.searchsorted(grid, r_hi))
-        med = np.median(S[:, a:b], axis=1, keepdims=True)
+        # 1.9: mediaan per frame en de Viterbi-invoer per blok frames (dezelfde getallen als met de hele matrix,
+        # die bij 15 min ~200 MB float64 was, plus nog eens zoveel aan tussenarrays)
+        med = np.concatenate([np.median(S[i:i + BLOCK_ROWS, a:b], axis=1, keepdims=True)
+                              for i in range(0, len(S), BLOCK_ROWS)])
         lr = np.log(grid[a:b])
         prior = prior_w * (np.maximum(0, np.log(prior_lo) - lr) + np.maximum(0, lr - np.log(rpm_max * 1.02))) / np.log(2)
         dmax = max(1, int(np.ceil(max_rate * hop_s / (np.log(2) / BPO))))
-        M = S[:, a:b] - med - prior[None, :]
-        if around is not None:  # verfijnen: dicht bij de curve van de vorige rondes blijven (geen andere schaal)
-            dist = np.abs(lr[None, :].astype(np.float32) - around[:, None].astype(np.float32)) / np.float32(np.log(2))
-            M -= band_w * np.maximum(0.0, dist - band)
-        pi = _viterbi2(M, dmax, move_cost) + a
+        lr32 = lr[None, :].astype(np.float32)
+
+        def rows_of(i, j):
+            m = S[i:j, a:b] - med[i:j] - prior[None, :]
+            if around is not None:  # verfijnen: dicht bij de curve van de vorige rondes blijven (geen andere schaal)
+                dist = np.abs(lr32 - around[i:j, None].astype(np.float32)) / np.float32(np.log(2))
+                m -= band_w * np.maximum(0.0, dist - band)
+            return m
+        pi = _viterbi2_rows(len(S), b - a, rows_of, dmax, move_cost) + a
         return t, grid, S, a, b, med, pi
 
     from scipy.ndimage import median_filter
@@ -692,7 +847,7 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
     rpms = g_lo * 2.0 ** ((pc + np.clip(off, -0.5, 0.5)) / BPO)
     # zekerheid per punt: score boven het mediaan van het frame, en alleen waar geluid is
     n = len(y)
-    env = np.sqrt(np.maximum(uniform_filter1d(y * y, int(0.04 * FS2), mode="nearest"), 0.0))[np.minimum((t * FS2).astype(int), n - 1)]
+    env = np.sqrt(np.maximum(_sq_mean_at(y, int(0.04 * FS2), np.minimum((t * FS2).astype(int), n - 1)), 0.0))
     lvl = 20 * np.log10(env + 1e-6)
     contrast = S[rows, pc] - med[:, 0]
     conf = np.clip(contrast / 6.0, 0, 1) * (lvl > np.percentile(lvl, 95) - 45)
@@ -712,10 +867,13 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
     best_alt = alts[0] if alts else None
     margin = -best_alt["score"] if best_alt else 9.9
     sc = None
+    S_dbg = S if return_debug else None
+    S = None  # 1.9: niet meer nodig; de schaalcontrole hieronder heeft het geheugen beter zelf
     _tick(progress, 1.0 - w_scale / w_all)
     if scale in ("check", "apply") and octave in (None, "", "auto"):
         try:
-            sc = scale_check(y, t, rpms, conf, cyl, engine, rpm_max, idle_hint=ih)
+            # y is hierna niet meer nodig: het filter van de schaalcontrole mag erin (1.9, geen kopie)
+            sc = scale_check(y, t, rpms, conf, cyl, engine, rpm_max, idle_hint=ih, overwrite=True)
         except Exception as e:  # de controle mag de curve zelf nooit tegenhouden
             sc = {"factor": 1.0, "margin": 0.0, "scores": {}, "error": f"{type(e).__name__}: {e}"}
     _tick(progress, 1.0)
@@ -756,7 +914,7 @@ def curve2(x, cyl, engine="petrol", rpm_max=None, octave="auto", max_rate=7.0, m
            "conf": conf, "alternatives": alts, "margin": round(float(margin), 2), "level_db": lvl,
            "scale_check": sc, "scale": f_man or 1.0, "idle_hint": ih, "rpm_max": rpm_max}
     if return_debug:
-        out.update({"grid": grid, "S": S, "path_bins": pc, "search": (a, b)})
+        out.update({"grid": grid, "S": S_dbg, "path_bins": pc, "search": (a, b)})
     return out
 
 
@@ -958,13 +1116,39 @@ def segment_auto(x, cyl, rpm_start=None, rpm_end=None, engine="petrol", rpm_max=
     return best["offs"], best["sc"], info
 
 
+def _clip_run_samples(x, thr, block=None):
+    """Aantal samples in afgevlakte toppen: runs van >= 4 samples op rij met |x| >= thr. In stukken (1.9); een run
+    over de grens van een stuk telt als één run, dus hetzelfde getal als np.diff over de hele opname."""
+    block = int(block or BLOCK)
+    total, run = 0, 0
+    for s in range(0, len(x), block):
+        seg = x[s:s + block]
+        near = (seg >= thr) | (seg <= -thr)
+        d = np.diff(near.view(np.int8), prepend=np.int8(0), append=np.int8(0))
+        st, en = np.flatnonzero(d == 1), np.flatnonzero(d == -1)
+        lens = en - st
+        if run:
+            if len(st) and st[0] == 0:
+                lens[0] += run
+            elif run >= 4:
+                total += run
+            run = 0
+        if len(en) and en[-1] == len(seg):  # loopt door in het volgende stuk
+            run = int(lens[-1])
+            lens = lens[:-1]
+        total += int(lens[lens >= 4].sum())
+    return total + (run if run >= 4 else 0)
+
+
 def audio_quality(x, conf=None, sr=48000):
     """Snelle controle van een ruwe opname, met korte waarschuwingen (Nederlands).
 
     clip_pct: aandeel samples in afgevlakte toppen (>= 4 samples op rij binnen 2 % van de piek). Een opname
     die clipt klinkt in-game vervormd, ook na de afwerking. low_pct: energie onder 60 Hz t.o.v. alles boven
     20 Hz (stationair van een 4/6-cilinder zit daar ook, dus alleen een waarschuwing als het erg veel is).
-    clear_pct: hoeveel van de opname de toerentalherkenning duidelijk volgt (zekerheid >= 0,5)."""
+    clear_pct: hoeveel van de opname de toerentalherkenning duidelijk volgt (zekerheid >= 0,5). Zonder conf alleen
+    de signaaldelen; audio_quality_conf(uitkomst, conf) vult clear_pct later aan (1.9: de audio hoeft dan niet tot na
+    de curve in het geheugen te blijven), met dezelfde uitkomst als audio_quality(x, conf)."""
     from scipy.signal import welch
     x = np.asarray(x)  # float32 of float64: geen kopie (een opname van 24 min is in float64 al 550 MB)
     if not np.issubdtype(x.dtype, np.floating):
@@ -973,13 +1157,7 @@ def audio_quality(x, conf=None, sr=48000):
     if len(x) < 64:
         return out
     peak = float(max(np.max(x), -np.min(x))) or 1.0
-    thr = 0.98 * peak
-    near = (x >= thr) | (x <= -thr)  # alleen booleans, geen kopie van |x|
-    d = np.diff(np.concatenate([[0], near.astype(np.int8), [0]]))
-    del near
-    runs = np.nonzero(d == -1)[0] - np.nonzero(d == 1)[0]
-    del d
-    clip = float(runs[runs >= 4].sum()) / len(x)
+    clip = float(_clip_run_samples(x, 0.98 * peak)) / len(x)  # alleen booleans per stuk, geen kopie van |x|
     out["clip_pct"] = round(100 * clip, 2)
     out["peak_dbfs"] = round(20 * math.log10(peak / 32768.0), 1)
     # Welch in blokken van ~1 min met de halve-segment-overlap erbij: precies dezelfde segmenten als welch() over de
@@ -1000,15 +1178,21 @@ def audio_quality(x, conf=None, sr=48000):
         P = acc / nseg
     tot = float(P[f >= 20].sum()) or 1.0
     out["low_pct"] = round(100 * float(P[(f >= 20) & (f < 60)].sum()) / tot, 1)
-    if conf is not None and len(conf):
-        out["clear_pct"] = round(100 * float(np.mean(np.nan_to_num(np.asarray(conf, dtype=float)) >= 0.5)), 1)
     if out["clip_pct"] >= 0.1:
         out["warnings"].append(f"opname clipt ({out['clip_pct']:g} % van de samples in afgevlakte toppen): kies stukken "
                                "zonder clipping, anders klinkt het in-game vervormd")
     if out["low_pct"] >= 60:
         out["warnings"].append(f"{out['low_pct']:g} % van de energie zit onder 60 Hz: als dat geen stationair is, is het "
                                "wind of rijgeluid; dat stoort de herkenning en de klank")
-    if out.get("clear_pct") is not None and out["clear_pct"] < 50:
+    return audio_quality_conf(out, conf)
+
+
+def audio_quality_conf(out, conf):
+    """clear_pct (en de waarschuwing erbij) aanvullen in een uitkomst van audio_quality(x) zonder conf."""
+    if conf is None or not len(conf) or "low_pct" not in out or "clear_pct" in out:
+        return out
+    out["clear_pct"] = round(100 * float(np.mean(np.nan_to_num(np.asarray(conf, dtype=float)) >= 0.5)), 1)
+    if out["clear_pct"] < 50:
         out["warnings"].append(f"de herkenning volgt maar {out['clear_pct']:g} % van de opname duidelijk (vage stukken in "
                                "de golfvorm): controleer daar het toerental")
     return out
