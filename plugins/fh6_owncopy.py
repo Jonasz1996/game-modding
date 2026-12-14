@@ -187,6 +187,77 @@ def plan_car(car, engsynth, created=(), include_encrypted=False):
             "bytes": total, "problems": problems}
 
 
+CH_NL = {"Exhaust": "uitlaat (Exhaust)", "Engine": "motor (Engine)", "Intake": "inlaat (Intake)"}
+CH_EN = {"Exhaust": "exhaust", "Engine": "engine", "Intake": "intake"}
+
+
+def race_keep(code, current, new_names, levels, explicit=False, in_mediapc=None):
+    """1.16: per kanaal de levels die een nieuwe build krijgt. Een eigen Race-bank blijft staan (dat kanaal krijgt
+    Race niet), tenzij Race uitdrukkelijk gekozen is (explicit). Eigen Race-bank = de Race-bank van het kanaal in de
+    huidige auto-xml is niet de Stock-bank en niet de nieuwe naam, en is een eigen kopie van deze auto
+    (BMW_M3_21R_Eng) of staat in mediapc (RST, een eigen build, een andere mod). Het originele (versleutelde)
+    gamegeluid of dezelfde bank als Stock wordt wel vervangen. Een kanaal zonder Race-attribuut krijgt geen Race.
+
+    current: {"Engine": {"Stock": .., "Race": ..}, ..} (huidige auto-xml; leeg = onbekend: levels zoals gevraagd)
+    new_names: {"Engine": "BMW_M3_21_Eng", ..} (kanalen die gebouwd worden)
+    levels: lijst (voor alle kanalen) of {kanaal: lijst}; in_mediapc(naam) -> bool.
+    Geeft ({kanaal: [levels]}, [{"channel", "bank", "level"}])."""
+    out, kept = {}, []
+    for ch, new in (new_names or {}).items():
+        want = levels.get(ch) if isinstance(levels, dict) else levels
+        mine = [lv for lv in LEVELS if lv in (want or ())]
+        cur = (current or {}).get(ch)
+        if cur is not None and "Race" in mine:
+            race = str(cur.get("Race") or "").strip()
+            low = race.lower()
+            if not race or low == "none":
+                mine.remove("Race")
+            elif (not explicit and low != str(new or "").lower() and low != str(cur.get("Stock") or "").strip().lower()
+                  and (is_own_name(code, race) or bool(in_mediapc and in_mediapc(race)))):
+                mine.remove("Race")
+                kept.append({"channel": ch, "bank": race, "level": "Race"})
+        out[ch] = mine
+    return out, kept
+
+
+def apply_levels(text, new_names, plan):
+    """1.16: zet in een auto-xml alleen de gevraagde levels van de gebouwde kanalen op de nieuwe banknamen; al het
+    andere (andere levels, andere kanalen, props, profielen) blijft zoals het is. Alleen bestaande attributen worden
+    aangepast (zoals fh6synth patch_car_xml). Geeft (tekst, [(kanaal, level, oud, nieuw)])."""
+    changed = []
+    for ch, new in (new_names or {}).items():
+        lvs = [lv for lv in LEVELS if lv in ((plan or {}).get(ch) or ())]
+        if not lvs or not new:
+            continue
+        tag = re.search(r'<Channel\s+Name="' + re.escape(ch) + r'"[^>]*/>', text)
+        if not tag:
+            continue
+        t = tag.group(0)
+        for lv in lvs:
+            m = re.search(r'(\s' + lv + r'=")([^"]*)(")', t)
+            if m and m.group(2) != new:
+                changed.append((ch, lv, m.group(2), new))
+                t = t[:m.start()] + m.group(1) + new + m.group(3) + t[m.end():]
+        text = text[:tag.start()] + t + text[tag.end():]
+    return text, changed
+
+
+def apply_levels_bytes(raw, new_names, plan):
+    """apply_levels op bytes: BOM en regeleinden blijven zoals in het origineel."""
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    text, changed = apply_levels(raw.decode("utf-8-sig"), new_names, plan)
+    return (b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8"), changed
+
+
+def kept_text(kept):
+    """(nl, en) zin over eigen Race-banken die blijven staan, of ("", "")."""
+    if not kept:
+        return "", ""
+    nl = "; ".join(f"Race van {CH_NL.get(k['channel'], k['channel'])} blijft {k['bank']}" for k in kept)
+    en = "; ".join(f"the {CH_EN.get(k['channel'], k['channel'])} keeps {k['bank']} on Race" for k in kept)
+    return f"Eigen Race-bank blijft staan: {nl}.", f"Own Race bank kept: {en}."
+
+
 def summarize(plans):
     s = {"cars": len(plans), "todo": 0, "done": 0, "skipped": 0, "nothing": 0, "copies": 0, "reuse": 0,
          "not_copyable": 0, "encrypted": 0, "bytes": 0, "conflicts": []}

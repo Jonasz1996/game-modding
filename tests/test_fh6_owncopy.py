@@ -257,21 +257,50 @@ def test_app():
     assert not any("CAR_AR_Eng" in x for x in w), "Race is niet gekozen: daar verandert niets"
     fake_job("aaaaaaaaaaa2", "G_I6TM_Test_Mod_1", ["Eng"], ["Stock", "Street", "Sport", "Race"], False)
     eff = c.post("/api/game/install", json={"job_id": "aaaaaaaaaaa2", "dry_run": True, "manifest": False}).json()["effect"]
+    # 1.16: de eigen Race-motor CAR_AR_Eng blijft staan, ook al vinkte de build alle 4 levels aan (standaard)
+    assert eff["race_kept"] == [{"channel": "Engine", "bank": "CAR_AR_Eng", "level": "Race"}], eff
+    assert eff["levels"] == ["Stock", "Street", "Sport"] and eff["merged"] and not eff["replace_own_race"], eff
+    assert "Race van motor (Engine) blijft CAR_AR_Eng" in eff["text"] and "keeps CAR_AR_Eng on Race" in eff["text_en"], eff
+    assert not any("CAR_AR_Eng" in x for x in eff["own_copy_warnings"]), eff
+    # uitdrukkelijk gekozen bij installeren: dan wel vervangen (met de oude melding)
+    eff = c.post("/api/game/install", json={"job_id": "aaaaaaaaaaa2", "dry_run": True, "manifest": False,
+                                            "replace_own_race": True}).json()["effect"]
     assert any("eigen kopie CAR_AR_Eng (Race) wordt vervangen door G_I6TM_Test_Mod_1_Eng" in x for x in eff["own_copy_warnings"]), eff
-    assert "Eigen kopie:" in eff["text"]
+    assert "Eigen kopie:" in eff["text"] and not eff["race_kept"] and eff["levels"] == ["Stock", "Street", "Sport", "Race"]
     assert not (pe / "G_I6TM_Test_Mod_1_Eng.zip").exists(), "dry run schrijft niets"
 
     # R5: echt installeren werkt de autolijst bij (auto-record + engsynth), zonder 'Scan autolijst'
+    # 1.16: de auto-xml in de build is oud (andere uitlaat, andere props): installeren past alleen de levels van de
+    # build toe op de huidige auto-xml van de game, de rest blijft zoals het nu is
     jc = tmp / "data" / "jobs" / "aaaaaaaaaaa2" / "cfg" / "out" / "mediapc" / "Audio" / "ModularCars"
     jc.mkdir(parents=True)
-    (jc / "CAR_A-Engine.xml").write_bytes(car_xml(["G_I6TM_Test_Mod_1_Eng"] * 3, ["CAR_A_Exh"] * 3, ["CAR_A_Int"] * 3))
+    (jc / "CAR_A-Engine.xml").write_bytes(car_xml(["G_I6TM_Test_Mod_1_Eng"] * 3, ["G_STALE_1_Exh"] * 3, ["CAR_A_Int"] * 3)
+                                          .replace(b"RST_BF_X", b"BF_OUD"))
+    cur_xml = (game / "mediapc/Audio/ModularCars/CAR_A-Engine.xml").read_bytes()
+    pl = c.post("/api/game/install", json={"job_id": "aaaaaaaaaaa2", "dry_run": True, "manifest": False}).json()
+    row = next(f for f in pl["files"] if f["rel"].endswith("CAR_A-Engine.xml"))
+    assert "alleen de levels van deze build" in row["note"] and "CAR_AR_Eng" in row["note"] and "note_en" in row, row
     r = c.post("/api/game/install", json={"job_id": "aaaaaaaaaaa2", "dry_run": False, "manifest": False})
+    assert r.status_code == 200, r.text
+    got = (game / "mediapc/Audio/ModularCars/CAR_A-Engine.xml").read_bytes()
+    assert got.startswith(b"\xef\xbb\xbf") and b"\r\n" in got and b"G_STALE" not in got and b"BF_OUD" not in got, got
+    assert got == cur_xml.replace(b'Stock="CAR_A_Eng" Street="CAR_A_Eng" Sport="CAR_A_Eng"',
+                                  b'Stock="G_I6TM_Test_Mod_1_Eng" Street="G_I6TM_Test_Mod_1_Eng" Sport="G_I6TM_Test_Mod_1_Eng"'), got
+    idx = json.loads((tmp / "data" / "cars" / "index.json").read_text())
+    car_a = next(x for x in idx["cars"] if x["code"] == "CAR_A")
+    assert car_a["Engine_Stock"] == "G_I6TM_Test_Mod_1_Eng" and car_a["Engine_Race"] == "CAR_AR_Eng", car_a
+    assert car_a["Exhaust_Race"] == "CAR_A_Exh", "andere kanalen blijven zoals in de game"
+    assert "G_I6TM_Test_Mod_1_Eng" in {p["name"] for p in car_a["parts"]}
+    assert idx["engsynth"]["g_i6tm_test_mod_1_eng"]["zip"]["mediapc"]["file"] == "G_I6TM_Test_Mod_1_Eng.zip"
+    assert c.post("/api/game/restore", json={"id": r.json()["backup"]}).status_code == 200
+    assert (game / "mediapc/Audio/ModularCars/CAR_A-Engine.xml").read_bytes() == cur_xml
+    # uitdrukkelijk: Race ook naar de nieuwe motor
+    r = c.post("/api/game/install", json={"job_id": "aaaaaaaaaaa2", "dry_run": False, "manifest": False,
+                                          "replace_own_race": True})
     assert r.status_code == 200, r.text
     idx = json.loads((tmp / "data" / "cars" / "index.json").read_text())
     car_a = next(x for x in idx["cars"] if x["code"] == "CAR_A")
     assert car_a["Engine_Race"] == "G_I6TM_Test_Mod_1_Eng", car_a
-    assert "G_I6TM_Test_Mod_1_Eng" in {p["name"] for p in car_a["parts"]}
-    assert idx["engsynth"]["g_i6tm_test_mod_1_eng"]["zip"]["mediapc"]["file"] == "G_I6TM_Test_Mod_1_Eng.zip"
     assert c.post("/api/game/restore", json={"id": r.json()["backup"]}).status_code == 200
     idx = json.loads((tmp / "data" / "cars" / "index.json").read_text())
     car_a = next(x for x in idx["cars"] if x["code"] == "CAR_A")

@@ -23,6 +23,7 @@ from fastapi import HTTPException
 from fastapi.responses import Response, StreamingResponse
 
 from plugins import fh6_gamefiles as G
+from plugins import fh6_owncopy as OC
 
 LEVELS = ("Stock", "Street", "Sport", "Race")
 CHANNELS = ("Engine", "Exhaust", "Intake")
@@ -625,7 +626,17 @@ def register(app, C, carindex, fsmod):
         except Exception as e:
             raise fs_error(e)
 
-    def car_xml_rel(c):
+    def car_xml_rel(c, fs=None):
+        """Pad van de auto-xml zoals de game hem nu leest: mediapc wint van media. 1.16: vers opgezocht (de autolijst
+        kan achterlopen, bv. na een eigen kopie of een handmatige wijziging), anders het pad uit de autolijst."""
+        if fs is not None:
+            try:
+                for tree in ("mediapc", "media"):
+                    real = fs.find(f"{tree}/Audio/ModularCars/{c['code']}-Engine.xml")
+                    if real:
+                        return real
+            except Exception:
+                pass
         return c["xml_rel"]
 
     def engine_rel(d, name, kind, tree=None):
@@ -662,7 +673,7 @@ def register(app, C, carindex, fsmod):
         d, c = get_car(code)
         fs = source_fs()
         if kind == "car_xml":
-            rel = car_xml_rel(c)
+            rel = car_xml_rel(c, fs)
             return stream_fs(fs, rel, f"{c['code']}-Engine.xml", fs.size(rel))
         if kind in ("engine_zip", "engine_xml"):
             check_part(c, name)
@@ -689,8 +700,8 @@ def register(app, C, carindex, fsmod):
         base = CARS / c["code"] / "orig"
         res = {"dir": str(base), "files": []}
         try:
-            rel = car_xml_rel(c)
-            p = copy_out(fs, rel, base / f"{c['code']}-Engine.xml", fs.size(rel))
+            rel = car_xml_rel(c, fs)
+            p = copy_out(fs, rel, base / f"{c['code']}-Engine.xml")   # 1.16: altijd vers (zelfde grootte != zelfde inhoud)
             res["car_xml"] = str(p)
             res["files"].append({"name": p.name, "path": str(p), "size": p.stat().st_size})
             for n in names:
@@ -813,61 +824,167 @@ def register(app, C, carindex, fsmod):
 
     PART_CH = {"Exh": "Exhaust", "Eng": "Engine", "Int": "Intake"}
 
-    def own_copy_warnings(cfg, levels, parts, fs):
-        """R4-2: wat er met eigen kopieën (Eigen kopie per auto) gebeurt: inhoud vervangen of niet meer gebruikt."""
+    CHANNEL_EN = {"Exh": "exhaust", "Eng": "engine", "Int": "intake"}
+
+    def own_copy_warnings(cfg, plan, parts, fs, cur=None):
+        """R4-2: wat er met eigen kopieën (Eigen kopie per auto) gebeurt: inhoud vervangen of niet meer gebruikt.
+        plan = {kanaal: levels} (1.16: per kanaal, na het beschermen van eigen Race-banken). Geeft (nl, en)."""
         car = cfg.get("car") or {}
         code = str(cfg.get("vehicle") or car.get("engine_xml", "")[:-len("-Engine.xml")])
         is_own = getattr(C, "owncopy_is_own", None)
-        if not (fs and is_own and code):
-            return []
-        try:
-            rel = fs.find(f"mediapc/Audio/ModularCars/{car['engine_xml']}") or fs.find(f"media/Audio/ModularCars/{car['engine_xml']}")
-            cur = carindex.parse_car_xml(fs.read_bytes(rel).decode("utf-8-sig", errors="replace"))["channels"] if rel else {}
-        except Exception:
-            return []
-        out, seen = [], set()
+        if not (is_own and code):
+            return [], []
+        if cur is None:
+            if not fs:
+                return [], []
+            try:
+                rel = fs.find(f"mediapc/Audio/ModularCars/{car['engine_xml']}") or fs.find(f"media/Audio/ModularCars/{car['engine_xml']}")
+                cur = carindex.parse_car_xml(fs.read_bytes(rel).decode("utf-8-sig", errors="replace"))["channels"] if rel else {}
+            except Exception:
+                return [], []
+        out, out_en, seen = [], [], set()
         for p_ in parts:
             new = f"{cfg['name']}_{p_}"
+            levels = (plan or {}).get(PART_CH[p_]) or []
             for lv in levels:
                 old = (cur.get(PART_CH[p_]) or {}).get(lv, "")
                 if not old or not is_own(code, old) or (old, new) in seen:
                     continue
                 seen.add((old, new))
-                lvs = [x for x in levels if (cur.get(PART_CH[p_]) or {}).get(x, "") == old]
+                lvs = ", ".join(x for x in levels if (cur.get(PART_CH[p_]) or {}).get(x, "") == old)
                 if old.lower() == new.lower():
-                    out.append(f"vervangt de inhoud van eigen kopie {old} ({', '.join(lvs)}); de vorige inhoud gaat in de back-up")
+                    out.append(f"vervangt de inhoud van eigen kopie {old} ({lvs}); de vorige inhoud gaat in de back-up")
+                    out_en.append(f"replaces the content of own copy {old} ({lvs}); the previous content goes into the backup")
                 else:
-                    out.append(f"eigen kopie {old} ({', '.join(lvs)}) wordt vervangen door {new}; {old} blijft in de game "
+                    out.append(f"eigen kopie {old} ({lvs}) wordt vervangen door {new}; {old} blijft in de game "
                                f"staan maar wordt op die levels niet meer gebruikt")
+                    out_en.append(f"own copy {old} ({lvs}) is replaced by {new}; {old} stays in the game "
+                                  f"but is no longer used on those levels")
+        return out, out_en
+
+    def mediapc_banks(fs):
+        """Lui: set van zipnamen (lowercase, zonder .zip) in mediapc/Audio/EngineSynth (één maplijst)."""
+        box = {}
+
+        def has(name):
+            if "s" not in box:
+                try:
+                    es = fs.find("mediapc/Audio/EngineSynth")
+                    box["s"] = {e.name[:-4].lower() for e in fs.listdir(es) if e.name.lower().endswith(".zip")} if es else set()
+                except Exception:
+                    box["s"] = set()
+            return str(name or "").lower() in box["s"]
+        return has
+
+    def level_plan(fs, code, engine_xml, new_names, levels, explicit=False):
+        """1.16: plan op de auto-xml zoals de game hem NU leest (mediapc wint van media): per kanaal de levels die de
+        nieuwe banken krijgen; eigen Race-banken blijven staan tenzij explicit. None als de auto-xml niet bestaat."""
+        rel = fs.find(f"mediapc/Audio/ModularCars/{engine_xml}") or fs.find(f"media/Audio/ModularCars/{engine_xml}")
+        if not rel:
+            return None
+        raw = fs.read_bytes(rel)
+        cur = carindex.parse_car_xml(raw.decode("utf-8-sig", errors="replace"))["channels"]
+        plan, kept = OC.race_keep(code, cur, new_names, levels, explicit, mediapc_banks(fs))
+        data, changed = OC.apply_levels_bytes(raw, new_names, plan)
+        return {"rel": rel, "tree": rel.split("/", 1)[0].lower(), "raw": raw, "cur": cur, "plan": plan, "kept": kept,
+                "data": data, "changed": changed}
+
+    def cars_level_plan(code, engine_xml, new_names, levels, explicit=False):
+        """Voor de werkbank (bouwen): level_plan op de game-bron; None als de bron of de auto-xml er niet is."""
+        if not (NAME_OK.fullmatch(code or "") and NAME_OK.fullmatch(engine_xml or "")):
+            return None
+        return level_plan(game_fs(), code, engine_xml, new_names, levels, explicit)
+
+    C.cars_level_plan = cars_level_plan
+
+    def car_merge(cfg, fs, replace_race=False):
+        """1.16: wat installeren met de auto-xml doet. De auto-xml in de build is een kopie van toen; die wordt niet meer
+        in zijn geheel geschreven. Alleen de levels van de gebouwde kanalen gaan naar de nieuwe banken, op de huidige
+        auto-xml in de game. Zo blijft alles wat sindsdien veranderde staan (een eigen Race-motor, Geluid per auto,
+        een andere mod). Een eigen Race-bank blijft staan, tenzij uitdrukkelijk gekozen (car.replace_own_race in de
+        build of replace_race bij installeren). None als de build geen auto-xml raakt."""
+        car = cfg.get("car") or {}
+        name = cfg.get("name")
+        if not car.get("engine_xml") or not name:
+            return None
+        parts = [p for p in (cfg.get("channels") or {}) if p in PART_CH]
+        if not parts:
+            return None
+        code = str(cfg.get("vehicle") or car["engine_xml"][:-len("-Engine.xml")])
+        new = {PART_CH[p]: f"{name}_{p}" for p in parts}
+        lv_all = [lv for lv in LEVELS if lv in (car.get("levels") or LEVELS)]
+        lbc = car.get("levels_by_channel") if isinstance(car.get("levels_by_channel"), dict) else {}
+        want = {ch: [lv for lv in LEVELS if lv in (lbc[ch] if isinstance(lbc.get(ch), list) else lv_all)] for ch in new}
+        explicit = bool(car.get("replace_own_race")) or bool(replace_race)
+        out = {"code": code, "parts": parts, "new": new, "plan": want, "kept": [], "explicit": explicit, "rel": None,
+               "data": None, "cur": None, "changed": []}
+        if fs is not None and NAME_OK.fullmatch(car["engine_xml"]):
+            got = level_plan(fs, code, car["engine_xml"], new, want, explicit)
+            if got:
+                out.update(got)
         return out
 
-    def install_effect(jid, fs=None):
-        """Wat de build in de auto-xml verandert, in gewone woorden (welk kanaal, welke levels, welke motor)."""
+    def lv_text(levels, en=False):
+        if len(levels) == 4:
+            return f"{'all' if en else 'alle'} 4 levels ({', '.join(levels)})"
+        return ("level " if len(levels) == 1 else "levels ") + ", ".join(levels)
+
+    def install_effect(jid, fs=None, mg=None, replace_race=False):
+        """Wat de build in de auto-xml verandert, in gewone woorden (welk kanaal, welke levels, welke motor).
+        1.16: per kanaal; eigen Race-banken die blijven staan worden genoemd."""
         try:
             cfg = json.loads((C.JOBS / jid / "cfg" / "config.json").read_text())
         except (OSError, ValueError):
             return None
-        car = cfg.get("car") or {}
-        if not car.get("engine_xml") or not cfg.get("name"):
+        if mg is None:
+            try:
+                mg = car_merge(cfg, fs, replace_race)
+            except Exception:
+                mg = car_merge(cfg, None, replace_race)
+        if not mg:
             return None
-        levels = [lv for lv in (car.get("levels") or ["Stock", "Street", "Sport", "Race"])
-                  if lv in ("Stock", "Street", "Sport", "Race")]
-        parts = [p for p in (cfg.get("channels") or {}) if p in CHANNEL_NAMES]
-        if not parts or not levels:
+        car, parts, plan = cfg["car"], mg["parts"], mg["plan"]
+        levels = [lv for lv in LEVELS if any(lv in (plan.get(PART_CH[p]) or []) for p in parts)]
+        if not levels and not mg.get("kept"):
             return None
-        lv = (f"alle {len(levels)} levels ({', '.join(levels)})" if len(levels) == 4
-              else ("level " if len(levels) == 1 else "levels ") + ", ".join(levels))
-        what = "; ".join(f"{CHANNEL_NAMES[p]} -> {cfg['name']}_{p}" for p in parts)
-        txt = f"{car['engine_xml']}: {what}, op {lv}."
+        same = all((plan.get(PART_CH[p]) or []) == (plan.get(PART_CH[parts[0]]) or []) for p in parts)
+        if not levels:   # alleen Race gekozen en dat is een eigen Race-bank die blijft staan
+            what, what_en = "geen enkel level krijgt deze build", "no level gets this build"
+        elif same:
+            what = "; ".join(f"{CHANNEL_NAMES[p]} -> {cfg['name']}_{p}" for p in parts) + f", op {lv_text(levels)}"
+            what_en = "; ".join(f"{CHANNEL_EN[p]} -> {cfg['name']}_{p}" for p in parts) + f", on {lv_text(levels, True)}"
+        else:
+            what = "; ".join(f"{CHANNEL_NAMES[p]} -> {cfg['name']}_{p} op {lv_text(plan.get(PART_CH[p]) or [])}"
+                             for p in parts if plan.get(PART_CH[p]))
+            what_en = "; ".join(f"{CHANNEL_EN[p]} -> {cfg['name']}_{p} on {lv_text(plan.get(PART_CH[p]) or [], True)}"
+                                for p in parts if plan.get(PART_CH[p]))
+        txt, txt_en = f"{car['engine_xml']}: {what}.", f"{car['engine_xml']}: {what_en}."
         if any(x in levels for x in ("Sport", "Race")):
-            txt += " Ook de Sport- en Race-upgrades in de game krijgen dit geluid." if {"Sport", "Race"} <= set(levels) \
-                else f" Ook de {' en '.join(x for x in ('Sport', 'Race') if x in levels)}-upgrade krijgt dit geluid."
-        warn = own_copy_warnings(cfg, levels, parts, fs)
+            if {"Sport", "Race"} <= set(levels):
+                txt += " Ook de Sport- en Race-upgrades in de game krijgen dit geluid."
+                txt_en += " The Sport and Race upgrades in the game get this sound too."
+            else:
+                up = [x for x in ("Sport", "Race") if x in levels]
+                txt += f" Ook de {' en '.join(up)}-upgrade krijgt dit geluid."
+                txt_en += f" The {' and '.join(up)} upgrade gets this sound too."
+        k_nl, k_en = OC.kept_text(mg.get("kept"))
+        if k_nl:
+            txt += " " + k_nl + " Vink 'ook eigen Race-bank vervangen' aan om die toch te vervangen."
+            txt_en += " " + k_en + " Tick 'also replace own Race bank' to replace it anyway."
+        if mg.get("rel"):
+            txt += (f" Alleen deze levels worden aangepast in de huidige auto-xml van de game ({mg['tree']}); "
+                    "de rest blijft zoals het nu is.")
+            txt_en += (f" Only these levels are changed in the game's current car XML ({mg['tree']}); "
+                       "everything else stays as it is now.")
+        warn, warn_en = own_copy_warnings(cfg, plan, parts, fs, mg.get("cur"))
         if warn:
             txt += " Eigen kopie: " + "; ".join(warn) + "."
-        return {"text": txt, "levels": levels, "parts": parts, "car_xml": car["engine_xml"],
-                "vehicle": cfg.get("vehicle"), "engine": cfg["name"], "own_copy": bool(cfg.get("own_copy")),
-                "own_copy_warnings": warn}
+            txt_en += " Own copy: " + "; ".join(warn_en) + "."
+        return {"text": txt, "text_en": txt_en, "levels": levels, "levels_by_channel": plan, "parts": parts,
+                "car_xml": car["engine_xml"], "vehicle": cfg.get("vehicle"), "engine": cfg["name"],
+                "own_copy": bool(cfg.get("own_copy")), "own_copy_warnings": warn, "own_copy_warnings_en": warn_en,
+                "race_kept": mg.get("kept") or [], "replace_own_race": bool(mg.get("explicit")),
+                "merged": bool(mg.get("rel"))}
 
     def reindex_paths(fs, rels):
         """Autolijst bijwerken voor gewijzigde game-bestanden (na installeren of terugzetten): auto-records van
@@ -993,7 +1110,8 @@ def register(app, C, carindex, fsmod):
     def game_install(body: dict):
         """Schrijf de bestanden van een build naar <game>/mediapc/Audio/{EngineSynth,ModularCars}.
         dry_run=true toont alleen wat er zou gebeuren. Overschreven bestanden worden eerst op de server bewaard."""
-        files = job_files(str(body.get("job_id") or ""))
+        jid = str(body.get("job_id") or "")
+        files = job_files(jid)
         dry = bool(body.get("dry_run", True))
         fs = game_fs()
         plan = []
@@ -1004,6 +1122,39 @@ def register(app, C, carindex, fsmod):
                              "old_size": fs.size(target) if exists else None, "local": f})
         except Exception as e:
             raise fs_error(e)
+        # 1.16: de auto-xml van de build is een kopie van toen. Niet die schrijven, maar alleen de levels van deze build
+        # toepassen op de huidige auto-xml in de game: wat sindsdien veranderde (een eigen Race-motor, Geluid per
+        # auto, een andere mod) blijft staan, en een eigen Race-bank alleen vervangen als dat gekozen is.
+        try:
+            cfg = json.loads((C.JOBS / jid / "cfg" / "config.json").read_text())
+        except (OSError, ValueError):
+            cfg = {}
+        try:
+            mg = car_merge(cfg, fs, body.get("replace_own_race"))
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise fs_error(e)
+        if mg and mg.get("data") is not None:
+            want_rel = f"mediapc/Audio/ModularCars/{cfg['car']['engine_xml']}"
+            row = next((p for p in plan if p["rel"].lower() == want_rel.lower()), None)
+            if row is None:   # build zonder auto-xml in de uitvoer: toch de levels zetten
+                try:
+                    target, exists = real_rel(fs, want_rel)
+                    row = {"rel": want_rel, "target": target, "exists": exists, "size": 0,
+                           "old_size": fs.size(target) if exists else None, "local": None}
+                except Exception as e:
+                    raise fs_error(e)
+                plan.append(row)
+            row["data"], row["size"] = mg["data"], len(mg["data"])
+            kn, ke = OC.kept_text(mg.get("kept"))
+            nch = len(mg["changed"])
+            row["note"] = ("alleen de levels van deze build aangepast in de huidige auto-xml"
+                           + (f" ({nch} wijziging{'en' if nch != 1 else ''})" if nch else " (verandert niets)")
+                           + (f"; {kn[:-1]}" if kn else ""))
+            row["note_en"] = ("only this build's levels changed in the current car XML"
+                              + (f" ({nch} change{'s' if nch != 1 else ''})" if nch else " (changes nothing)")
+                              + (f"; {ke[:-1]}" if ke else ""))
         # zipmanifest.user.xml: nieuwe/gewijzigde zips moeten erin staan (path, directory-offset, grootte)
         mf, mf_note = None, None
         zips = [p for p in plan if p["rel"].startswith("mediapc/Audio/EngineSynth/") and p["rel"].lower().endswith(".zip")]
@@ -1022,13 +1173,13 @@ def register(app, C, carindex, fsmod):
                 raise
             except Exception as e:
                 raise fs_error(e)
-        view = [{k: v for k, v in p.items() if k != "local"} for p in plan]
+        view = [{k: v for k, v in p.items() if k not in ("local", "data")} for p in plan]
         if mf:
             todo = mf["added"] + mf["changed"]
             view.append({"rel": MANIFEST, "target": mf["target"], "exists": True, "size": len(mf["new"]),
                          "old_size": len(mf["raw"]),
                          "note": (f"{mf['added']} zip(s) toevoegen, {mf['changed']} bijwerken" if todo else "al correct, ongewijzigd")})
-        effect = install_effect(str(body.get("job_id") or ""), fs)
+        effect = install_effect(jid, fs, mg)
         if dry:
             try:
                 running = G.game_running(fs)
@@ -1053,7 +1204,7 @@ def register(app, C, carindex, fsmod):
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     copy_out(fs, p["target"], dst)
                     manifest["backed_up"].append(p["target"])
-                data = p["local"].read_bytes()
+                data = p["data"] if p.get("data") is not None else p["local"].read_bytes()
                 fs.write_bytes(p["target"], data)
                 if fs.size(p["target"]) != len(data):
                     raise HTTPException(502, f"controle mislukt: {p['target']} heeft na het schrijven een andere grootte")
@@ -1200,8 +1351,10 @@ def register(app, C, carindex, fsmod):
         out = {"code": c["code"], "engine": eng, "cyl": cyl_of(c), "suggested_name": suggest_name(c),
                "engine_zip": None, "zip_tree": None, "xml_tree": None, "tried": []}
         try:
-            rel = car_xml_rel(c)
-            out["car_xml"] = str(copy_out(fs, rel, base / f"{c['code']}-Engine.xml", fs.size(rel)))
+            rel = car_xml_rel(c, fs)
+            # 1.16: de auto-xml altijd vers: met een cache op grootte kon een oude versie (bv. Race nog naar een
+            # andere bank) als basis dienen; installeren zette die dan terug
+            out["car_xml"] = str(copy_out(fs, rel, base / f"{c['code']}-Engine.xml"))
             zips = part_files(d, eng)["zip"]
             for t in ([tree] if tree else ["mediapc", "media"]):
                 if t not in zips:
