@@ -49,7 +49,7 @@ small{color:#8d869c}
 
 <h2 data-i18n="jobs"></h2>
 <div class="panel">
- <div class="row"><button onclick="loadJobs()" data-i18n="refresh"></button><small data-i18n="jobHint"></small></div>
+ <div class="row"><button onclick="loadJobs()" data-i18n="refresh"></button><small data-i18n="jobHint"></small><label id="oldWrap" style="display:none"><input type="checkbox" id="showOld"> <span id="oldLbl"></span></label></div>
  <table><thead><tr><th>id</th><th>plugin</th><th>op</th><th>status</th><th>exit</th><th>created</th></tr></thead><tbody id="jobs"></tbody></table>
 </div>
 <div class="panel" id="detail" style="display:none">
@@ -73,12 +73,18 @@ I18N.add({
  aiT:{nl:'AI-assistent',en:'AI assistant'},
  aiDesc:{nl:'ReShade-look uit een beschrijving, opnames en mix voor motorgeluid, texturen opschalen. Draait op de AI-box (Ollama of cloud), met wachtrij en GPU-venster',en:'ReShade look from a description, recordings and mix for engine sound, texture upscaling. Runs on the AI box (Ollama or cloud), with queue and GPU window'},
  jobs:{nl:'Recente jobs',en:'Recent jobs'},refresh:{nl:'Ververs',en:'Refresh'},jobHint:{nl:'klik een job voor details',en:'click a job for details'},
- noJobs:{nl:'geen jobs',en:'no jobs'},st_queued:{nl:'in de wachtrij',en:'queued'},st_running:{nl:'bezig',en:'running'},st_done:{nl:'klaar',en:'done'},st_failed:{nl:'mislukt',en:'failed'},st_interrupted:{nl:'onderbroken',en:'interrupted'},empty:{nl:'(leeg)',en:'(empty)'},none:{nl:'geen',en:'none'},
+ noJobs:{nl:'geen jobs',en:'no jobs'},showOld:{nl:'toon ook {n} mislukte job(s) ouder dan {d} dagen',en:'also show {n} failed job(s) older than {d} days'},st_queued:{nl:'in de wachtrij',en:'queued'},st_running:{nl:'bezig',en:'running'},st_done:{nl:'klaar',en:'done'},st_failed:{nl:'mislukt',en:'failed'},st_interrupted:{nl:'onderbroken',en:'interrupted'},empty:{nl:'(leeg)',en:'(empty)'},none:{nl:'geen',en:'none'},
 });
 document.getElementById('langsw').innerHTML=I18N.switcher();
 let cur=null,timer=null;const $=i=>document.getElementById(i);
+// webcheck 5: mislukte/onderbroken jobs ouder dan 3 dagen standaard verborgen (niets wordt verwijderd)
+const OLD_DAYS=3;$('showOld').checked=localStorage.getItem('modlab.showOldJobs')==='1';
+$('showOld').onchange=()=>{localStorage.setItem('modlab.showOldJobs',$('showOld').checked?'1':'0');loadJobs()};
 async function loadJobs(){
- const rows=await (await fetch('/api/jobs')).json();
+ const all=await (await fetch('/api/jobs')).json();const lim=Date.now()/1000-OLD_DAYS*86400;
+ const old=all.filter(r=>(r.status==='failed'||r.status==='interrupted')&&(r.created||0)<lim);
+ $('oldWrap').style.display=old.length?'':'none';$('oldLbl').textContent=I18N.t('showOld',{n:old.length,d:OLD_DAYS});
+ const rows=$('showOld').checked?all:all.filter(r=>!old.includes(r));
  $('jobs').innerHTML=rows.map(r=>`<tr style="cursor:pointer" onclick="loadDetail('${r.id}')">
   <td>${r.id}</td><td>${r.plugin}</td><td>${r.op}</td>
   <td class="s-${r.status}">${I18N.t('st_'+r.status)}</td><td>${r.exit_code??''}</td>

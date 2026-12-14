@@ -20,7 +20,10 @@ async function importBank(){try{const f=$('bankZip').files[0];if(!f)throw Error(
 // webronde 3 punt 5: banken zonder samples (alleen XML) apart, dubbele banken opruimen, losse bank verwijderen
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const showXml=()=>localStorage.getItem('ew.showXmlOnly')==='1';
-function bankCard(b){const veh='<span class="pill">'+esc(b.vehicle||'zonder auto')+'</span>';
+// webcheck 4: zelfde naam maar andere inhoud (bv. origineel en mod) is geen dubbel: toon het verschil
+function sameName(b){const n=bankRows.filter(x=>x.name===b.name&&!!x.xml_only===!!b.xml_only&&(x.vehicle||'')===(b.vehicle||'')).length;
+ return n>1?' <span class="pill" title="'+esc(I18N.pick('Zelfde naam, andere inhoud (bv. origineel en mod): geen dubbel.','Same name, different content (e.g. original and mod): not a duplicate.'))+'">'+esc(I18N.pick('andere inhoud','different content'))+' · '+esc(new Date((b.created||0)*1000).toLocaleString())+'</span>':''}
+function bankCard(b){const veh='<span class="pill">'+esc(b.vehicle||'zonder auto')+'</span>'+sameName(b);
  if(b.xml_only)return '<div class="bank"><b>'+esc(b.name)+'</b><div>'+veh+' <span class="pill">'+b.cyl+' cil.</span> <span class="pill">alleen XML (geen samples)</span></div><small class="muted">Basis zonder samples (de zip in de game is versleuteld): de build verdeelt de loops gelijkmatig.</small><div><button onclick="delBank(\''+b.id+'\')">Verwijderen</button></div></div>';
  return '<div class="bank"><b>'+esc(b.name)+'</b><div>'+veh+' <span class="pill">'+b.cyl+' cil.</span> <span class="pill">'+b.samples+' WAV</span> <span class="pill">Acc '+b.acc+' / Dec '+b.dec+'</span> <span class="pill">'+(b.rpm_min??'?')+'–'+(b.rpm_max??'?')+' RPM</span></div><label><input class="cmp" type="checkbox" value="'+b.id+'"> Vergelijk</label><button onclick="showBank(\''+b.id+'\')">Bekijk samples</button> <a href="/api/workbench/banks/'+b.id+'/source">Download ZIP</a> <button onclick="delBank(\''+b.id+'\')">Verwijderen</button></div>'}
 async function loadBanks(){try{bankRows=await api('/api/workbench/banks');const nx=bankRows.filter(b=>b.xml_only).length,show=bankRows.filter(b=>!b.xml_only||showXml());

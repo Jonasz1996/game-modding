@@ -14,4 +14,7 @@ COPY ui/ /app/ui/
 COPY reshade/ /app/reshade/
 RUN useradd -m -u 10001 app && chown -R app:app /app
 USER app
+# webcheck 9: versie/commit zichtbaar in de UI (docker compose geeft MODLAB_VERSION door, zie README)
+ARG MODLAB_VERSION=
+ENV MODLAB_VERSION=${MODLAB_VERSION}
 CMD ["uvicorn","app:app","--host","0.0.0.0","--port","8000"]

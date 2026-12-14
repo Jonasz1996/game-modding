@@ -26,7 +26,7 @@ pre{background:#0d0b12;border:1px solid var(--line);border-radius:7px;padding:10
   De game-bron stel je in bij <a href="/fh6-audio.html">FH6 Audio → Bron</a>.</p>
  <div id="secs"></div>
  <div class="row" style="margin-top:8px"><input id="label" placeholder="omschrijving (optioneel), bv. 'voor Revolusound 2.1'" style="min-width:340px">
-  <button onclick="plan()">Grootte berekenen</button><button class="pri" id="startBtn" onclick="start()" disabled>Back-up maken</button></div>
+  <button onclick="plan()">Grootte berekenen</button><button class="pri" id="startBtn" onclick="start()" disabled title="Klik eerst op 'Grootte berekenen'">Back-up maken</button><small id="startWhy" class="muted">Klik eerst op 'Grootte berekenen'</small></div>
  <div id="planOut" class="status muted"></div>
 </div>
 
@@ -56,17 +56,20 @@ async function api(url,body){const r=await fetch(url,body===undefined?{}:{method
  const j=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(j.detail||r.statusText);return j}
 function chosen(){return [...document.querySelectorAll('#secs input:checked')].map(x=>x.value)}
 async function loadSecs(){const s=await api('/api/backupall/sections');
- $('secs').innerHTML=s.map(x=>`<label class="chk"><input type="checkbox" value="${x.key}" ${x.default?'checked':''} onchange="$('startBtn').disabled=true">${esc(x.label)}${x.key==='cars'?' <small class="warn">(groot: ±17 GB, duurt lang)</small>':''}</label>`).join('')}
+ $('secs').innerHTML=s.map(x=>`<label class="chk"><input type="checkbox" value="${x.key}" ${x.default?'checked':''} onchange="lock(FIRST)">${esc(x.label)}${x.key==='cars'?' <small class="warn">(groot: ±17 GB, duurt lang)</small>':''}</label>`).join('')}
+// webcheck 6: zeg waarom 'Back-up maken' (nog) niet kan
+const FIRST="Klik eerst op 'Grootte berekenen'";
+let WHY=FIRST;function lock(why){WHY=why;const b=$('startBtn');b.disabled=!!why;b.title=why||'';$('startWhy').textContent=why||''}
 async function plan(){
- $('planOut').className='status muted';$('planOut').textContent='mappen doorlopen…';$('startBtn').disabled=true;
+ $('planOut').className='status muted';$('planOut').textContent='mappen doorlopen…';lock('Grootte wordt berekend…');
  try{const p=await api('/api/backupall/plan',{sections:chosen()});
   const lines=Object.values(p.sections).map(s=>`${esc(s.label)}: ${s.files} bestanden, ${gb(s.size)}`);
   let run=p.game_running===true?'<span class="bad">Forza Horizon 6 draait: sluit de game eerst af.</span>':p.game_running===false?'<span class="ok">game draait niet</span>':'<span class="warn">kan niet zien of de game draait: sluit hem zelf af</span>';
   $('planOut').innerHTML=`${lines.join(' · ')}<br><b>Totaal ${p.files} bestanden, ${gb(p.size)}</b> → ${esc(p.target)} (vrij: ${gb(p.free)})<br>${run}`+(p.fits?'':'<br><span class="bad">Te weinig vrije ruimte op het doel.</span>');
-  $('startBtn').disabled=!p.fits||p.game_running===true||!p.files}
- catch(e){$('planOut').className='status bad';$('planOut').textContent=e.message}}
+  lock(!p.files?'Niets om te back-uppen: vink minstens één onderdeel aan':p.game_running===true?'Sluit eerst Forza Horizon 6 af':!p.fits?'Te weinig vrije ruimte op het doel':'')}
+ catch(e){$('planOut').className='status bad';$('planOut').textContent=e.message;lock(FIRST)}}
 async function start(){
- try{await api('/api/backupall/start',{sections:chosen(),label:$('label').value});$('startBtn').disabled=true;poll()}
+ try{await api('/api/backupall/start',{sections:chosen(),label:$('label').value});lock('Back-up loopt…');poll()}
  catch(e){$('planOut').className='status bad';$('planOut').textContent=e.message}}
 let timer=null;
 async function poll(){
@@ -80,7 +83,7 @@ async function poll(){
  if(s.state==='done'&&s.result){const r=s.result;t=r.written!=null?`<span class="ok">Hersteld vanuit ${esc(r.id)}: ${r.written} bestanden teruggezet, ${r.removed} verwijderd, ${r.unchanged} al gelijk. Staat van vóór het herstel: back-up ${esc(r.auto_backup)}.</span>`
   :`<span class="ok">Back-up ${esc(r.id)} klaar: ${r.files} bestanden, ${gb(r.size)}.</span>`}
  $('jobText').innerHTML=t;
- if(s.state==='running')timer=setTimeout(poll,1000);else list()}
+ if(s.state==='running'){if(s.kind!=='herstel')lock('Back-up loopt…');timer=setTimeout(poll,1000)}else{if(WHY==='Back-up loopt…')lock(FIRST);list()}}
 async function list(){
  try{const l=await api('/api/backupall/list');$('target').textContent='Map: '+l.target;
   $('list').innerHTML=l.items.map(b=>`<tr><td>${esc(b.id)}<br><small>${when(b.id)}</small></td><td>${esc(b.label||'')}${b.auto?' <small class="muted">(automatisch)</small>':''}</td>

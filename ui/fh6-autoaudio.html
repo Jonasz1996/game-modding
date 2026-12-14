@@ -78,7 +78,7 @@ I18N.add({
 });
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const t=(k,v)=>I18N.t(k,v);const tr=s=>(I18N.lang==='en'&&I18N.err)?I18N.err(s):s;
+const t=(k,v)=>I18N.t(k,v);const tr=s=>(I18N.lang==='en'&&I18N.err)?I18N.err(s):s;const errOf=j=>(I18N.lang==='en'&&j.error_en)?j.error_en:tr(j.error);
 async function api(url,body){const o=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
  const r=await fetch(url,o);const j=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(tr(j.detail||r.statusText));return j}
 const fmt=ts=>ts?new Date(ts*1000).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE'):'—';
@@ -91,7 +91,7 @@ function render(j){$('jobBox').hidden=false;const L=I18N.lang==='en';
   return `<li>${done?'✓':cur?'✱':j.state==='error'&&j.step===s?'✗':'○'} ${esc(t('s_'+s))}${cur?' <span class="muted">'+esc(t('running'))+'</span>':''}</li>`}).join('');
  $('log').textContent=j.log.map(x=>new Date(x.t*1000).toLocaleTimeString()+'  ['+x.step+'] '+(L?x.en:x.nl)).join('\n');
  let h='';
- if(j.state==='error')h+=`<p class="bad">${esc(t('error',{e:tr(j.error)}))}</p>`;
+ if(j.state==='error')h+=`<p class="bad">${esc(t('error',{e:errOf(j)}))}</p>`;
  if(j.state==='cancelled')h+=`<p class="warn">${esc(t('cancelled'))}</p>`;
  if(j.state==='done'){h+=`<h3 class="ok">✓ ${esc(t('resT'))}</h3>`;
   if(j.summary)h+=`<p>${esc(L?j.summary.en:j.summary.nl)}</p>`;
@@ -108,7 +108,7 @@ function render(j){$('jobBox').hidden=false;const L=I18N.lang==='en';
  $('result').innerHTML=h;$('stop').hidden=j.state!=='running';$('go').disabled=j.state==='running'||!CODE;
  $('st').textContent=j.state==='running'?t('running'):''}
 async function poll(){clearInterval(TIMER);const tick=async()=>{try{const j=await api('/api/autoaudio/jobs/'+JOB);render(j);if(j.state!=='running'){clearInterval(TIMER);hist()}}catch(e){}};await tick();TIMER=setInterval(tick,3000)}
-async function hist(){try{const l=await api('/api/autoaudio/jobs');$('hist').innerHTML=l.length?l.map(x=>`<div><a href="#" data-j="${esc(x.id)}">${esc(fmt(x.created))} · ${esc(x.code)}</a> · ${esc(x.state)}${x.build_job?' · build '+esc(x.build_job):''}${x.error?' · <span class="bad">'+esc(tr(x.error))+'</span>':''}</div>`).join(''):esc(t('none'));
+async function hist(){try{const l=await api('/api/autoaudio/jobs');$('hist').innerHTML=l.length?l.map(x=>`<div><a href="#" data-j="${esc(x.id)}">${esc(fmt(x.created))} · ${esc(x.code)}</a> · ${esc(x.state)}${x.build_job?' · build '+esc(x.build_job):''}${x.error?' · <span class="bad">'+esc(errOf(x))+'</span>':''}</div>`).join(''):esc(t('none'));
  document.querySelectorAll('#hist [data-j]').forEach(a=>a.onclick=e=>{e.preventDefault();JOB=a.dataset.j;poll()});
  const run=l.find(x=>x.state==='running');if(run&&!JOB){JOB=run.id;poll()}}catch(e){}}
 $('find').onclick=find;$('q').onkeydown=e=>{if(e.key==='Enter')find()};
