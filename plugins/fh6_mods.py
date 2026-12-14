@@ -47,6 +47,11 @@ NAME = "FH6 Modbeheer"
 OPS = []
 
 MANIFEST = "zipmanifest.user.xml"
+# webcheck 2: kapotte bestanden waarvoor een andere pagina "herstel uit media" aanbiedt (de gebruiker kiest zelf)
+REPAIR_PAGES = {
+    "mediapc/physics/natalsurfacetypes.xml": ("/fh6-handling.html?tab=surf", "Handling → Ondergrond",
+                                              "Handling → Surfaces"),
+}
 BACKUP_DIR = "ModLab-backups"
 SUBDIR = "modbeheer"
 MOD_ID_RE = re.compile(r"[0-9a-f]{10}")
@@ -436,8 +441,20 @@ def register(app, C):
                     raw = g.read_bytes(rel)
                     ET.fromstring(raw[3:] if raw.startswith(b"\xef\xbb\xbf") else raw)
                 except ET.ParseError as e:
-                    add("error", "xml", rel, f"geen geldige XML ({e}): de game kan dit bestand weigeren of crashen",
-                        f"not valid XML ({e}): the game may reject this file or crash")
+                    # webcheck 2: zeg of het origineel nog in media/ staat en waar herstellen kan (niet zelf doen)
+                    orig = "media/" + rel.split("/", 1)[1] if "/" in rel else None
+                    has_orig = bool(orig and g.find(orig))
+                    act = REPAIR_PAGES.get(low)
+                    nl = f"geen geldige XML ({e}): de game kan dit bestand weigeren of crashen"
+                    en = f"not valid XML ({e}): the game may reject this file or crash"
+                    if has_orig:
+                        nl += ". Het origineel staat nog in " + orig
+                        en += ". The original is still in " + orig
+                    if act:
+                        nl += ". Herstellen uit media kan op de pagina " + act[1]
+                        en += ". You can restore it from media on the page " + act[2]
+                    add("error", "xml", rel, nl, en, original=orig if has_orig else None,
+                        repair={"href": act[0], "nl": act[1], "en": act[2]} if act else None)
                 except Exception as e:
                     add("warn", "unreadable", rel, f"niet te lezen ({type(e).__name__})", f"not readable ({type(e).__name__})")
                 continue

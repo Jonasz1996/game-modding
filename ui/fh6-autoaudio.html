@@ -77,7 +77,7 @@ I18N.add({
  resT:{nl:'Klaar voor installatie',en:'Ready to install'},build:{nl:'Build',en:'Build'},
  files:{nl:'Proefrun: {n} bestand(en) zouden geschreven worden; niets is geschreven.',en:'Dry run: {n} file(s) would be written; nothing was written.'},
  inst:{nl:'Installeren: FH6 Audio → Installeren → kies build {b} → Controleer → Installeer (met back-up, game dicht).',en:'Install: FH6 Audio → Install → pick build {b} → Check → Install (with backup, game closed).'},
- ai:{nl:'AI gebruikt voor: {w}',en:'AI used for: {w}'},noai:{nl:'zonder AI (regels)',en:'without AI (rules)'},
+ ai:{nl:'AI gebruikt voor: {w}',en:'AI used for: {w}'},noai:{nl:'zonder AI (regels)',en:'without AI (rules)'},aibusy:{nl:'AI was bezet (GPU bij een andere dienst); regels gebruikt voor: {w}. Start later opnieuw voor de AI-keuzes, of zet het GPU-venster op de AI-pagina ruimer.',en:'AI was busy (GPU used by another service); rules used for: {w}. Start again later for the AI choices, or widen the GPU window on the AI page.'},
  vids:{nl:'Video\'s (beste eerst)',en:'Videos (best first)'},cuts:{nl:'Knipsels',en:'Cuts'},q:{nl:'Kwaliteit',en:'Quality'},
  dfill:{nl:'gas los aanvullen',en:'fill lift-off range'},dfillT:{nl:'Dekt gas los (Dec) te weinig toerental, dan zoekt ModLab "downshift" en "lift off overrun" erbij',en:'If lift-off (Dec) covers too little rpm, ModLab also searches "downshift" and "lift off overrun"'},
  irpm:{nl:'idle-toerental in de game',en:'idle rpm in the game'},irpmPh:{nl:'auto',en:'auto'},irpmT:{nl:'Toerental waarop de game de idle afspeelt (toonhoogte). Leeg = automatisch: een koud stationair boven 1100 rpm wordt 850 rpm',en:'Rpm at which the game plays the idle (pitch). Empty = automatic: a cold idle above 1100 rpm becomes 850 rpm'},
@@ -90,7 +90,7 @@ I18N.add({
 });
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const t=(k,v)=>I18N.t(k,v);const tr=s=>(I18N.lang==='en'&&I18N.err)?I18N.err(s):s;
+const t=(k,v)=>I18N.t(k,v);const tr=s=>(I18N.lang==='en'&&I18N.err)?I18N.err(s):s;const errOf=j=>(I18N.lang==='en'&&j.error_en)?j.error_en:tr(j.error);
 async function api(url,body){const o=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
  const r=await fetch(url,o);const j=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(tr(j.detail||r.statusText));return j}
 const fmt=ts=>ts?new Date(ts*1000).toLocaleString(I18N.lang==='en'?'en-GB':'nl-BE'):'—';
@@ -103,13 +103,14 @@ function render(j){$('jobBox').hidden=false;const L=I18N.lang==='en';
   return `<li>${done?'✓':cur?'✱':j.state==='error'&&j.step===s?'✗':'○'} ${esc(t('s_'+s))}${cur?' <span class="muted">'+esc(t('running'))+'</span>':''}</li>`}).join('');
  $('log').textContent=j.log.map(x=>new Date(x.t*1000).toLocaleTimeString()+'  ['+x.step+'] '+(L?x.en:x.nl)).join('\n');
  let h='';
- if(j.state==='error')h+=`<p class="bad">${esc(t('error',{e:tr(j.error)}))}</p>`;
+ if(j.state==='error')h+=`<p class="bad">${esc(t('error',{e:errOf(j)}))}</p>`;
  if(j.state==='cancelled')h+=`<p class="warn">${esc(t('cancelled'))}</p>`;
  if(j.warnings&&j.warnings.length)h+=`<div class="tip warnbox"><b class="warn">⚠ ${esc(t('warnT'))}</b><ul>`+j.warnings.map(w=>`<li>${esc(L?w.en:w.nl)}</li>`).join('')+'</ul></div>';
  if(j.state==='done'){h+=`<h3 class="ok">✓ ${esc(t('resT'))}</h3>`;
   if(j.summary)h+=`<p>${esc(L?j.summary.en:j.summary.nl)}</p>`;
   const n=(j.install_plan&&j.install_plan.files||[]).length;h+=`<p>${esc(t('files',{n}))}</p><p><b>${esc(t('inst',{b:j.build_job}))}</b></p>`}
  h+=`<p class="muted">${esc(j.ai_used&&j.ai_used.length?t('ai',{w:j.ai_used.join(', ')}):t('noai'))}${j.car?' · '+esc(j.car.model)+' · '+esc(j.car.cyl)+' cyl':''}${j.car&&j.car.version?' · '+esc(t('ver'))+' '+esc(j.car.version):''}</p>`;
+ if(j.ai_busy&&j.ai_busy.steps&&j.ai_busy.steps.length)h+=`<p class="warn">${esc(t('aibusy',{w:j.ai_busy.steps.join(', ')}))}<br><small class="muted">${esc(tr(j.ai_busy.reason||''))}</small></p>`;
  if(j.range)h+=`<p class="${j.range.short?'warn':'muted'}">${esc(L?j.range.en:j.range.nl)}</p>`;
  if(j.levels)h+=`<p class="${j.levels.race_kept?'warn':'muted'}">${esc(L?j.levels.en:j.levels.nl)}</p>`;
  if(j.cuts)h+=`<h3>${esc(t('cuts'))}</h3><table>`+Object.entries(j.cuts).map(([r,c])=>`<tr><td>${esc(r)}</td><td>${esc(c.title||'')}</td><td>${esc((+c.start).toFixed(1))}–${esc((+c.end).toFixed(1))} s</td><td>${Array.isArray(c.rpm)?esc(c.rpm.join('→')):esc(c.rpm)} rpm</td><td>${c.usable!=null?esc(c.usable)+' cyc':''}${c.extra?' +'+esc(c.extra):''}${c.cold?' · cold start':''}${c.after_start?' ('+esc(t('afterStart'))+')':''}${c.measured_rpm&&c.measured_rpm!==c.rpm?' · '+esc(t('measured',{r:c.measured_rpm})):''}${c.gain?' · ×'+esc(c.gain):''}</td></tr>`).join('')+'</table>';
@@ -123,7 +124,7 @@ function render(j){$('jobBox').hidden=false;const L=I18N.lang==='en';
  $('result').innerHTML=h;$('stop').hidden=j.state!=='running';$('go').disabled=j.state==='running'||!CODE;
  $('st').textContent=j.state==='running'?t('running'):''}
 async function poll(){clearInterval(TIMER);const tick=async()=>{try{const j=await api('/api/autoaudio/jobs/'+JOB);render(j);if(j.state!=='running'){clearInterval(TIMER);hist()}}catch(e){}};await tick();TIMER=setInterval(tick,3000)}
-async function hist(){try{const l=await api('/api/autoaudio/jobs');$('hist').innerHTML=l.length?l.map(x=>`<div><a href="#" data-j="${esc(x.id)}">${esc(fmt(x.created))} · ${esc(x.code)}</a> · ${esc(x.state)}${x.build_job?' · build '+esc(x.build_job):''}${x.warn?' · <span class="warn">⚠ '+esc(x.warn)+'</span>':''}${x.error?' · <span class="bad">'+esc(tr(x.error))+'</span>':''}</div>`).join(''):esc(t('none'));
+async function hist(){try{const l=await api('/api/autoaudio/jobs');$('hist').innerHTML=l.length?l.map(x=>`<div><a href="#" data-j="${esc(x.id)}">${esc(fmt(x.created))} · ${esc(x.code)}</a> · ${esc(x.state)}${x.build_job?' · build '+esc(x.build_job):''}${x.warn?' · <span class="warn">⚠ '+esc(x.warn)+'</span>':''}${x.error?' · <span class="bad">'+esc(errOf(x))+'</span>':''}</div>`).join(''):esc(t('none'));
  document.querySelectorAll('#hist [data-j]').forEach(a=>a.onclick=e=>{e.preventDefault();JOB=a.dataset.j;poll()});
  const run=l.find(x=>x.state==='running');if(run&&!JOB){JOB=run.id;poll()}}catch(e){}}
 $('find').onclick=find;$('q').onkeydown=e=>{if(e.key==='Enter')find()};

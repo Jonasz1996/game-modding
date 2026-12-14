@@ -151,11 +151,15 @@ def main():
 
     class Hook:
         mode = "ok"
+        waits = []
 
         @staticmethod
-        def ask(plugin, system, user):
+        def ask(plugin, system, user, wait_s=None):
+            Hook.waits.append(wait_s)
             if Hook.mode == "fail":
                 raise HTTPException(503, "AI niet bereikbaar")
+            if Hook.mode == "busy":
+                raise HTTPException(503, f"AI bezet (na {wait_s} s wachten): GPU in gebruik door een andere dienst (qwen3.5:9b)")
             if "identify real cars" in system:
                 return ('{"model": "Nissan Skyline GT-R R34", "engine": "RB26DETT inline-6 twin-turbo", "cylinders": 6,'
                         '"queries": ["Nissan Skyline GT-R R34 RB26 exhaust", "Sony Xperia review", "Nissan R34 onboard"]}')
@@ -286,6 +290,19 @@ def run_all(cl, app, calls, Hook, region, job):
           f"echt niets: terugval geprobeerd en tip over de wens: {j.get('error')}")
     YT["fn"] = None
     Hook.mode = mode
+
+    # --- R9 1.12A: AI bezet -> eerste stap wacht lang, volgende kort; 'AI was bezet' in taak en log
+    Hook.mode, Hook.waits = "busy", []
+    j = wait(cl.post("/api/autoaudio/start", json={"code": CAR["code"], "max_videos": 1}).json()["id"])
+    check(j["state"] == "done" and set(j["ai_used"]) <= {"opschonen"}, f"bezet: klaar met regels ({j.get('error')} {j['ai_used']})")
+    check(j.get("ai_busy") and j["ai_busy"]["steps"][:2] == ["auto", "titels"] and "qwen3.5:9b" in j["ai_busy"]["reason"],
+          f"bezet: stappen en reden bewaard {j.get('ai_busy')}")
+    check(Hook.waits[0] == A.AI_BUSY_WAIT and all(w == A.AI_BUSY_WAIT_AGAIN for w in Hook.waits[1:]),
+          f"bezet: eerst {A.AI_BUSY_WAIT} s wachten, daarna {A.AI_BUSY_WAIT_AGAIN} s: {Hook.waits}")
+    check(any("was bezet" in x["nl"] for x in j["log"]) and any("was busy" in x["en"] for x in j["log"]), "bezet: log NL/EN")
+    html = (ROOT / "ui/fh6-autoaudio.html").read_text()
+    check("aibusy" in html and "j.ai_busy" in html, "pagina toont 'AI was bezet'")
+    Hook.mode = "ok"
 
     # --- AI faalt -> regels
     Hook.mode = "fail"

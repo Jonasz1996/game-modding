@@ -120,7 +120,9 @@ details summary{cursor:pointer}
    <p class="muted" data-i18n-html="installHelp"></p>
    <div class="row"><button id="bplan" data-i18n="showPlan"></button><button class="pri" id="binstall" data-i18n="install" disabled></button>
     <button id="bunplan" data-i18n="uninstallPlan"></button><button id="buninstall" data-i18n="uninstall" disabled></button>
-    <button id="bclear" data-i18n="clearStaged"></button></div>
+    <button id="bclear" data-i18n="clearStaged"></button>
+    <label class="inl"><span data-i18n="modeLbl"></span> <select id="imode"><option value="zip" data-i18n="modeZip"></option><option value="loose" data-i18n="modeLoose"></option></select></label></div>
+   <p class="muted" data-i18n="modeHelp"></p>
    <div id="plan"></div><pre id="ilog" style="display:none"></pre>
   </div>
  </div>
@@ -163,6 +165,13 @@ I18N.add({
  batchHelp:{nl:'Zet alle bewerkbare texturen van de gekozen soorten klaar. Kleine texturen (onder de minimumgrootte) en texturen die boven 4096 px zouden uitkomen worden overgeslagen.',en:'Stages all editable textures of the chosen kinds. Small textures (below the minimum size) and textures that would exceed 4096 px are skipped.'},
  minSide:{nl:'vanaf',en:'from'},batchGo:{nl:'Alles opschalen',en:'Upscale all'},
  installTitle:{nl:'In de game zetten',en:'Put into the game'},
+ modeLbl:{nl:'Installeren:',en:'Install:'},modeZip:{nl:'als zip (met manifest)',en:'as zip (with manifest)'},modeLoose:{nl:'als losse bestanden',en:'as loose files'},
+ modeHelp:{nl:'"Als zip" zet een kopie van de hele zip in mediapc (alleen jouw texturen vervangen) met een regel in zipmanifest.user.xml: zo laadde de kaart wel, losse bestanden niet. "Losse bestanden" werkt bewezen voor weertexturen. Voor autotexturen is nog niet in-game getest welke vorm laadt: probeer één texture als proef.',en:'"As zip" puts a copy of the whole zip in mediapc (only your textures replaced) with a line in zipmanifest.user.xml: that is how the map loaded, loose files did not. "Loose files" is proven for weather textures. For car textures it is not yet tested in-game which form loads: try one texture as a trial.'},
+ zipHead:{nl:'Als zip: {t} (basis: {b}) + regel in zipmanifest.user.xml.',en:'As zip: {t} (base: {b}) + line in zipmanifest.user.xml.'},
+ zipBaseMedia:{nl:'origineel uit media',en:'original from media'},zipBaseMod:{nl:'bestaande mod-zip, die bij verwijderen terugkomt',en:'existing mod zip, restored when removing'},
+ zipLoose:{nl:'{n} losse bestand(en) van deze bron worden weggehaald (zitten in de back-up).',en:'{n} loose file(s) of this source will be removed (they are in the backup).'},
+ zipNoManifest:{nl:'zipmanifest.user.xml niet gevonden in de game-map: als zip installeren kan niet.',en:'zipmanifest.user.xml not found in the game folder: installing as zip is not possible.'},
+ zipExists:{nl:'Let op: van deze bron staat al een eigen zip in de game; die wint mogelijk van losse bestanden.',en:'Note: this source already has its own zip in the game; it may win over loose files.'},
  installHelp:{nl:'Schrijft de klaargezette texturen van deze auto naar <code>mediapc/…</code> op de game-pc, na een back-up. Sluit de game eerst af.',en:'Writes the staged textures of this car to <code>mediapc/…</code> on the game PC, after a backup. Close the game first.'},
  showPlan:{nl:'Plan tonen',en:'Show plan'},install:{nl:'Installeren',en:'Install'},uninstallPlan:{nl:'Verwijder-plan',en:'Removal plan'},uninstall:{nl:'Verwijderen uit de game',en:'Remove from game'},clearStaged:{nl:'Alles klaargezet wissen',en:'Clear all staged'},
  staged:{nl:'klaargezet',en:'staged'},installed:{nl:'in de game',en:'in game'},
@@ -267,10 +276,10 @@ async function stage(){
  }catch(e){msg('dmsg',e.message,'bad')}finally{$('bstage').disabled=false}
 }
 async function trial(){
- try{const p=await post('/api/textures/install',{src:SRC,paths:[SEL.path],dry_run:true});
+ try{const p=await post('/api/textures/install',{src:SRC,paths:[SEL.path],mode:$('imode').value,dry_run:true});
   if(p.game_running===true)throw new Error(t('running'));
   if(!confirm(t('confirmTrial',{n:SEL.name})+(p.files[0]&&p.files[0].foreign?'\n'+t('foreign'):'')))return;
-  const r=await post('/api/textures/install',{src:SRC,paths:[SEL.path],dry_run:false});
+  const r=await post('/api/textures/install',{src:SRC,paths:[SEL.path],mode:$('imode').value,dry_run:false});
   const keep=SEL.path;await openSrc(SRC);select(keep);loadStatus();msg('dmsg',r.log.join(' · '),'ok');$('ingame').style.display='';$('ingame').open=true}catch(e){msg('dmsg',e.message,'bad')}}
 async function unstage(){try{await post('/api/textures/unstage',{src:SRC,path:SEL.path});SEL.staged=false;showNew();renderGrid()}catch(e){msg('dmsg',e.message,'bad')}}
 let btimer=null;
@@ -292,12 +301,13 @@ async function pollBatch(){
 }
 function planTable(p,title){
  const mb=((p.bytes||0)/1e6).toFixed(1);
- return `${p.game_running?`<div class="bad">${t('running')}</div>`:''}<div style="margin:6px 0">${esc(title||t('planHead',{n:p.files.length,mb,src:p.source||''}))}</div>
+ const zh=p.mode==='zip'&&p.target?`<div class="muted">${esc(t('zipHead',{t:p.target,b:t(p.base==='mediapc'?'zipBaseMod':'zipBaseMedia')}))}${p.loose?' '+esc(t('zipLoose',{n:p.loose})):''}</div>${p.manifest?'':`<div class="bad">${esc(t('zipNoManifest'))}</div>`}`:p.note==='zip'?`<div class="warn">${esc(t('zipExists'))}</div>`:'';
+ return `${p.game_running?`<div class="bad">${t('running')}</div>`:''}${zh}<div style="margin:6px 0">${esc(title||t('planHead',{n:p.files.length,mb,src:p.source||''}))}</div>
   <table><tr><th>texture</th><th>→ mediapc</th><th></th></tr>${p.files.map(x=>`<tr><td>${esc(x.name)}${x.width?` <small>${x.width}x${x.height}</small>`:''}</td><td><small>${esc(x.target)}</small></td><td>${x.action?`<span class="${x.action==='restore'?'warn':''}">${t(x.action==='restore'?'actRestore':x.action==='remove'?'actRemove':'actNone')}</span>${x.changed?` <span class="bad">${t('changed')}</span>`:''}`:x.foreign?`<span class="warn">${t('foreign')}</span>`:''}</td></tr>`).join('')}</table>`;
 }
-async function showPlan(){try{PLAN=await post('/api/textures/install',{src:SRC,dry_run:true});$('plan').innerHTML=planTable(PLAN);$('binstall').disabled=!PLAN.files.length||PLAN.game_running===true}catch(e){$('plan').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
+async function showPlan(){try{PLAN=await post('/api/textures/install',{src:SRC,mode:$('imode').value,dry_run:true});$('plan').innerHTML=planTable(PLAN);$('binstall').disabled=!PLAN.files.length||PLAN.game_running===true||(PLAN.mode==='zip'&&!PLAN.manifest)}catch(e){$('plan').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
 async function doInstall(){if(!PLAN||!confirm(t('confirmInstall',{n:PLAN.files.length})))return;$('binstall').disabled=true;
- try{const r=await post('/api/textures/install',{src:SRC,dry_run:false});$('ilog').style.display='';$('ilog').textContent=r.log.join('\n');openSrc(SRC);loadStatus()}catch(e){$('ilog').style.display='';$('ilog').textContent=e.message}}
+ try{const r=await post('/api/textures/install',{src:SRC,mode:$('imode').value,dry_run:false});$('ilog').style.display='';$('ilog').textContent=r.log.join('\n');openSrc(SRC);loadStatus()}catch(e){$('ilog').style.display='';$('ilog').textContent=e.message}}
 async function unPlan(){try{UNPLAN=await post('/api/textures/uninstall',{src:SRC,dry_run:true});$('plan').innerHTML=planTable(UNPLAN,UNPLAN.files.length+I18N.pick(' bestand(en)',' file(s)'));$('buninstall').disabled=!UNPLAN.files.length}catch(e){$('plan').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
 async function doUninstall(){if(!confirm(t('confirmUninstall')))return;$('buninstall').disabled=true;
  try{const r=await post('/api/textures/uninstall',{src:SRC,dry_run:false});$('ilog').style.display='';$('ilog').textContent=r.log.join('\n');openSrc(SRC);loadStatus()}catch(e){$('ilog').style.display='';$('ilog').textContent=e.message}}
@@ -309,7 +319,7 @@ $('q').oninput=renderCars;CarSearch.attach('q',renderCars);$('qmod').onchange=re
 document.querySelectorAll('.bk,#bmethod,#bscale,#bmin').forEach(el=>el.onchange=()=>{BPLAN=null;$('bbatch').disabled=true;$('bplanout').innerHTML=''});$('fkind').onchange=renderGrid;$('fedit').onchange=renderGrid;
 $('method').onchange=()=>{if($('method').value==='upload')$('scale').value='1';hint()};$('scale').onchange=hint;
 $('bstage').onclick=stage;$('bunstage').onclick=unstage;$('bbatch').onclick=batch;
-$('bplan').onclick=showPlan;$('binstall').onclick=doInstall;$('bunplan').onclick=unPlan;$('buninstall').onclick=doUninstall;$('bclear').onclick=clearStaged;$('aisave').onclick=saveAi;
+$('bplan').onclick=showPlan;$('binstall').onclick=doInstall;$('imode').onchange=()=>{$('plan').innerHTML='';$('binstall').disabled=true};$('bunplan').onclick=unPlan;$('buninstall').onclick=doUninstall;$('bclear').onclick=clearStaged;$('aisave').onclick=saveAi;
 I18N.onchange(()=>{renderAi();if(SRC)$('carlinks').querySelectorAll('a').forEach((a,i)=>a.textContent=t(i?'linkHandling':'linkSounds'));renderCars();if(LIST)renderGrid();if(SEL){select(SEL.path)}});
 loadStatus();loadCars();pollBatch().catch(()=>{});
 </script></body></html>

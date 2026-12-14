@@ -1,6 +1,10 @@
 services:
   modlab:
-    build: .
+    build:
+      context: .
+      # versie in de UI (rechtsboven): MODLAB_VERSION=$(git describe --always --dirty) docker compose up -d --build
+      args:
+        MODLAB_VERSION: ${MODLAB_VERSION:-}
     image: modlab:latest
     restart: unless-stopped
     ports:

@@ -75,7 +75,7 @@ I18N.add({
  lastScan:{nl:'Laatste controle {d}: {f} bestanden, {z} zips, {m} regels in zipmanifest',en:'Last check {d}: {f} files, {z} zips, {m} lines in zipmanifest'},
  noIssues:{nl:'Niets gevonden. 👍',en:'Nothing found. 👍'},
  sev:{nl:'Ernst',en:'Severity'},path:{nl:'Bestand',en:'File'},what:{nl:'Wat',en:'What'},owner:{nl:'Mod',en:'Mod'},
- fixable:{nl:'herstelbaar',en:'fixable'},
+ fixable:{nl:'herstelbaar',en:'fixable'},repairAt:{nl:'Herstel uit media op',en:'Restore from media on'},
  fixPreview:{nl:'Voorbeeld herstel',en:'Preview repair'},fixApply:{nl:'Herstel zipmanifest',en:'Repair zipmanifest'},
  fixNone:{nl:'Vink eerst herstelbare regels aan.',en:'Tick fixable lines first.'},
  fixDone:{nl:'Klaar. Back-up van zipmanifest: {b}',en:'Done. Backup of zipmanifest: {b}'},
@@ -129,7 +129,7 @@ function renderHealth(){
  $('scanmsg').textContent=T('lastScan',{d:I18N.date(H.at),f:H.files,z:H.zips,m:H.manifest_entries});
  let html=`<div class="counts" style="margin:8px 0"><b class="bad">${H.counts.error} ${esc(T('s_error'))}</b><b class="warn">${H.counts.warn} ${esc(T('s_warn'))}</b><b class="info">${H.counts.info} ${esc(T('s_info'))}</b></div>`;
  if(!H.issues.length)html+=`<p class="ok">${esc(T('noIssues'))}</p>`;
- else html+=`<table><thead><tr><th></th><th>${esc(T('sev'))}</th><th>${esc(T('path'))}</th><th>${esc(T('what'))}</th><th>${esc(T('owner'))}</th></tr></thead><tbody>`+l.slice(0,1500).map((i,k)=>`<tr><td>${i.fix?`<input type="checkbox" class="fx" data-i="${H.issues.indexOf(i)}" title="${esc(T('fixable'))}">`:''}</td><td><span class="sev ${i.sev}">${esc(T('s_'+i.sev))}</span></td><td class="path">${esc(i.path)}</td><td>${esc(I18N.pick(i.nl,i.en))}</td><td>${esc(i.owner||'')}</td></tr>`).join('')+'</tbody></table>';
+ else html+=`<table><thead><tr><th></th><th>${esc(T('sev'))}</th><th>${esc(T('path'))}</th><th>${esc(T('what'))}</th><th>${esc(T('owner'))}</th></tr></thead><tbody>`+l.slice(0,1500).map((i,k)=>`<tr><td>${i.fix?`<input type="checkbox" class="fx" data-i="${H.issues.indexOf(i)}" title="${esc(T('fixable'))}">`:''}</td><td><span class="sev ${i.sev}">${esc(T('s_'+i.sev))}</span></td><td class="path">${esc(i.path)}</td><td>${esc(I18N.pick(i.nl,i.en))}${i.repair?` <a class="btn" href="${esc(i.repair.href)}">${esc(T('repairAt'))} ${esc(I18N.pick(i.repair.nl,i.repair.en))}</a>`:''}</td><td>${esc(i.owner||'')}</td></tr>`).join('')+'</tbody></table>';
  $('hres').innerHTML=html;$('fixrow').hidden=!H.issues.some(i=>i.fix)}
 function chosen(){return [...document.querySelectorAll('.fx:checked')].map(x=>H.issues[+x.dataset.i]).map(i=>({fix:i.fix,path:i.path}))}
 $('bscan').onclick=async()=>{try{await post('/api/mods/health/start');pollHealth()}catch(e){$('scanmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};

@@ -82,6 +82,7 @@ def register(app, C):
     for d in (staged_dir, thumbs_dir):
         d.mkdir(parents=True, exist_ok=True)
     cfg_file, installed_file = root / "config.json", root / "installed.json"
+    zips_file = root / "installed_zips.json"   # mode "zip": src -> {target, manifest_path, prior_line, members, ...}
     state_lock = threading.Lock()
     BATCH = {"state": "idle"}
     cars_cache = {}
@@ -304,6 +305,9 @@ def register(app, C):
     def installed():
         return load_json(installed_file, {})
 
+    def installed_zips():
+        return load_json(zips_file, {})
+
     @app.get("/api/textures/status")
     def status():
         f = fs()
@@ -316,7 +320,8 @@ def register(app, C):
                 allst.append({"src": src, "count": len(m), "bytes": sum(v.get("size", 0) for v in m.values())})
         inst = installed()
         return {"source": f.desc, "extra_sources": present, "ai": ai_health(ai_url()), "staged": allst,
-                "installed": [{"src": s, "count": len(v)} for s, v in inst.items() if v],
+                "installed": [{"src": s, "count": len(v)} for s, v in inst.items() if v]
+                + [{"src": s, "count": len(z.get("members", [])), "mode": "zip"} for s, z in installed_zips().items()],
                 "game_running": G.game_running(f)}
 
     @app.post("/api/textures/config")
@@ -350,6 +355,7 @@ def register(app, C):
         src = check_src(src)
         meta = staged_meta(src)
         inst = installed().get(src, {})
+        zinst = set(installed_zips().get(src, {}).get("members", []))
         f = fs()
         resolve(src, fresh=True)
         rows = []
@@ -358,7 +364,9 @@ def register(app, C):
                 if not i.filename.lower().endswith(".swatchbin"):
                     continue
                 row = {"path": i.filename, "name": short_name(i.filename), "kind": kind_of(i.filename, None),
-                       "bytes": i.file_size, "staged": i.filename in meta, "installed": i.filename in inst}
+                       "bytes": i.file_size, "staged": i.filename in meta,
+                       "installed": i.filename in inst or i.filename in zinst,
+                       "installed_mode": "zip" if i.filename in zinst else ("loose" if i.filename in inst else None)}
                 try:
                     t = T.parse(_full_head(s, i))
                 except BundleError as e:
@@ -636,6 +644,11 @@ def register(app, C):
         paths = alleen deze texturen (bv. één als proef). Stond er al een bestand (bv. een community-mod), dan
         bewaart ModLab dat op de server en zet het bij 'Verwijderen' terug."""
         src = check_src(body.get("src"))
+        mode = str(body.get("mode") or "loose")
+        if mode not in ("loose", "zip"):
+            raise HTTPException(400, "mode: loose of zip")
+        if mode == "zip":
+            return install_zip(src, body)
         f = fs()
         meta = staged_meta(src)
         if not meta:
@@ -652,8 +665,10 @@ def register(app, C):
             files.append({"path": m, "name": short_name(m), "target": real or rel, "exists": bool(real),
                           "foreign": bool(real) and m not in mine,
                           "size": p.stat().st_size, "width": info.get("width"), "height": info.get("height")})
-        plan = {"src": src, "files": files, "bytes": sum(x["size"] for x in files), "source": f.desc,
+        plan = {"src": src, "mode": "loose", "files": files, "bytes": sum(x["size"] for x in files), "source": f.desc,
                 "game_running": G.game_running(f)}
+        if src in installed_zips():
+            plan["note"] = "zip"   # er staat al een eigen zip van deze bron in mediapc: die wint mogelijk
         if body.get("dry_run", True):
             return {"dry_run": True, **plan}
         if not files:
@@ -702,6 +717,14 @@ def register(app, C):
         """Haal de door ModLab gezette texturen van één bron weer uit mediapc (met back-up). Een bestand dat er vóór
         de installatie al stond wordt teruggezet in plaats van verwijderd. paths = alleen deze texturen."""
         src = check_src(body.get("src"))
+        if src in installed_zips() and not body.get("_loose"):
+            if body.get("paths"):
+                raise HTTPException(400, "deze bron staat als zip in de game: die gaat alleen als geheel terug")
+            zr = uninstall_zip(src, bool(body.get("dry_run", True)))
+            if not installed().get(src):
+                return zr
+            lr = uninstall({**body, "src": src, "_loose": True})
+            return {**lr, "files": zr["files"] + lr["files"], "log": zr.get("log", []) + lr.get("log", [])}
         f = fs()
         inst = installed()
         mine = inst.get(src, {})
@@ -742,6 +765,149 @@ def register(app, C):
         save_json(installed_file, inst)
         return {"dry_run": False, **plan, "log": log or ["niets te verwijderen"]}
 
+    # ------------------------------------------------------------------ installeren als zip (met manifest)
+    # Ronde 9 (2.1): losse texturen in mediapc werden voor de kaart niet geladen, een volledige zip met een regel in
+    # zipmanifest.user.xml wel. Mode "zip" doet dat voor elke bron: kopie van de zip (zelfde namen, volgorde en
+    # methode), alleen de klaargezette texturen vervangen, als mediapc/<pad>.zip + regel in zipmanifest.user.xml.
+    # Stond daar al een zip (bv. een community-automod), dan is die de basis en bewaart ModLab hem om terug te zetten.
+    def zip_target(src):
+        return "mediapc/" + src[len("media/"):]
+
+    def zip_original_path(src):
+        return root / "zip-originals" / src[len("media/"):]
+
+    def install_zip(src, body):
+        from plugins import fh6_map as M      # zelfde zip-bouw en manifest-regels als de kaart (PR 82)
+        f = fs()
+        meta = staged_meta(src)
+        if not meta:
+            raise HTTPException(400, "er zijn voor deze bron geen texturen klaargezet")
+        zst = installed_zips()
+        prev = zst.get(src, {})
+        members = sorted(set(pick(body, sorted(meta))) | set(m for m in prev.get("members", []) if m in meta))
+        members = [m for m in members if staged_path(src, m).is_file()]
+        if not members:
+            raise HTTPException(400, "geen klaargezette bestanden gevonden")
+        tgt = zip_target(src)
+        treal = f.find(tgt)
+        foreign = bool(treal) and not prev
+        base = "mediapc" if (foreign or prev.get("base") == "mediapc") else "media"
+        mreal = f.find(M.MANIFEST)
+        files = [{"path": m, "name": short_name(m), "target": f"{tgt} → {m}", "size": staged_path(src, m).stat().st_size,
+                  "width": meta[m].get("width"), "height": meta[m].get("height")} for m in members]
+        plan = {"src": src, "mode": "zip", "target": treal or tgt, "base": base, "foreign": foreign,
+                "files": files, "bytes": sum(x["size"] for x in files), "manifest": M.MANIFEST if mreal else None,
+                "loose": len(installed().get(src, {})), "source": f.desc, "game_running": G.game_running(f)}
+        if body.get("dry_run", True):
+            return {"dry_run": True, **plan}
+        if not mreal:
+            raise HTTPException(404, f"{M.MANIFEST} niet gevonden in de game-map: zonder die regel laadt de game de zip niet")
+        G.refuse_if_running(f)
+        loose = installed().get(src, {})
+        rels = [tgt, M.MANIFEST] + [x["target"] for x in loose.values()]
+        bid, where = backup(rels, f"textures als zip: {src.rsplit('/', 1)[-1]} ({len(members)} texture(s))")
+        log = [f"back-up ({where}): {bid}"]
+        # basis-zip: de bestaande mod-zip (eerste keer bewaard op de server) of het origineel uit media/
+        if base == "mediapc":
+            op = zip_original_path(src)
+            if foreign:
+                data = locked_io(f.read_bytes, treal)
+                if len(data) != f.size(treal):
+                    raise HTTPException(502, f"{treal} onvolledig gelezen")
+                op.parent.mkdir(parents=True, exist_ok=True)
+                op.write_bytes(data)
+                log.append(f"bestaande zip bewaard om terug te zetten: {treal}")
+            orig = op.read_bytes()
+        else:
+            real, size = resolve(src, fresh=True)
+            orig = locked_io(f.read_bytes, real)
+            if len(orig) != size:
+                raise HTTPException(502, f"{src} onvolledig gelezen")
+        try:
+            zipfile.ZipFile(io.BytesIO(orig))
+        except zipfile.BadZipFile:
+            raise HTTPException(415, "de basis-zip is geen gewone zip")
+        data = M.build_zip(orig, {m: staged_path(src, m).read_bytes() for m in members})
+        path, line = M.manifest_entry(data, tgt)
+        raw = locked_io(f.read_bytes, mreal)            # vers gelezen, vlak voor het schrijven
+        (root / "manifest-copies").mkdir(exist_ok=True)
+        (root / "manifest-copies" / f"zipmanifest_{bid}.xml").write_bytes(raw)
+        prior = prev.get("prior_line") if prev else next(
+            (l for l in raw.decode("utf-8-sig").splitlines() if f'path="{path}"' in l), None)
+        new, added, changed = M.manifest_add(raw, [(path, line)])
+
+        def write(rel, b):
+            with G.open_write(f, rel) as out:
+                out.write(b)
+            if f.size(rel) != len(b):
+                raise HTTPException(502, f"controle mislukt: {rel} heeft na het schrijven een andere grootte")
+        try:
+            locked_io(write, treal or tgt, data)
+            log.append(f"geschreven: {treal or tgt} ({len(data) / 1e6:.1f} MB, {len(members)} texture(s) vervangen)")
+            if added or changed:
+                locked_io(write, mreal, new)
+            log.append(f"{M.MANIFEST}: " + ("regel toegevoegd" if added else "regel bijgewerkt" if changed else "al correct"))
+        except HTTPException as e:
+            raise HTTPException(e.status_code, f"{e.detail} (terugzetten: back-up {bid})")
+        zst[src] = {"target": treal or tgt, "manifest_path": path, "prior_line": prior, "base": base,
+                    "members": members, "size": len(data), "backup": bid, "installed": time.time()}
+        save_json(zips_file, zst)
+        if loose:      # losse bestanden van een eerdere installatie weghalen (zitten in de back-up)
+            log += uninstall_loose(src).get("log", [])
+        if getattr(C, "owncopy_register", None):
+            C.owncopy_register("texture", [src], f"texturen als zip: {len(members)} bestand(en)", car=car_of(src))
+        return {"dry_run": False, **plan, "backup": bid, "where": where, "log": log}
+
+    def uninstall_loose(src):
+        """Alleen de losse bestanden van deze bron terugzetten/weghalen (zonder de zip aan te raken)."""
+        return uninstall({"src": src, "dry_run": False, "_loose": True})
+
+    def uninstall_zip(src, dry):
+        from plugins import fh6_map as M
+        f = fs()
+        zst = installed_zips()
+        z = zst.get(src)
+        if not z:
+            return {"dry_run": dry, "src": src, "files": [], "log": []}
+        real = f.find(z["target"])
+        op = zip_original_path(src)
+        restore = z.get("base") == "mediapc" and op.is_file()
+        files = [{"path": z["target"], "name": z["target"].rsplit("/", 1)[-1], "target": real or z["target"],
+                  "exists": bool(real), "action": "restore" if restore else ("remove" if real else "none"),
+                  "changed": bool(real) and f.size(real) != z.get("size"), "mode": "zip"}]
+        plan = {"src": src, "mode": "zip", "files": files, "game_running": G.game_running(f)}
+        if dry:
+            return {"dry_run": True, **plan}
+        G.refuse_if_running(f)
+        mreal = f.find(M.MANIFEST)
+        bid, where = backup([z["target"]] + ([M.MANIFEST] if mreal else []), f"textures-zip terug: {src.rsplit('/', 1)[-1]}")
+        log = [f"back-up ({where}): {bid}"]
+
+        def write(rel, b):
+            with G.open_write(f, rel) as out:
+                out.write(b)
+        if restore:
+            locked_io(write, z["target"], op.read_bytes())
+            op.unlink(missing_ok=True)
+            log.append(f"teruggezet (stond er al vóór ModLab): {z['target']}")
+        elif real:
+            locked_io(f.remove, real)
+            log.append(f"verwijderd: {real}")
+        if mreal:
+            raw = locked_io(f.read_bytes, mreal)
+            if z.get("prior_line"):
+                new, _a, _c = M.manifest_add(raw, [(z["manifest_path"], z["prior_line"])])
+                note = "oude regel teruggezet"
+            else:
+                new = M.manifest_drop(raw, [z["manifest_path"]])
+                note = "eigen regel weggehaald"
+            if new != raw:
+                locked_io(write, mreal, new)
+            log.append(f"{M.MANIFEST}: {note}")
+        zst.pop(src, None)
+        save_json(zips_file, zst)
+        return {"dry_run": False, **plan, "backup": bid, "log": log}
+
     # voor fh6_branding (logo's/laadschermen): zelfde lees-lock, klaarzetten, installeren en terugzetten
     C.textures_read = read_member
     C.textures_stage = stage_one
@@ -749,6 +915,7 @@ def register(app, C):
     C.textures_uninstall = uninstall
     C.textures_staged_meta = staged_meta
     C.textures_installed = installed
+    C.textures_installed_zips = installed_zips
     C.textures_unstage = unstage
 
     # ------------------------------------------------------------------ V3: Mijn eigen kopieën (soort texture)
@@ -767,6 +934,21 @@ def register(app, C):
                         "when": max((x.get("installed") or 0) for x in files.values()) or None,
                         "actions": ["revert", "delete"], "origin": f"texturen: {len(files)} bestand(en)",
                         "note": "terugzetten laat de klaargezette texturen op de server staan; verwijderen ook die"})
+        seen = {o["id"]: o for o in out}
+        for src, z in installed_zips().items():
+            row = {"id": src, "name": src[len("media/"):] + " (zip)", "car": car_of(src), "names": [src],
+                   "files": [z.get("target"), "zipmanifest.user.xml"], "count": len(z.get("members", [])),
+                   "size": int(z.get("size") or 0), "when": z.get("installed"), "actions": ["revert", "delete"],
+                   "origin": f"texturen als zip: {len(z.get('members', []))} bestand(en)",
+                   "note": "terugzetten haalt de zip en de manifest-regel weg (of zet de vorige mod-zip terug)"}
+            if src in seen:     # zowel los als zip: één rij
+                o = seen[src]
+                o["files"] = row["files"] + o["files"]
+                o["count"] += row["count"]
+                o["size"] += row["size"]
+                o["name"] = row["name"]
+            else:
+                out.append(row)
         return out
 
     def oc_revert(src, dry_run=True, **_):

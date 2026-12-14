@@ -84,6 +84,7 @@ def test_app():
            + M.manifest_line(M.game_path_of("mediapc/Audio/EngineSynth/gone.zip"), 1, 2, 3) + "\r\n</ZipFiles>\r\n")
     (game / "zipmanifest.user.xml").write_bytes(man.encode("utf-8"))
     (game / "mediapc/Physics/NatalSurfaceTypes.xml").write_text('<a b="1" b="2"/>')
+    (game / "media/Physics/NatalSurfaceTypes.xml").write_text("<SurfaceTypes/>")
     (game / "mediapc/Physics/BreakEffects.xml").write_text("<ok/>")
     (game / "mediapc/Physics/BreakEffects.xml.bak").write_text("<ok/>")
     (game / "mediapc/Physics/leeg.xml").write_bytes(b"")
@@ -110,6 +111,12 @@ def test_app():
         assert want in codes, (want, codes)
     assert not any(p == E + "good.zip" for _, p in codes), "goede zip geeft geen melding"
     assert h["result"]["issues"][0]["sev"] == "error"
+    # webcheck 2: kapotte ondergrond-XML wijst naar het origineel en naar herstel op de Handling-pagina
+    nat = next(i for i in h["result"]["issues"] if i["code"] == "xml" and i["path"].endswith("NatalSurfaceTypes.xml"))
+    assert nat["original"] == "media/Physics/NatalSurfaceTypes.xml", nat
+    assert nat["repair"]["href"] == "/fh6-handling.html?tab=surf" and "Handling" in nat["en"], nat
+    assert not nat.get("fix"), "ModLab herstelt dit niet zelf vanuit de gezondheidscheck"
+    print("OK   webcheck 2: kapotte NatalSurfaceTypes.xml -> herstel aangeboden")
 
     # ---- herstel zipmanifest (eerst voorbeeld)
     items = [{"fix": i["fix"], "path": i["path"]} for i in h["result"]["issues"] if i.get("fix")]

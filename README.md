@@ -324,8 +324,18 @@ staat niet in git en blijft bij bijwerken gewoon staan:
 ```bash
 cd /srv/modlab
 git fetch origin && git checkout main && git pull
-docker compose up -d --build
+MODLAB_VERSION=$(git describe --always --dirty) docker compose up -d --build
 ```
+
+`MODLAB_VERSION` zet de versie/commit die rechtsboven op elke pagina staat (en in `/api/version`). Zonder die
+variabele bouwt het ook, maar dan toont de UI "versie onbekend".
+
+### Screenshots voor docs/GitHub
+
+Open een pagina met `?mask=1` (bv. `/fh6-backup.html?mask=1`): IP-adressen, `smb://`- en `\\server\share`-paden en
+domeinnamen worden op het scherm vervangen door voorbeeldwaarden, en opslaan/installeren is in die modus
+uitgeschakeld. Er verandert niets aan de echte configuratie. `?mask=0` zet het weer uit (de keuze blijft per browser
+bewaard).
 
 ## Ontwikkeling
 

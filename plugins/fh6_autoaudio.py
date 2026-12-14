@@ -60,6 +60,8 @@ NAME = "Automatische audiomod"
 OPS = []
 
 MAX_VIDEOS = 3
+AI_BUSY_WAIT = 90        # s wachten als de GPU van de AI-box bezet is (model van een andere dienst), eerste keer
+AI_BUSY_WAIT_AGAIN = 15  # daarna per AI-stap
 MIN_DUR, MAX_DUR = 60, 15 * 60      # langer: de opnamescore heeft dan te veel RAM nodig (CT 130 heeft 4 GB)
 MIN_USABLE = 8          # minimaal aantal bruikbare cycli voor een Acc/Dec-stuk
 MAX_EXTRA = 3
@@ -412,6 +414,37 @@ def fallback_queries(make, name, model=""):
     if len(words) > 2:
         out.append(f"{' '.join(words[:2])} {year} sound".replace("  ", " "))
     return list(dict.fromkeys(q.strip() for q in out))
+
+
+class NoVideos(HTTPException):
+    """404 met een Engelse tekst erbij (detail_en), zodat de UI beide talen kan tonen."""
+
+    def __init__(self, nl, en):
+        super().__init__(404, nl)
+        self.detail_en = en
+
+
+def no_videos_error(why):
+    """Webcheck 3: zeg welke zoektermen geprobeerd zijn en waarom de resultaten afgekeurd werden."""
+    qs = " | ".join(f"'{q}'" for q in why["queries"]) or "-"
+    nl = [f"{why['hits']} resultaten"]
+    en = [f"{why['hits']} results"]
+    if why["short"]:
+        nl.append(f"{why['short']} korter dan {MIN_DUR // 60} min")
+        en.append(f"{why['short']} shorter than {MIN_DUR // 60} min")
+    if why["long"]:
+        nl.append(f"{why['long']} langer dan {MAX_DUR // 60} min")
+        en.append(f"{why['long']} longer than {MAX_DUR // 60} min")
+    if why["failed"]:
+        nl.append(f"{len(why['failed'])} zoekopdracht(en) mislukt ({'; '.join(why['failed'])[:200]})")
+        en.append(f"{len(why['failed'])} search(es) failed ({'; '.join(why['failed'])[:200]})")
+    return NoVideos(
+        f"geen bruikbare video's gevonden. Gezocht op {qs} (ook eenvoudiger zoektermen): " + ", ".join(nl)
+        + f". Alleen video's van {MIN_DUR // 60}-{MAX_DUR // 60} min tellen mee. Geef bij 'wens' de gangbare naam "
+        "(bv. 'Supra MK4 A80 2JZ-GTE').",
+        f"no usable videos found. Searched for {qs} (simpler search terms too): " + ", ".join(en)
+        + f". Only videos of {MIN_DUR // 60}-{MAX_DUR // 60} min count. Give the common name as 'wish' "
+        "(e.g. 'Supra MK4 A80 2JZ-GTE').")
 
 
 def title_score(r, make_words, wish="", year=None, trim=None, stock=None):
@@ -804,7 +837,17 @@ def register(app, C):
         a = getattr(hook, "ask", None) if hook else None
         if not a:
             return None
-        return lambda s, u: a("audio", s, u)
+        import inspect
+        try:
+            has_wait = "wait_s" in inspect.signature(a).parameters
+        except (TypeError, ValueError):
+            has_wait = False
+
+        def call(s, u, wait_s=None):
+            if has_wait:
+                return a("audio", s, u, wait_s=AI_BUSY_WAIT if wait_s is None else wait_s)
+            return a("audio", s, u)
+        return call
 
     def run(j):
         def step(name, msg_nl, msg_en=None, done=False):
@@ -819,17 +862,29 @@ def register(app, C):
         def try_ai(what, f, *a):
             if not j["use_ai"]:
                 return None
-            ask = ask_fn()
-            if not ask:
+            ask0 = ask_fn()
+            if not ask0:
                 return None
+            # eerste keer bezet: tot AI_BUSY_WAIT s wachten; daarna kort, zodat de taak niet minutenlang blijft hangen
+            wait = AI_BUSY_WAIT_AGAIN if j.get("ai_busy") else AI_BUSY_WAIT
+
+            def ask(s, u):
+                return ask0(s, u, wait_s=wait)
             try:
                 r = f(ask, *a)
                 j["ai_used"].append(what)
                 return r
             except Exception as e:
-                d = getattr(e, "detail", None) or str(e)
-                step(j["step"], f"AI ({what}) niet gebruikt: {str(d)[:160]}; regels gebruikt",
-                     f"AI ({what}) not used: {str(d)[:160]}; rules used")
+                d = str(getattr(e, "detail", None) or str(e))
+                if d.startswith("AI bezet"):
+                    b = j.setdefault("ai_busy", {"steps": [], "reason": ""})
+                    b["steps"].append(what)
+                    b["reason"] = d[:200]
+                    step(j["step"], f"AI ({what}) was bezet, regels gebruikt: {d[:160]}",
+                         f"AI ({what}) was busy, rules used: {d[:160]}")
+                    return None
+                step(j["step"], f"AI ({what}) niet gebruikt: {d[:160]}; regels gebruikt",
+                     f"AI ({what}) not used: {d[:160]}; rules used")
                 return None
 
         def clean_files(files):
@@ -966,20 +1021,30 @@ def register(app, C):
             else:
                 # 2. zoeken -----------------------------------------------------
                 seen, results, tried = set(), [], set()
+                why = {"hits": 0, "short": 0, "long": 0, "failed": [], "queries": []}   # webcheck 3: afkeurredenen
 
                 def search(qs):
                     for q in qs:
                         if q.lower() in tried:
                             continue
                         tried.add(q.lower())
+                        why["queries"].append(q)
                         try:
                             res = yt(q=q, n=10).get("results") or []
                         except HTTPException as e:
+                            why["failed"].append(f"{q}: {e.detail}")
                             step("zoeken", f"zoeken '{q}' mislukt: {e.detail}", f"search '{q}' failed: {e.detail}")
                             continue
                         for r in res:
-                            if r["id"] not in seen and (not r.get("dur") or MIN_DUR <= r["dur"] <= MAX_DUR):
-                                seen.add(r["id"])
+                            if r["id"] in seen:
+                                continue
+                            seen.add(r["id"])
+                            why["hits"] += 1
+                            if r.get("dur") and r["dur"] < MIN_DUR:
+                                why["short"] += 1
+                            elif r.get("dur") and r["dur"] > MAX_DUR:
+                                why["long"] += 1
+                            else:
                                 results.append(r)
 
                 search(queries)
@@ -990,8 +1055,7 @@ def register(app, C):
                     search(fb)
                     j["car"]["queries"] = queries + [q for q in fb if q.lower() in tried]
                 if not results:
-                    raise HTTPException(404, "geen bruikbare video's gevonden (1-15 min), ook niet met eenvoudiger "
-                                             "zoektermen: geef bij 'wens' de gangbare naam (bv. 'Supra MK4 A80 2JZ-GTE')")
+                    raise no_videos_error(why)
                 for r in results:
                     r["rule"] = title_score(r, mw, j["wish"], year, trim, stock)
                     r["aftermarket"] = aftermarket_hits(r.get("title"))
@@ -1411,6 +1475,8 @@ def register(app, C):
             j["state"] = "cancelled"
         except HTTPException as e:
             j["state"], j["error"] = "error", str(e.detail)
+            if getattr(e, "detail_en", None):
+                j["error_en"] = e.detail_en
         except Exception as e:
             j["state"], j["error"] = "error", f"{type(e).__name__}: {str(e)[:300]}"
         j["finished"] = time.time()
@@ -1486,7 +1552,7 @@ def register(app, C):
                 continue
             d = jobs.get(d["id"], d)
             out.append({**{k: d.get(k) for k in ("id", "code", "state", "step", "created", "finished", "build_job", "error",
-                                                 "from_build")}, "warn": len(d.get("warnings") or [])})
+                                                 "error_en", "from_build")}, "warn": len(d.get("warnings") or [])})
         return out
 
     @app.get("/api/autoaudio/jobs/{jid}")
