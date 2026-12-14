@@ -1430,5 +1430,8 @@ I18N.phrases({
 "AI niet bereikbaar (Ollama op de AI-box antwoordt niet)": "AI not reachable (Ollama on the AI box does not answer)",
 "niets bruikbaars gevonden, eenvoudiger zoeken": "nothing usable found, simpler search",
 "samenvatting noemde getallen die niet in de gegevens staan": "summary mentioned numbers that are not in the data",
-"geen cloud-sleutel ingesteld": "no cloud key set"
+"geen cloud-sleutel ingesteld": "no cloud key set",
+"AI bezet": "AI busy",
+"na # s wachten": "after # s of waiting",
+"AI was bezet, regels gebruikt": "AI was busy, rules used"
 });
