@@ -25,6 +25,20 @@ for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY",
     os.environ.pop(k, None)
 os.environ.pop("MODLAB_SECRET_KEY", None)
 
+
+def _skip_if_missing(mods, pip_names):
+    """Ontbreken afhankelijkheden (bv. buiten de juiste container), dan overslaan met een duidelijke melding."""
+    import importlib.util
+    missing = [pip_names.get(m, m) for m in mods if importlib.util.find_spec(m) is None]
+    if missing:
+        print(f"OVERGESLAGEN {Path(__file__).name}: ontbrekende afhankelijkheden: {', '.join(missing)}\n"
+              f"  installeer met: pip install {' '.join(missing)}  (of draai de test in de ModLab-image)")
+        sys.exit(0)
+
+
+_skip_if_missing(["fastapi", "httpx", "PIL", "requests", "cryptography", "multipart"],
+                 {"PIL": "pillow", "multipart": "python-multipart"})
+
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
@@ -620,18 +634,36 @@ except HTTPException as e:
 FAKE["vram"] = 6000
 c.put("/api/ai/config", json={"plugins": {"audio": {"model": "qwen2.5:7b"}}})  # niet geladen; andere dienst wel
 try:
-    C.ai.ask("audio", "sys", "user")
+    C.ai.ask("audio", "sys", "user", wait_s=0)
     check("R3-9: GPU bij andere dienst -> echte reden, niet 'niet bereikbaar'", False)
 except HTTPException as e:
     check("R3-9: GPU bij andere dienst -> echte reden, niet 'niet bereikbaar'", e.status_code == 503
           and "andere dienst" in e.detail and "niet bereikbaar" not in e.detail, e.detail)
 c.post("/api/ai/window/pause", json={"paused": True})
 try:
-    C.ai.ask("audio", "sys", "user")
+    C.ai.ask("audio", "sys", "user", wait_s=0)
     check("R3-9: gepauzeerd -> reden 'gepauzeerd'", False)
 except HTTPException as e:
     check("R3-9: gepauzeerd -> reden 'gepauzeerd'", "gepauzeerd" in e.detail, e.detail)
 c.post("/api/ai/window/pause", json={"paused": False})
+# R9-1.12A: bezet -> kort wachten en opnieuw proberen; blijft het bezet: 'AI bezet (na .. s wachten)'
+ai_assistant.ASK_POLL_S = 0.2
+t0 = time.time()
+try:
+    C.ai.ask("audio", "sys", "user", wait_s=1)
+    check("R9: bezet blijft bezet -> 'AI bezet' na wachten", False)
+except HTTPException as e:
+    check("R9: bezet blijft bezet -> 'AI bezet' na wachten", e.detail.startswith("AI bezet (na 1 s wachten)")
+          and "andere dienst" in e.detail and 0.7 < time.time() - t0 < 5, (e.detail, time.time() - t0))
+threading.Timer(0.6, lambda: c.put("/api/ai/config", json={"plugins": {"audio": {"model": "llama3.1:8b"}}})).start()
+t0 = time.time()
+try:
+    out = C.ai.ask("audio", "sys", "user", wait_s=10)
+    check("R9: GPU komt vrij tijdens het wachten -> vraag gaat alsnog door", out.strip() == '{"ok": 1}'
+          and time.time() - t0 < 5, time.time() - t0)
+except HTTPException as e:
+    check("R9: GPU komt vrij tijdens het wachten -> vraag gaat alsnog door", False, e.detail)
+ai_assistant.ASK_POLL_S = 5
 c.put("/api/ai/config", json={"plugins": {"audio": {"model": "llama3.1:8b"}}})
 
 # ---------------------------------------------------------------- 10. cloud

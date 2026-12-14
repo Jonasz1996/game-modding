@@ -10,6 +10,15 @@
      I18N.err(serverfout)          -> serverfout in de gekozen taal (laad i18n.js met data-phrases of data-auto)
    De keuze staat in localStorage 'modlab-lang' en geldt voor alle ModLab-pagina's. */
 (function () {
+  // webcheck 7: screenshotmodus (?mask=1 / ?mask=0) vóór de paginascripts laden, zie mask.js
+  try {
+    const mq = new URLSearchParams(location.search).get('mask');
+    if (mq === '1') localStorage.setItem('modlab-mask', '1');
+    if (mq === '0') localStorage.removeItem('modlab-mask');
+    if (localStorage.getItem('modlab-mask') === '1' && !window.ModLabMask && document.readyState === 'loading') {
+      document.write('<script src="/mask.js"><\/script>');
+    }
+  } catch (e) { /* geen localStorage: geen screenshotmodus */ }
   const saved = localStorage.getItem('modlab-lang');
   const I = {
     lang: saved === 'en' || saved === 'nl' ? saved : ((navigator.language || 'nl').toLowerCase().startsWith('nl') ? 'nl' : 'en'),
@@ -192,18 +201,37 @@
     }
     I.onchange(autoApply);
     document.addEventListener('DOMContentLoaded', () => {
-      if (!document.querySelector('.i18n-sw')) {
-        const d = document.createElement('div');
-        d.className = 'i18n-float'; d.innerHTML = I.switcher(); document.body.appendChild(d); I.apply();
-      }
+      placeSwitcher();
       autoApply();
     });
   }
   window.I18N = I;
   const st = document.createElement('style');
-  st.textContent = '.i18n-sw{display:inline-flex;gap:2px}.i18n-sw button{padding:3px 8px;font-size:12px}.i18n-float{position:fixed;top:8px;right:10px;z-index:9999;background:rgba(20,20,24,.85);border-radius:6px;padding:3px}.i18n-sw button.on{background:var(--ac,#ff7a3c);color:#1a1010;border-color:var(--ac,#ff7a3c);font-weight:700}'
+  st.textContent = '.i18n-sw{display:inline-flex;gap:2px}.i18n-sw button{padding:3px 8px;font-size:12px}.i18n-float{position:absolute;top:8px;right:10px;z-index:9999;background:rgba(20,20,24,.85);border-radius:6px;padding:3px;display:flex;flex-direction:row-reverse;align-items:center;gap:6px}.i18n-ver{font-size:10px;opacity:.55;padding:0 3px;white-space:nowrap}.i18n-sw button.on{background:var(--ac,#ff7a3c);color:#1a1010;border-color:var(--ac,#ff7a3c);font-weight:700}'
     // smal scherm (telefoon): brede tabellen scrollen binnen zichzelf, de pagina zelf niet (webronde 3 punt 10)
-    + '@media (max-width:760px){table{display:block;max-width:100%;overflow-x:auto}input,select,textarea,figure,img,canvas,video,iframe{max-width:100%}pre,code{white-space:pre-wrap;overflow-wrap:anywhere}figure{margin-left:0;margin-right:0}details,summary{overflow-wrap:anywhere}.row,.top,.toolbar{flex-wrap:wrap}}';
+    + '@media (max-width:760px){.i18n-float{position:static;display:flex;justify-content:flex-end;background:none}table{display:block;max-width:100%;overflow-x:auto}input,select,textarea,figure,img,canvas,video,iframe{max-width:100%}pre,code{white-space:pre-wrap;overflow-wrap:anywhere}figure{margin-left:0;margin-right:0}details,summary{overflow-wrap:anywhere}.row,.top,.toolbar{flex-wrap:wrap}}';
   document.head.appendChild(st);
-  document.addEventListener('DOMContentLoaded', () => I.apply());
+  // webcheck 8: de NL/EN-knop staat op elke pagina op dezelfde plek (rechtsboven in de hoek van de pagina)
+  function placeSwitcher() {
+    if (document.querySelector('.i18n-float')) return;
+    const own = document.getElementById('langsw') || document.querySelector('.i18n-sw');
+    const d = document.createElement('div');
+    d.className = 'i18n-float';
+    if (own) d.appendChild(own); else d.innerHTML = I.switcher();
+    // webcheck 9: versie/commit naast de taalknop
+    const v = document.createElement('small');
+    v.className = 'i18n-ver'; v.setAttribute('data-no-i18n', '');
+    d.appendChild(v);
+    const showVer = () => {
+      const ver = I._ver;
+      v.textContent = ver === undefined ? '' : ver ? 'v ' + ver : (I.lang === 'en' ? 'version unknown' : 'versie onbekend');
+      v.title = I.lang === 'en' ? 'ModLab version (commit)' : 'ModLab-versie (commit)';
+    };
+    fetch('/api/version').then(r => r.json()).then(j => { I._ver = j.version || null; showVer(); }).catch(() => {});
+    I.onchange(showVer);
+    document.body.insertBefore(d, document.body.firstChild);
+    I.apply();
+  }
+  I.placeSwitcher = placeSwitcher;
+  document.addEventListener('DOMContentLoaded', () => { placeSwitcher(); I.apply(); });
 })();

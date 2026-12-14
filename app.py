@@ -216,6 +216,39 @@ def health():
             "plugins": [p.ID for p in C.plugins]}
 
 
+def _git_version(root: Path):
+    """Commit uit .git zonder git-binary (lokaal draaien); None als er geen .git is."""
+    try:
+        g = root / ".git"
+        head = (g / "HEAD").read_text().strip()
+        if not head.startswith("ref: "):
+            return head[:7], None
+        ref = head[5:]
+        branch = ref[11:] if ref.startswith("refs/heads/") else ref
+        f = g / ref
+        if f.is_file():
+            return f.read_text().strip()[:7], branch
+        for line in (g / "packed-refs").read_text().splitlines():
+            if line.endswith(" " + ref):
+                return line.split()[0][:7], branch
+    except OSError:
+        pass
+    return None
+
+
+@app.get("/api/version")
+def version():
+    """Webcheck 9: welke versie draait er. In Docker via de build-arg MODLAB_VERSION (zie README, bijwerken),
+    lokaal uit .git."""
+    v = os.environ.get("MODLAB_VERSION", "").strip()
+    if v:
+        return {"version": v, "source": "build"}
+    gv = _git_version(HERE)
+    if gv:
+        return {"version": gv[0] + (f" ({gv[1]})" if gv[1] else ""), "source": "git"}
+    return {"version": None, "source": None}
+
+
 @app.get("/api/plugins")
 def plugins():
     # niet elke plugin heeft OPS/NAME (bv. audio_workbench): nooit een 500 om een ontbrekend attribuut

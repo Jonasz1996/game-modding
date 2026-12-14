@@ -6,7 +6,19 @@ import re
 import sys
 from pathlib import Path
 
-import numpy as np
+def _skip_if_missing(mods, pip_names):
+    """Ontbreken afhankelijkheden (bv. buiten de juiste container), dan overslaan met een duidelijke melding."""
+    import importlib.util
+    missing = [pip_names.get(m, m) for m in mods if importlib.util.find_spec(m) is None]
+    if missing:
+        print(f"OVERGESLAGEN {Path(__file__).name}: ontbrekende afhankelijkheden: {', '.join(missing)}\n"
+              f"  installeer met: pip install {' '.join(missing)}  (of draai de test in de ModLab-image)")
+        sys.exit(0)
+
+
+_skip_if_missing(["numpy", "scipy", "soundfile", "fastapi", "httpx", "multipart"], {"multipart": "python-multipart"})
+
+import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "upscaler"))
 import audio_clean as AC  # noqa: E402

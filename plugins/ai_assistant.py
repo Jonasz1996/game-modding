@@ -27,6 +27,8 @@ from pathlib import Path
 from fastapi import File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
+ASK_POLL_S = 5  # s tussen pogingen als de GPU bezet is (C.ai.ask)
+
 from plugins import ai_audio, ai_core as A, ai_reshade, ai_settings
 
 ID = "ai_assistant"
@@ -412,9 +414,11 @@ def register(app, C):
             finally:
                 Q.gpu_lock.release()
 
-    def ask(plugin, system, user, timeout=300):
+    def ask(plugin, system, user, timeout=300, wait_s=90):
         """Voor andere plugins (fh6_autoaudio): één LLM-vraag via dezelfde GPU-poort als de wachtrij (venster,
-        VRAM-check, één taak tegelijk). Gooit HTTPException(503) als AI nu niet kan; de aanroeper valt dan terug."""
+        VRAM-check, één taak tegelijk). Is de GPU bezet (model van een andere dienst geladen, of een andere AI-taak
+        loopt), dan wacht hij tot wait_s seconden en probeert opnieuw. Gooit HTTPException(503) als AI nu niet kan;
+        bij 'bezet' begint de melding met 'AI bezet:'. De aanroeper valt dan terug op regels."""
         p = load()["plugins"].get(plugin) or {}
         if not p.get("enabled", True):
             raise HTTPException(503, "AI staat uit voor " + plugin)
@@ -426,8 +430,21 @@ def register(app, C):
         if not h_ollama().get("ok"):
             raise HTTPException(503, "AI niet bereikbaar (Ollama op de AI-box antwoordt niet)")
         # echte reden doorgeven (venster, GPU bij een andere dienst, bezig), niet altijd 'niet bereikbaar'
-        with Hook.gpu_gate(plugin, timeout=timeout, ollama_plugin=plugin):
-            return llm_for(plugin)(system, user)
+        deadline = time.time() + max(0, wait_s or 0)
+        while True:
+            try:
+                with Hook.gpu_gate(plugin, timeout=max(1.0, min(timeout, deadline - time.time())),
+                                   ollama_plugin=plugin):
+                    return llm_for(plugin)(system, user)
+            except HTTPException as e:
+                d = str(e.detail)
+                busy = e.status_code == 503 and ("andere dienst" in d or "bezig met een andere taak" in d)
+                if not busy:
+                    raise
+                if time.time() + ASK_POLL_S > deadline:
+                    waited = f" (na {int(wait_s)} s wachten)" if wait_s else ""
+                    raise HTTPException(503, f"AI bezet{waited}: {d}") from None
+                time.sleep(ASK_POLL_S)
 
     def hook_enqueue(kind, plugin, label, params, wait=False):
         """Voor andere plugins (fh6_settings): taak in de AI-wachtrij, met dezelfde regels als de AI-pagina."""
