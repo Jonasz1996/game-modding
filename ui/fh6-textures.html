@@ -295,7 +295,7 @@ async function batch(){
 async function pollBatch(){
  clearTimeout(btimer);const b=await api('/api/textures/batch');if(b.state==='idle')return;
  $('bbar').style.width=(b.total?100*b.done/b.total:0)+'%';
- $('bstate').innerHTML=esc(t('batchState',{d:b.done||0,t:b.total||0,cur:b.current?' · '+b.current:'',err:(b.errors||[]).length?' · '+b.errors.length+I18N.pick(' fout(en)',' error(s)'):''}))+(b.error?` <span class="bad">${esc(b.error)}</span>`:'')+((b.errors||[]).length?`<pre>${esc(b.errors.join('\n'))}</pre>`:'');
+ $('bstate').innerHTML=esc(t('batchState',{d:b.done||0,t:b.total||0,cur:b.current?' · '+b.current:'',err:(b.errors||[]).length?' · '+b.errors.length+I18N.pick(' fout(en)',' error(s)'):''}))+(b.error?` <span class="bad">${esc(I18N.err(b.error))}</span>`:'')+((b.errors||[]).length?`<pre>${esc(b.errors.map(x=>I18N.err(x)).join('\n'))}</pre>`:'');
  if(b.state==='running')$('bbatch').disabled=true;
  if(b.state==='running')btimer=setTimeout(pollBatch,1200);else if(b.src===SRC&&b.finished&&Date.now()/1000-b.finished<5){openSrc(SRC);loadStatus()}
 }

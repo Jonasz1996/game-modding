@@ -1,5 +1,7 @@
 # ModLab
 
+*Nederlands · [English](README.en.md)*
+
 Universele webinterface voor modding-tools. Draait in Docker, achter Nginx Proxy Manager met Authentik als login.
 
 ## Wat het doet
@@ -315,6 +317,15 @@ proxy_buffering off;
 
 Uploads tot 2 GB werken met de standaardinstelling van NPM (`client_max_body_size 2000m`). Zet poort 8000 niet
 rechtstreeks open in je router: van buitenaf loopt alles via NPM en Authentik.
+
+### Security-headers
+
+ModLab stuurt zelf security-headers mee, zodat ook een losse installatie zonder NPM beschermd is:
+`Content-Security-Policy` (scripts en stijlen alleen van ModLab zelf, `frame-ancestors 'self'`, `object-src 'none'`),
+`X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
+`Permissions-Policy` (geen camera, microfoon, locatie, betalen, USB) en `Cross-Origin-Opener-Policy: same-origin`.
+Een header die de proxy al zette blijft staan. `MODLAB_CSP` vervangt de CSP; `MODLAB_SECURITY_HEADERS=0` zet ze
+allemaal uit. TLS/HSTS hoort bij de proxy, niet bij ModLab.
 
 ## Bijwerken (data blijft staan)
 

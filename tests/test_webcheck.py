@@ -67,6 +67,17 @@ check("9: build-arg MODLAB_VERSION wint", v == {"version": "abc1234-test", "sour
 os.environ.pop("MODLAB_VERSION")
 
 
+# ---------------------------------------------------------------- ronde 2: security-headers (standalone zonder NPM)
+for path in ("/fh6.html", "/api/version", "/i18n.js"):
+    h = client.get(path).headers
+    check(f"r2: security-headers op {path}", "frame-ancestors 'self'" in h.get("content-security-policy", "")
+          and "object-src 'none'" in h["content-security-policy"] and h.get("x-frame-options") == "SAMEORIGIN"
+          and h.get("x-content-type-options") == "nosniff" and h.get("referrer-policy") == "strict-origin-when-cross-origin"
+          and "camera=()" in h.get("permissions-policy", ""), str(dict(h))[:300])
+check("r2: elke header één keer", all(len(client.get("/fh6.html").headers.get_list(k)) == 1 for k in
+                                     ("content-security-policy", "x-frame-options", "x-content-type-options")))
+
+
 # ---------------------------------------------------------------- punt 4
 def wav_bytes(f, sr=48000, dur=0.12):
     t = np.arange(int(dur * sr)) / sr

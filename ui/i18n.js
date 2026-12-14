@@ -63,7 +63,8 @@
   const me = document.currentScript;
   const AUTO = !!(me && me.hasAttribute('data-auto'));
   // data-phrases: alleen het woordenboek laden (voor I18N.err), zonder de pagina zelf te vertalen
-  const PHRASES = AUTO || !!(me && me.hasAttribute('data-phrases'));
+  // webcheck ronde 2: het woordenboek laadt op elke pagina, zodat serverfouten overal vertaald kunnen worden
+  const PHRASES = true;
   const PH = {}, PHL = {}, frags = [], cache = new Map(), orig = new WeakMap(), oattr = new WeakMap();
   let fragRe = null;
   const NUM = /\d+(?:[.,]\d+)?/g;
@@ -184,10 +185,34 @@
   }
   // Foutmelding van de server (die is Nederlands) in de gekozen taal.
   I.err = msg => (I.lang === 'en' && msg != null ? (I.tr(String(msg)) ?? String(msg)) : msg);
+  let phrasesLoaded;
+  const phrasesReady = new Promise(r => { phrasesLoaded = r; });
+  // Serverfouten ({"detail": "..."} bij een HTTP-fout) in het Engels, voor elke pagina (ook zonder I18N.err)
+  const ofetch = window.fetch.bind(window);
+  window.fetch = async (...args) => {
+    const r = await ofetch(...args);
+    if (r.ok || I.lang !== 'en' || !(r.headers.get('content-type') || '').includes('json')) return r;
+    try {
+      await Promise.race([phrasesReady, new Promise(ok => setTimeout(ok, 3000))]);
+      const j = await r.clone().json();
+      if (!j || typeof j !== 'object') return r;
+      let changed = false;
+      for (const k of ['detail', 'error', 'message']) {
+        if (typeof j[k] !== 'string') continue;
+        const en = (typeof j[k + '_en'] === 'string' && j[k + '_en']) || I.tr(j[k]);
+        if (en && en !== j[k]) { j[k] = en; changed = true; }
+      }
+      if (!changed) return r;
+      const h = new Headers(r.headers); h.delete('content-length');
+      return new Response(JSON.stringify(j), { status: r.status, statusText: r.statusText, headers: h });
+    } catch (e) { return r; }
+  };
   if (PHRASES) {
     const sc = document.createElement('script');
     sc.src = '/i18n-en.js';
+    sc.onerror = () => phrasesLoaded();
     sc.onload = () => {
+      phrasesLoaded();
       if (document.readyState !== 'loading') autoApply();
       // pagina's met eigen teksten tekenen opnieuw, zodat al getoonde serverfouten ook vertaald worden
       if (!AUTO && I.lang === 'en') I.cbs.forEach(f => { try { f(I.lang); } catch (e) { console.error(e); } });
