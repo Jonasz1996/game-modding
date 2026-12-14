@@ -193,7 +193,7 @@ def cmd_build(a):
         text = open(src, encoding='utf-8-sig').read()
         chmap = {'Eng': 'Engine', 'Exh': 'Exhaust', 'Int': 'Intake'}
         chans = {chmap[c]: z for c, z in made.items() if c in chmap}
-        new = core.patch_car_xml(text, chans, car.get('levels', ['Stock', 'Street', 'Sport', 'Race']), car.get('rpm_scalar'))
+        new = core.patch_car_levels(text, chans, car)   # per kanaal (ModLab 1.16: een eigen Race-bank kan blijven)
         dst = os.path.join(mc_dir, os.path.basename(src))
         if a.dry_run:
             print(f'  zou schrijven: {dst}\n' + new)

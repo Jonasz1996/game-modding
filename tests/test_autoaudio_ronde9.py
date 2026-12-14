@@ -27,6 +27,7 @@ after_start.
 """
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -700,6 +701,7 @@ def full(cl, C):
           f"1.13 AI: getuned = weg, ander model = alleen fallback ({calls['fetch']})")
 
     full14(run)
+    full16(run, C)
 
     html = (ROOT / "ui/fh6-autoaudio.html").read_text()
     check(all(k in html for k in ("id=\"dfill\"", "id=\"irpm\"", "id=\"race\"", "j.warnings", "j.range", "j.levels",
@@ -709,6 +711,80 @@ def full(cl, C):
           "pagina: nieuwe opties en meldingen (ook afgewezen video's, model, generatie, ruis, spraak, octaaf)")
     audio = (ROOT / "ui/fh6-audio.html").read_text()
     check("d.noise.warning" in audio, "FH6 Audio stap 03: ruismelding bij 'analyseer stuk'")
+
+
+TUN16 = vid("tuned16", "Nissan Skyline GT-R R34 stage 2 tuned exhaust sound acceleration")
+
+
+def full16(run, C):
+    """1.16: herbouwen met huidige versie keurt bewaarde opnames af (model/tuning), opnieuw zoeken + herbouwen, Race per
+    kanaal naar de build."""
+    sky, fb = "NIS_SkylineGTR_99", "116116116aaa"
+    bd = C.JOBS / fb
+    (bd / "cfg").mkdir(parents=True, exist_ok=True)
+    (bd / "raw").mkdir(exist_ok=True)
+    (bd / "cfg" / "config.json").write_text(json.dumps({"vehicle": sky, "channels": {}}))
+
+    def saved(*ids):
+        ents = []
+        for k, i in enumerate(ids):
+            f = f"{k}_saved_{i}.wav"
+            (bd / "raw" / f).write_bytes(b"x")
+            ents.append({"file": f, "title": VIDS[i]["meta"]["title"], "url": "https://youtu.be/" + i, "kind": "youtube",
+                         "query": "nissan skyline gt-r r34 exhaust"})
+        (bd / "raw" / "index.json").write_text(json.dumps(ents))
+
+    saved(GTR, TUN16, GTT)
+    world(main=[GTR])
+    j = run({"from_build": fb})
+    rej = j.get("saved_rejected") or []
+    check(j["state"] == "done" and [x["check"] for x in rej] == ["weg", "variant"] and len(j["scores"]) == 1
+          and j["scores"][0]["title"] == VIDS[GTR]["meta"]["title"] and not calls["fetch"],
+          f"1.16 herbouwen: getunede opname afgekeurd, GT-T alleen reserve, alleen de GT-R gebruikt ({rej} {j.get('error')})")
+    check(rej and rej[0]["reason"] == "getuned (stage 2)" and rej[0]["reason_en"] == "tuned (stage 2)",
+          f"1.16 reden per afgekeurde opname NL/EN: {rej[:1]}")
+    check(any("afgekeurd door de model-/tuningcontrole" in w["nl"] and "Opnieuw zoeken + herbouwen" in w["nl"] for w in j["warnings"])
+          and any("Search again + rebuild" in w["en"] for w in j["warnings"]), "1.16 waarschuwing wijst naar opnieuw zoeken")
+    saved(TUN16, GTT)
+    j = run({"from_build": fb})
+    check(j["state"] == "done" and len(j["scores"]) == 1 and "GT-T" in j["scores"][0]["title"]
+          and any(x.get("used") for x in j["saved_rejected"]) and any("is een variant" in w["nl"] for w in j["warnings"]),
+          f"1.16 alleen een variant over: als laatste redmiddel, met melding ({j.get('error')})")
+    saved(TUN16)
+    j = run({"from_build": fb}, expect="error")
+    check(j["state"] == "error" and "alle afgekeurd" in j["error"] and "Opnieuw zoeken + herbouwen" in j["error"]
+          and "Search again + rebuild" in (j.get("error_en") or ""),
+          f"1.16 alles afgekeurd: duidelijke fout ({j.get('error')})")
+
+    # opnieuw zoeken + herbouwen: nieuwe zoekopdracht, versie 'research', wens van de oorspronkelijke audiomod
+    (C.DATA / "autoaudio" / "0116aaaaaaaa.json").write_text(json.dumps(
+        {"id": "0116aaaaaaaa", "code": sky, "build_job": fb, "wish": "origineel", "state": "done", "created": 1}))
+    world(main=[GTR])
+    j = run({"from_build": fb, "research": True})
+    check(j["state"] == "done" and j["research"] and calls["fetch"] == [GTR] and calls["queries"]
+          and calls["build"][-1].get("rebuilt_from") == {"job": fb, "how": "research", "autoaudio": j["id"]}
+          and j["wish"] == "origineel" and not j.get("saved_rejected"),
+          f"1.16 opnieuw zoeken + herbouwen: nieuwe video's, nieuwe versie onder de build ({j.get('error')} {calls['fetch']})")
+    shutil.rmtree(bd / "raw")
+    j = run({"from_build": fb, "research": True})
+    check(j["state"] == "done", "1.16 opnieuw zoeken kan ook zonder bewaarde opnames")
+    try:
+        run({"from_build": fb})
+        no_raw = False
+    except AssertionError as e:   # start geeft 404
+        no_raw = "geen bewaarde ruwe opnames" in str(e)
+    check(no_raw, "zonder ruwe opnames kan 'herbouwen met huidige versie' niet (404), opnieuw zoeken wel")
+
+    # Race per kanaal naar de build: de uitlaat beslist niet meer voor motor en inlaat
+    world(main=[GTR])
+    j = run({"code": sky, "max_videos": 1, "race": "yes"})
+    b = calls["build"][-1]
+    check(b.get("replace_own_race") is True and "Race" in b["levels_by_channel"]["Exhaust"]
+          and b["levels_by_channel"]["Engine"] == ["Stock", "Street", "Sport"],
+          f"1.16 build krijgt levels per kanaal en 'uitdrukkelijk' bij race ja: {b.get('levels_by_channel')}")
+    j = run({"code": sky, "max_videos": 1})
+    b = calls["build"][-1]
+    check(b.get("replace_own_race") is False and "Race" not in b["levels_by_channel"]["Exhaust"], "1.16 race auto: niet uitdrukkelijk")
 
 
 def full14(run):

@@ -26,7 +26,10 @@ Opties (zoals vanavond met de hand bij de Supra en de Porsche):
                   Acc-stukken: dichtere, schonere granules tot aan de begrenzer (les van de Mustang GT '24).
   - from_build  — "Herbouwen met huidige versie": geen nieuwe zoekopdracht; de ruwe opnames die bij een bewaarde
                   build horen gaan opnieuw door de pijplijn van nu (knippen, cold start, dec, plofjes, AI-bewerking,
-                  hoog bereik aanvullen). Maakt een nieuwe build en installeert niets.
+                  hoog bereik aanvullen). 1.16: YouTube-opnames gaan eerst door dezelfde model-/tuningcontrole als bij
+                  zoeken (ander model of getuned valt af; variant/aftermarket alleen als niets anders overblijft).
+                  Met research=true ("Opnieuw zoeken + herbouwen") wordt er wel opnieuw gezocht. Beide maken een nieuwe
+                  versie onder de bewaarde build, met de wens van de oorspronkelijke audiomod, en installeren niets.
 Installeren doet de gebruiker zelf in FH6 Audio → Installeren (met back-up, game dicht).
 
 Ronde 9 (13 auto's gebouwd en in-game beluisterd):
@@ -40,9 +43,9 @@ Ronde 9 (13 auto's gebouwd en in-game beluisterd):
     game-bank van de auto (of de begrenzer volgens de AI) en toont "Acc tot X van Y rpm".
   - dec_fill (1.12D): dekt gas los te weinig toerental, dan zoekt ModLab "<auto> downshift" / "lift off overrun".
   - cold start (1.5): eerst het stuk direct na de startpiek; idle_rpm = toerental waarop de game de idle afspeelt.
-  - race (1.10): 'auto' = de Race-uitlaat krijgt het eigen geluid als daar het originele (versleutelde) gamegeluid
-    of dezelfde bank als Stock zit; een leesbare racebank in mediapc (RST/eigen) blijft. Het resultaat toont welke
-    upgrades het eigen geluid hebben.
+  - race (1.10/1.16): 'auto' = Race krijgt het eigen geluid als daar het originele (versleutelde) gamegeluid of
+    dezelfde bank als Stock zit; een eigen Race-bank (BMW_M3_21R_Eng) of een racebank in mediapc (RST) blijft, per
+    kanaal (uitlaat, motor, inlaat). 'yes' vervangt ook die. Het resultaat toont welke upgrades het eigen geluid hebben.
   - noise_cut (1.14): ruis per toerentalbereik (banden van een achtste octaaf, gelijkenis met de buurcyclus zoals de
     build meet); een ruisige rand van een Acc/Dec-stuk (Hellcat-onboard boven ~4900 rpm) gaat eruit, het hoge bereik
     vult daarna aan. Idle: kandidaten en loops zonder spraak eerst; idle-rpm op de halve schaal (488 Pista: 488 in
@@ -59,6 +62,8 @@ import time
 import uuid
 
 from fastapi import HTTPException, Request
+
+from plugins import fh6_owncopy as OC
 
 ID = "fh6_autoaudio"
 NAME = "Automatische audiomod"
@@ -581,6 +586,17 @@ def title_check(title, ctx, stock=True):
     if am and stock:
         return "aftermarket", f"aftermarket-uitlaat ({', '.join(am)})", f"aftermarket exhaust ({', '.join(am)})", 6.0
     return "ok", None, None, 0.0
+
+
+def saved_check(r, ctx, stock=True):
+    """1.16: title_check voor een bewaarde ruwe opname ("Herbouwen met huidige versie"). Alleen YouTube-opnames: die
+    zijn met zoektermen gevonden en kunnen een ander model of een getunede auto zijn. Eigen bestanden, Freesound en
+    knipsels heeft de gebruiker zelf gekozen; hun naam zegt meestal niets over het model."""
+    kind = str(r.get("kind") or "").lower()
+    url = str(r.get("url") or "")
+    if kind != "youtube" and "youtu" not in url:
+        return "ok", None, None, 0.0
+    return title_check(str(r.get("title") or r.get("label") or ""), ctx, stock)
 
 
 def classify(r, chk):
@@ -1151,22 +1167,42 @@ def template_summary(f):
     return with_warnings({"nl": nl, "en": en}, f.get("warnings"))
 
 
-def race_levels(banks, parts, mode="auto"):
-    """Ronde 9 (1.10): op welke uitlaat-upgrades het eigen geluid komt. Stock/Street/Sport altijd; Race bij 'yes', of
-    bij 'auto' als de Race-uitlaat dezelfde bank als Stock gebruikt of alleen het originele (versleutelde) gamegeluid
-    heeft. Een leesbare racebank in mediapc (RST-pack of een eigen mod) blijft bij 'auto' staan. Geeft (levels, info)."""
+CH_SHORT_NL = {"Exhaust": "uitlaat", "Engine": "motor", "Intake": "inlaat"}
+
+
+def race_levels(banks, parts, mode="auto", code=""):
+    """Ronde 9 (1.10) + 1.16: op welke upgrades het eigen geluid komt, per kanaal (uitlaat, motor, inlaat).
+    Stock/Street/Sport altijd; Race bij 'yes' (uitdrukkelijk: vervangt ook een eigen Race-bank), of bij 'auto' als het
+    kanaal op Race dezelfde bank als Stock of alleen het originele (versleutelde) gamegeluid heeft. Een eigen
+    Race-bank (eigen kopie zoals BMW_M3_21R_Eng, een RST-pack of een andere leesbare bank in mediapc) blijft bij 'auto'
+    staan, per kanaal: vroeger besliste alleen de uitlaat voor alle kanalen. Geeft (levels, info); info["by_channel"]
+    gaat als levels_by_channel mee naar de build."""
+    def in_mpc(n):
+        return any(p.get("name") == n and "mediapc" in (p.get("zip") or {}) for p in parts)
+    chans = ("Exhaust", "Engine", "Intake")
+    # de autolijst kent alle kanalen; een leeg Race-veld = geen Race-level om te vervangen
+    current = {ch: {lv: banks.get(f"{ch}_{lv}") or "" for lv in ("Stock", "Street", "Sport", "Race")} for ch in chans}
+    new = {ch: (f"{code}_{OC.SFX[ch]}" if code else "") for ch in chans}
+    if mode == "no":
+        by_ch, kept = {ch: list(LEVELS) for ch in chans}, []
+    else:
+        by_ch, kept = OC.race_keep(code, current, new, list(LEVELS) + ["Race"], mode == "yes", in_mpc)
+    inc_any = any("Race" in v for v in by_ch.values())
+    levels = list(LEVELS) + (["Race"] if inc_any else [])
     race = banks.get("Exhaust_Race") or ""
-    part = next((p for p in parts if p.get("name") == race), None)
-    readable = bool(part and "mediapc" in (part.get("zip") or {}))
-    inc = mode == "yes" or (mode == "auto" and bool(race) and (race == banks.get("Exhaust_Stock") or not readable))
-    levels = list(LEVELS) + (["Race"] if inc else [])
-    info = {"built": levels, "race": race or None, "race_kept": bool(race) and not inc, "race_readable": readable}
-    if inc:
+    readable = in_mpc(race) if race else False
+    exh_inc = "Race" in (by_ch.get("Exhaust") or [])
+    info = {"built": levels, "race": race or None, "race_kept": bool(kept) or (bool(race) and not exh_inc),
+            "race_readable": readable, "by_channel": by_ch, "kept": kept, "explicit": mode == "yes"}
+    if exh_inc:
         info["nl"] = "Eigen geluid op alle uitlaten: Stock, Street, Sport en Race."
         info["en"] = "Own sound on every exhaust: Stock, Street, Sport and Race."
     elif race:
-        why_nl = "racebank in mediapc, bv. RST" if readable and mode == "auto" else "zo gekozen"
-        why_en = "race bank in mediapc, e.g. RST" if readable and mode == "auto" else "as chosen"
+        own = OC.is_own_name(code, race) if code else False
+        why_nl = ("eigen Race-bank" if own else "racebank in mediapc, bv. RST") if mode == "auto" and (own or readable) \
+            else "zo gekozen"
+        why_en = ("own Race bank" if own else "race bank in mediapc, e.g. RST") if mode == "auto" and (own or readable) \
+            else "as chosen"
         info["nl"] = (f"Eigen geluid op de Stock-, Street- en Sport-uitlaat; de Race-uitlaat houdt {race} ({why_nl}). "
                       "Kies in de game geen Race-uitlaat om je mod te horen.")
         info["en"] = (f"Own sound on the Stock, Street and Sport exhaust; the Race exhaust keeps {race} ({why_en}). "
@@ -1174,6 +1210,12 @@ def race_levels(banks, parts, mode="auto"):
     else:
         info["nl"] = "Eigen geluid op de Stock-, Street- en Sport-uitlaat."
         info["en"] = "Own sound on the Stock, Street and Sport exhaust."
+    others = [k for k in kept if k["channel"] != "Exhaust"]
+    if others:   # 1.16: bv. de eigen Race-motor (Engine) van de M3 blijft staan, ook als de uitlaat Race krijgt
+        info["nl"] += " " + "; ".join(f"Race van de {CH_SHORT_NL[k['channel']]} houdt {k['bank']} (eigen Race-bank)"
+                                      for k in others) + "."
+        en = "; ".join(f"the {OC.CH_EN[k['channel']]} keeps {k['bank']} on Race (own Race bank)" for k in others)
+        info["en"] += " " + en[0].upper() + en[1:] + "."
     return levels, info
 
 
@@ -1240,6 +1282,24 @@ def register(app, C):
         if not f.is_file():
             raise HTTPException(404, "taak niet gevonden")
         return json.loads(f.read_text())
+
+    def first_wish(build_id):
+        """1.16: de wens ('rauw', 'origineel' ...) van de automatische audiomod die deze build (of de eerste build van
+        de reeks) maakte, zodat herbouwen en opnieuw zoeken dezelfde zoekregels gebruiken. Leeg als onbekend."""
+        ids = {build_id}
+        try:
+            rb = json.loads((C.JOBS / build_id / "cfg" / "config.json").read_text()).get("rebuilt_from") or {}
+            ids |= {str(rb.get(k)) for k in ("root", "job") if rb.get(k)}
+        except (OSError, ValueError, AttributeError):
+            pass
+        for f in sorted(root.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:400]:
+            try:
+                d = json.loads(f.read_text())
+            except (OSError, ValueError):
+                continue
+            if d.get("build_job") in ids and str(d.get("wish") or "").strip():
+                return str(d["wish"])[:200]
+        return ""
 
     def ask_fn():
         hook = getattr(C, "ai", None)
@@ -1429,21 +1489,59 @@ def register(app, C):
             yt = fn("/api/youtube/search", "GET")
             fetch, score = fn("/api/youtube/fetch"), fn("/api/recsearch/score")
             verdicts = {}   # titel -> oordeel uit het zoeken (met het AI-oordeel erbij) voor de meldingen bij de knipsels
-            if j.get("from_build"):
-                # "Herbouwen met huidige versie": de bewaarde ruwe opnames, geen nieuwe zoekopdracht
-                scores = []
+            if j.get("from_build") and not j.get("research"):
+                # "Herbouwen met huidige versie": de bewaarde ruwe opnames, geen nieuwe zoekopdracht. 1.16: met dezelfde
+                # model- en tuningcontrole als bij zoeken: een ander model of getuned (750 pk) valt af, een variant of
+                # aftermarket-uitlaat (GT-T, decat) alleen als er niets anders is, met melding
+                scores, spare, rejected = [], [], []
                 for r in j["from_raw"]:
                     if r.get("query") == "cold start" and j["opts"]["cold_start"]:
                         continue   # de cold start wordt hieronder opnieuw gezocht en gekozen
-                    step("ophalen", f"bewaarde opname: {(r.get('title') or r.get('label') or '')[:60]}",
-                         f"saved recording: {(r.get('title') or r.get('label') or '')[:60]}")
+                    title_ = str(r.get("title") or r.get("label") or "")
+                    chk = saved_check(r, ctx, stock)
+                    if chk[0] != "ok":
+                        rejected.append({"title": title_[:90], "check": chk[0], "reason": chk[1], "reason_en": chk[2],
+                                         "query": r.get("query")})
+                        if chk[0] == "weg":
+                            step("ophalen", f"bewaarde opname afgekeurd ({chk[1]}): {title_[:60]}",
+                                 f"saved recording rejected ({chk[2]}): {title_[:60]}")
+                            continue
+                    verdicts[title_] = (chk[0], chk[1] if chk[0] == "variant" else None,
+                                        chk[2] if chk[0] == "variant" else None)
+                    step("ophalen", f"bewaarde opname: {title_[:60]}", f"saved recording: {title_[:60]}")
                     try:
                         res = score({"path": r["path"], "cyl": cyl, "engine": engine_type})
                     except HTTPException as e:
                         step("ophalen", f"overgeslagen: {e.detail}", f"skipped: {e.detail}")
                         continue
-                    scores.append({"path": r["path"], "res": res, "title": r.get("title") or r.get("label"),
-                                   "total": 10, "url": r.get("url"), "channel": r.get("channel")})
+                    (scores if chk[0] == "ok" else spare).append(
+                        {"path": r["path"], "res": res, "title": title_, "total": 10 if chk[0] == "ok" else 2.9,
+                         "url": r.get("url"), "channel": r.get("channel"), "check": chk[0], "penalty": chk[3]})
+                if not scores and spare:   # zoals bij zoeken: alleen als laatste redmiddel, één opname
+                    spare.sort(key=lambda e: (0 if e["check"] == "variant" and e["penalty"] <= 3 else
+                                              1 if e["check"] == "aftermarket" else 2))
+                    scores = spare[:1]
+                    for x in rejected:
+                        if x["title"] == scores[0]["title"][:90]:
+                            x["used"] = True
+                elif spare:
+                    step("ophalen", f"{len(spare)} bewaarde opname(s) alleen als reserve (variant/aftermarket): niet gebruikt",
+                         f"{len(spare)} saved recording(s) only as a fallback (variant/aftermarket): not used")
+                if rejected:
+                    j["saved_rejected"] = rejected
+                    weg = [x for x in rejected if x["check"] == "weg"]
+                    if weg:
+                        warn(f"{len(weg)} bewaarde opname(s) afgekeurd door de model-/tuningcontrole: "
+                             + "; ".join(f"'{x['title'][:50]}' ({x['reason']})" for x in weg[:4])
+                             + ". Kies 'Opnieuw zoeken + herbouwen' voor nieuwe opnames.",
+                             f"{len(weg)} saved recording(s) rejected by the model/tuning check: "
+                             + "; ".join(f"'{x['title'][:50]}' ({x['reason_en']})" for x in weg[:4])
+                             + ". Choose 'Search again + rebuild' for new recordings.")
+                if not scores and rejected:
+                    raise NoVideos(f"build {j['from_build']}: geen bruikbare bewaarde opnames (alle afgekeurd door de "
+                                   "model-/tuningcontrole): kies 'Opnieuw zoeken + herbouwen'",
+                                   f"build {j['from_build']}: no usable saved recordings (all rejected by the model/tuning "
+                                   "check): choose 'Search again + rebuild'")
                 if not scores:
                     raise HTTPException(422, f"build {j['from_build']}: geen bruikbare bewaarde opnames")
                 j["videos"] = [{"title": s_["title"], "channel": s_["channel"]} for s_ in scores]
@@ -1951,9 +2049,11 @@ def register(app, C):
             if idle and idle.get("cold"):
                 raw.append({"path": idle["path"], "label": (idle["title"] or "")[:60], "kind": "youtube",
                             "title": idle["title"], "query": "cold start"})
-            levels, j["levels"] = race_levels(banks, car.get("parts") or [], j["opts"]["race"])
+            levels, j["levels"] = race_levels(banks, car.get("parts") or [], j["opts"]["race"], code)
             body = {"name": code, "part": "Exh", "vehicle": code, "cyl": cyl, "peak_db": -3, "ingame": True,
                     "reference_id": ref_id, "levels": levels, "sources": sources, "own_copy": True,
+                    # 1.16: per kanaal; een eigen Race-bank alleen vervangen bij race 'yes' (uitdrukkelijk gekozen)
+                    "levels_by_channel": j["levels"]["by_channel"], "replace_own_race": j["opts"]["race"] == "yes",
                     "parts": [{"part": "Eng", "sources": json.loads(json.dumps(sources))},
                               {"part": "Int", "sources": json.loads(json.dumps(sources))}],
                     "raw": raw}
@@ -1965,7 +2065,8 @@ def register(app, C):
             if j.get("cleaned"):
                 body["ai_clean"] = j["cleaned"]
             if j.get("from_build"):   # Bewaarde mods: als nieuwe versie onder de oorspronkelijke build
-                body["rebuilt_from"] = {"job": j["from_build"], "how": "autoaudio", "autoaudio": j["id"]}
+                body["rebuilt_from"] = {"job": j["from_build"], "how": "research" if j.get("research") else "autoaudio",
+                                        "autoaudio": j["id"]}
             b = run_async(fn("/api/workbench/build")(body))
             bid = b.get("id") or b.get("job_id")
             j["build_job"] = bid
@@ -2027,21 +2128,28 @@ def register(app, C):
         state["loop"] = asyncio.get_running_loop()
         code = str(body.get("code") or "").strip()
         fb, from_raw = str(body.get("from_build") or "").strip(), None
+        # 1.16: "Opnieuw zoeken + herbouwen": nieuwe zoekopdracht (met de model- en tuningcontrole van nu) voor de auto
+        # van een bewaarde build; het resultaat wordt een nieuwe versie onder die build
+        research = bool(body.get("research")) and bool(fb)
         if fb:
             if not re.fullmatch(r"[0-9a-f]{12}", fb):
                 raise HTTPException(400, "ongeldige build-id")
             d = C.JOBS / fb
             try:
                 cfgj = json.loads((d / "cfg" / "config.json").read_text())
-                idx = json.loads((d / "raw" / "index.json").read_text())
+                idx = [] if research else json.loads((d / "raw" / "index.json").read_text())
             except (OSError, ValueError):
-                raise HTTPException(404, f"build {fb}: geen bewaarde ruwe opnames (alleen builds met ruwe opnames)")
-            from_raw = [{**{k: e.get(k) for k in ("label", "title", "url", "channel", "query", "kind")},
-                         "path": str(d / "raw" / e["file"])} for e in idx if (d / "raw" / str(e.get("file"))).is_file()]
-            if not from_raw:
-                raise HTTPException(404, f"build {fb}: geen bewaarde ruwe opnames")
+                raise HTTPException(404, f"build {fb}: niet gevonden" if research else
+                                    f"build {fb}: geen bewaarde ruwe opnames (alleen builds met ruwe opnames)")
+            if not research:
+                from_raw = [{**{k: e.get(k) for k in ("label", "title", "url", "channel", "query", "kind")},
+                             "path": str(d / "raw" / e["file"])} for e in idx if (d / "raw" / str(e.get("file"))).is_file()]
+                if not from_raw:
+                    raise HTTPException(404, f"build {fb}: geen bewaarde ruwe opnames")
             car_xml = (cfgj.get("car") or {}).get("engine_xml") or ""
             code = code or str(cfgj.get("vehicle") or re.sub(r"-Engine\.xml$", "", car_xml, flags=re.I) or "").strip()
+            if not str(body.get("wish") or "").strip():   # wens van de oorspronkelijke automatische audiomod
+                body = {**body, "wish": first_wish(fb)}
         if not re.fullmatch(r"[A-Za-z0-9]+_[A-Za-z0-9_]+", code):
             raise HTTPException(400, "kies een auto (autocode)")
         await asyncio.to_thread(fn("/api/cars/{code}", "GET"), code)   # 404 als de auto niet bestaat
@@ -2076,6 +2184,7 @@ def register(app, C):
                  "use_ai": bool(body.get("use_ai", True)),
                  "max_videos": max(1, min(int(body.get("max_videos") or MAX_VIDEOS), 5)),
                  "opts": opts, "choices": {}, "cold_videos": [], "from_build": fb or None, "from_raw": from_raw,
+                 "research": research,
                  "created": time.time(), "step": None, "done_steps": [], "log": [], "ai_used": [], "steps": STEPS,
                  "warnings": []}
             jobs[jid] = j

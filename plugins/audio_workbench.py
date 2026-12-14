@@ -79,6 +79,7 @@ def clean_regions(regions):
 
 def register(app, C):
     from plugins import fh6_audio as audio
+    from plugins import fh6_owncopy as OC
     core, an, msadpcm, carindex, zipmanifest, _ = audio._import_tool(C)
     import ziputil  # staat in C.TOOL (sys.path via _import_tool)
     import buildsrc
@@ -1545,7 +1546,7 @@ def register(app, C):
                 root = prev["root"]
         except (OSError, ValueError):
             pass
-        how = how if how in ("rebuild", "simulator", "autoaudio") else "rebuild"
+        how = how if how in ("rebuild", "simulator", "autoaudio", "research") else "rebuild"
         return {"job": parent, "root": root, "how": how, **(extra or {})}
 
     @app.post("/api/workbench/rebuild")
@@ -1709,16 +1710,68 @@ def register(app, C):
                     shutil.copyfile(idle_src, dst / ch["Idle"]["file"])
         if (C.JOBS / jid / "raw").is_dir():
             shutil.copytree(C.JOBS / jid / "raw", C.JOBS / new / "raw")
+        car = config.get("car") if isinstance(config.get("car"), dict) else {}
+        lv_notes = []
+        if car.get("engine_xml") and config.get("name") and (dst / car["engine_xml"]).is_file():
+            # 1.16: de auto-xml van toen kan oud zijn (bv. een eigen Race-motor die er later bij kwam): opnieuw op de
+            # huidige auto-xml, met dezelfde levels en dezelfde keuze voor eigen Race-banken
+            veh = clean(config.get("vehicle") or re.sub(r"-Engine\.xml$", "", car["engine_xml"], flags=re.I), "")
+            config["car"] = {**car, **await car_levels(
+                {"levels": car.get("levels"), "levels_by_channel": car.get("levels_by_channel"),
+                 "replace_own_race": car.get("replace_own_race")},
+                veh, car["engine_xml"], config["name"], list(config.get("channels") or {}), dst / car["engine_xml"],
+                lv_notes)}
         (dst / "config.json").write_text(json.dumps(config, indent=2))
         (C.JOBS / new / "out").mkdir(exist_ok=True)
         name = config.get("name") or new
-        (C.JOBS / new / "log.txt").write_text(f"Herbouw van job {jid}: {name}\n")
+        (C.JOBS / new / "log.txt").write_text(f"Herbouw van job {jid}: {name}\n" + "".join(f"  {n_}\n" for n_ in lv_notes))
         C.newjob(new, ID, "workbench-build", [name])
         import asyncio
         asyncio.create_task(C.run_cli(new, C.TOOL / SCRIPT, ["build", "config.json", "--wav-preview"], dst,
                                       append=True, post=post_workbench))
         return {"id": new, "name": name, "from": jid, "cyl": config.get("cylinders"), "peak_db": config.get("peak_db"),
                 "parts": list(config.get("channels", {}))}
+
+    LEVELS4 = ("Stock", "Street", "Sport", "Race")
+    PART_CH = {"Exh": "Exhaust", "Eng": "Engine", "Int": "Intake"}
+
+    async def car_levels(body, vehicle, car_name, name, parts, car_copy, notes):
+        """1.16: welke levels elk kanaal krijgt. Gekozen levels gelden voor alle kanalen, behalve Race op een kanaal met
+        een eigen Race-bank (eigen kopie zoals BMW_M3_21R_Eng, of een bank in mediapc): die blijft staan, tenzij Race
+        uitdrukkelijk gekozen is (replace_own_race, of alleen Race aangevinkt). Gemeten op de auto-xml zoals de game
+        hem nu leest; die komt ook in de build (de kopie van de import kan oud zijn). Installeren controleert het
+        opnieuw op de dan geldende auto-xml."""
+        levels = [lv for lv in LEVELS4 if lv in (body.get("levels") or LEVELS4)] or list(LEVELS4)
+        explicit = bool(body.get("replace_own_race")) or levels == ["Race"]
+        new = {PART_CH[p]: f"{name}_{p}" for p in parts if p in PART_CH}
+        want = levels
+        lbc = body.get("levels_by_channel")
+        if isinstance(lbc, dict):   # automatische audiomod: al per kanaal bepaald
+            want = {ch: [lv for lv in levels if lv in (lbc.get(ch) or [])] if isinstance(lbc.get(ch), list) else levels
+                    for ch in new}
+        got = None
+        plan_fn = getattr(C, "cars_level_plan", None)
+        if plan_fn and re.fullmatch(r"[A-Za-z0-9_.\-]+", vehicle or ""):
+            try:
+                got = await asyncio.to_thread(plan_fn, vehicle, car_name, new, want, explicit)
+            except Exception:   # game-bron niet bereikbaar: de kopie van de import; installeren controleert opnieuw
+                got = None
+        if got:
+            car_copy.write_bytes(got["raw"])
+            plan, kept = got["plan"], got["kept"]
+        else:
+            try:
+                cur = carindex.parse_car_xml(car_copy.read_text(encoding="utf-8-sig", errors="replace"))["channels"]
+            except OSError:
+                cur = {}
+            plan, kept = OC.race_keep(vehicle, cur, new, want, explicit)
+            notes.append("auto-xml: de kopie van de import gebruikt (niet gevonden in de game of game-bron niet "
+                         "bereikbaar); installeren past de levels toe op de dan geldende auto-xml")
+        k_nl, _k_en = OC.kept_text(kept)
+        if k_nl:
+            notes.append(k_nl + " Vink 'ook eigen Race-bank vervangen' aan om die toch te vervangen.")
+        return {"engine_xml": car_name, "levels": levels, "levels_by_channel": plan,
+                "replace_own_race": explicit, "race_kept": kept}
 
     @app.post("/api/workbench/build")
     async def wb_build(body: dict):
@@ -1926,8 +1979,8 @@ def register(app, C):
                 car_name = clean(vehicle, "auto") + "-Engine.xml"
             car_name = clean(car_name, "auto-Engine.xml")
             shutil.copyfile(car_template, cfg / car_name)
-            config["car"] = {"engine_xml": car_name,
-                             "levels": body.get("levels") or ["Stock", "Street", "Sport", "Race"]}
+            config["car"] = await car_levels(body, vehicle, car_name, name, [sp["part"] for sp in specs],
+                                             cfg / car_name, build_notes)
         config["vehicle"] = vehicle
         rb = body.get("rebuilt_from") if isinstance(body.get("rebuilt_from"), dict) else {}
         link = version_link(rb.get("job"), str(rb.get("how") or "autoaudio"),

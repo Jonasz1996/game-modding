@@ -649,6 +649,18 @@ def patch_car_xml(text, channels, levels=('Stock', 'Street', 'Sport', 'Race'), r
     return text
 
 
+def patch_car_levels(text, channels, car):
+    """Auto-xml patchen volgens de car-config van een build: levels per kanaal (levels_by_channel, bv. een eigen
+    Race-bank die blijft staan) of anders voor alle kanalen (levels), plus optioneel rpm_scalar."""
+    lv_all = car.get('levels', ['Stock', 'Street', 'Sport', 'Race'])
+    lbc = car.get('levels_by_channel') if isinstance(car.get('levels_by_channel'), dict) else {}
+    for chname, eng in channels.items():
+        text = patch_car_xml(text, {chname: eng}, lbc.get(chname, lv_all))
+    if car.get('rpm_scalar') is not None:
+        text = patch_car_xml(text, {}, lv_all, car.get('rpm_scalar'))
+    return text
+
+
 # ----------------------------------------------------------------------------- inspectie
 def read_engine_zip(path):
     """Lees een EngineSynth-zip (Deflate/Deflate64/zstd; methode 22 = versleutelde game-zip -> EncryptedGameZip) -> dict met txt-regels, dat, gedecodeerde wav's."""
