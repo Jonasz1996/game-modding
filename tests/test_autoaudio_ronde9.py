@@ -772,6 +772,48 @@ def real_app():
     check(r.status_code == 200 and r.json()["max"] == 6100 and r.json()["tree"] == "media", "1.3 engine-rpm voor een ander onderdeel")
     check(client.get("/api/cars/ZZZ_Nope_20/engine-rpm").status_code == 404, "1.3 onbekende auto: 404")
 
+    # Bewaarde mods: een herbouw is een nieuwe versie van de oorspronkelijke build (ook een herbouw van een herbouw)
+    async def no_run(*a, **k):   # de build zelf hoeft hier niet te draaien
+        return None
+    modlab.C.run_cli = no_run
+    JOBS = modlab.C.JOBS
+    orig = "a1a1a1a1a1a1"
+    od = JOBS / orig / "cfg"
+    od.mkdir(parents=True)
+    for f_ in ("exh_acc.wav", "exh_dec.wav"):
+        write_wav(od / f_, 0.1 * engine_like(np.full(SR, 3000.0), 8))
+    base_cfg = {"name": "G_V8NM_Aaa_Mod_1", "vehicle": "AAA_Car_20", "cylinders": 8, "peak_db": -3, "main_part": "Exh",
+                "channels": {"Exh": {"Acc": {"sweep": "exh_acc.wav", "rpm_start": 1500, "rpm_end": 6500},
+                                     "Dec": {"sweep": "exh_dec.wav", "rpm_start": 6500, "rpm_end": 1500}}}}
+    (od / "config.json").write_text(json.dumps(base_cfg))
+    modlab.C.newjob(orig, "audio_workbench", "workbench-build", ["G_V8NM_Aaa_Mod_1"])
+    r = client.post("/api/workbench/rebuild", json={"job_id": orig, "peak_db": -2, "dec_db": 3})
+    v2 = r.json().get("id")
+    c2 = json.loads((JOBS / v2 / "cfg" / "config.json").read_text()) if v2 else {}
+    check(r.status_code == 200 and c2.get("rebuilt_from") == {"job": orig, "root": orig, "how": "rebuild",
+                                                                "changes": ["peak_db", "dec_db"]},
+          f"herbouw: versie van de oorspronkelijke build, met wat er aangepast is ({c2.get('rebuilt_from')})")
+    r = client.post("/api/workbench/rebuild", json={"job_id": v2, "ingame_opts": {"Exh": {"slope_extra": 0.5}},
+                                                     "how": "simulator"})
+    v3 = r.json().get("id")
+    c3 = json.loads((JOBS / v3 / "cfg" / "config.json").read_text()) if v3 else {}
+    check(c3.get("rebuilt_from") == {"job": v2, "root": orig, "how": "simulator", "changes": ["ingame_opts"]},
+          f"herbouw van een herbouw (simulator): zelfde oorsprong ({c3.get('rebuilt_from')})")
+    old = "b2b2b2b2b2b2"   # herbouw van voor ronde 9: alleen de eerste logregel
+    (JOBS / old / "cfg").mkdir(parents=True)
+    (JOBS / old / "cfg" / "config.json").write_text(json.dumps(base_cfg))
+    (JOBS / old / "log.txt").write_text(f"Herbouw van job {orig}: G_V8NM_Aaa_Mod_1\n...")
+    modlab.C.newjob(old, "audio_workbench", "workbench-build", ["G_V8NM_Aaa_Mod_1"])
+    for x_ in (orig, v2, v3, old):
+        modlab.C.setstatus(x_, "done")
+    bl = {b["id"]: b for b in client.get("/api/workbench/builds").json()}
+    check(set(bl) >= {orig, v2, v3, old} and bl[orig].get("rebuilt_from") is None
+          and bl[v2]["rebuilt_from"]["root"] == orig and bl[v3]["rebuilt_from"]["how"] == "simulator"
+          and bl[old]["rebuilt_from"] == {"job": orig, "root": orig, "how": "rebuild", "changes": []},
+          "Bewaarde mods: elke build zegt van welke build hij een versie is (ook oude herbouw via het log)")
+    sim = (ROOT / "plugins" / "fh6_audiosim.py").read_text()
+    check('"how": "simulator"' in sim, "simulator markeert zijn herbouw")
+
 
 def main():
     pure()

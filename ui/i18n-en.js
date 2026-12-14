@@ -1441,5 +1441,20 @@ I18N.phrases({
 "Zelfde naam, andere inhoud (bv. origineel en mod): geen dubbel.": "Same name, different content (e.g. original and mod): not a duplicate.",
 "AI bezet": "AI busy",
 "na # s wachten": "after # s of waiting",
-"AI was bezet, regels gebruikt": "AI was busy, rules used"
+"AI was bezet, regels gebruikt": "AI was busy, rules used",
+"versie #": "version #",
+"herbouw van": "rebuild of",
+"Audiomod-simulator": "Audio mod simulator",
+"automatische audiomod (huidige versie)": "automatic audio mod (current version)",
+"aangepast": "changed",
+"Nieuwere versies (#": "Newer versions (#",
+"in-game": "in-game",
+"idle-versterking": "idle gain",
+"idle-verhouding": "idle ratio",
+"hoogdoorlaat": "high-pass",
+"Acc-niveau": "Acc level",
+"Dec-niveau": "Dec level",
+"simulatorbijsturing": "simulator tweaks",
+"idle-factor": "idle factor",
+"idle-opname": "idle recording"
 });

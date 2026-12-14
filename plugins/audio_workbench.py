@@ -1488,7 +1488,8 @@ def register(app, C):
                     cfgj = {}
                 car = (cfgj.get("car") or {}).get("engine_xml") or ""
                 item.update(vehicle=cfgj.get("vehicle") or re.sub(r"-Engine\.xml$", "", car, flags=re.I) or None,
-                            cyl=cfgj.get("cylinders"), peak_db=cfgj.get("peak_db"), parts=list((cfgj.get("channels") or {})))
+                            cyl=cfgj.get("cylinders"), peak_db=cfgj.get("peak_db"), parts=list((cfgj.get("channels") or {})),
+                            rebuilt_from=cfgj.get("rebuilt_from") if isinstance(cfgj.get("rebuilt_from"), dict) else None)
                 for part_, ch in (cfgj.get("channels") or {}).items():
                     for role in ("Acc", "Dec", "Idle"):
                         fn = (ch.get(role) or {}).get("sweep") or (ch.get(role) or {}).get("file")
@@ -1518,8 +1519,34 @@ def register(app, C):
                     pass
             if item["op"] == "workbench-clone":
                 item["vehicle"] = item["vehicle"] or None
+            if not item.get("rebuilt_from"):   # herbouw van voor ronde 9: de eerste logregel noemt de oorspronkelijke build
+                try:
+                    with open(d / "log.txt", errors="replace") as fh:
+                        m = re.match(r"Herbouw van job ([0-9a-f]{12})", fh.readline())
+                    if m:
+                        item["rebuilt_from"] = {"job": m.group(1), "root": m.group(1), "how": "rebuild", "changes": []}
+                except OSError:
+                    pass
             out.append(item)
         return out
+
+    REBUILD_KEYS = ("peak_db", "cyl", "ingame", "idle_gain", "idle_rel_db", "highpass_hz", "acc_db", "dec_db",
+                    "ingame_opts", "idle_scale", "spectacle", "idle_source")
+
+    def version_link(parent, how, extra=None):
+        """Ronde 9: herbouw = nieuwe versie van de oorspronkelijke build (Bewaarde mods toont ze eronder).
+        root = de eerste build van de reeks, ook bij een herbouw van een herbouw."""
+        if not re.fullmatch(r"[0-9a-f]{12}", str(parent or "")):
+            return None
+        root = parent
+        try:
+            prev = json.loads((C.JOBS / parent / "cfg" / "config.json").read_text()).get("rebuilt_from") or {}
+            if re.fullmatch(r"[0-9a-f]{12}", str(prev.get("root") or "")):
+                root = prev["root"]
+        except (OSError, ValueError):
+            pass
+        how = how if how in ("rebuild", "simulator", "autoaudio") else "rebuild"
+        return {"job": parent, "root": root, "how": how, **(extra or {})}
 
     @app.post("/api/workbench/rebuild")
     async def wb_rebuild(body: dict):
@@ -1670,6 +1697,8 @@ def register(app, C):
                 old_i = ch.get("Idle") or {}
                 ch["Idle"] = {**old_i, "file": f"{pc.lower()}_idle.wav", "rpm": irpm,
                               "cycles": int(old_i.get("cycles") or 32), "gain": float(old_i.get("gain") or 2.0)}
+        changes = [k for k in REBUILD_KEYS if k in body and body.get(k) not in (None, "", {})]
+        config["rebuilt_from"] = version_link(jid, str(body.get("how") or "rebuild"), {"changes": changes})
         new = uuid.uuid4().hex[:12]
         dst = C.JOBS / new / "cfg"
         dst.parent.mkdir(parents=True)
@@ -1900,6 +1929,12 @@ def register(app, C):
             config["car"] = {"engine_xml": car_name,
                              "levels": body.get("levels") or ["Stock", "Street", "Sport", "Race"]}
         config["vehicle"] = vehicle
+        rb = body.get("rebuilt_from") if isinstance(body.get("rebuilt_from"), dict) else {}
+        link = version_link(rb.get("job"), str(rb.get("how") or "autoaudio"),
+                            {"autoaudio": rb["autoaudio"]} if re.fullmatch(r"[0-9a-f]{12}", str(rb.get("autoaudio") or ""))
+                            else None) if rb else None
+        if link:   # "Herbouwen met huidige versie" (automatische audiomod): versie van de oorspronkelijke build
+            config["rebuilt_from"] = link
         (cfg / "config.json").write_text(json.dumps(config, indent=2))
         save_raw(jid, body.get("raw"))
         (cfg / "install.ps1").write_text("param(\n  [string]$SourceDir = (Join-Path $PSScriptRoot 'mediapc'),\n  [string]$GameDir = 'C:\\Games\\Forza Horizon 6',\n  [switch]$DryRun,\n  [string]$Restore\n)\n$ErrorActionPreference = 'Stop'\n$target = Join-Path $GameDir 'mediapc'\nfunction Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c }\nif ($Restore) {\n  if (-not (Test-Path $Restore)) { throw \"Back-upmap niet gevonden: $Restore\" }\n  $added = Join-Path $Restore 'added.txt'\n  if (Test-Path $added) { foreach ($rel in Get-Content $added) { $p = Join-Path $target $rel; if (Test-Path $p) { Say \"Verwijder nieuw bestand: $rel\" 'Yellow'; if (-not $DryRun) { Remove-Item $p -Force } } } }\n  $bk = Join-Path $Restore 'mediapc'\n  if (Test-Path $bk) { Get-ChildItem $bk -Recurse -File | ForEach-Object { $rel = $_.FullName.Substring($bk.Length).TrimStart('\\'); $dst = Join-Path $target $rel; Say \"Terugzetten: $rel\" 'Cyan'; if (-not $DryRun) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $_.FullName $dst -Force } } }\n  Say ($(if ($DryRun) { 'DRY-RUN: niets gewijzigd.' } else { 'Terugzetten klaar.' })) 'Green'\n  return\n}\nif (-not (Test-Path $SourceDir)) { throw \"SourceDir niet gevonden: $SourceDir\" }\nif (-not (Test-Path (Join-Path $GameDir 'forzahorizon6.exe'))) { throw \"Geen forzahorizon6.exe in $GameDir\" }\nif (-not (Test-Path (Join-Path $GameDir 'wevtapi.dll'))) { Say 'LET OP: wevtapi.dll niet gevonden; custom motornamen worden mogelijk niet geladen.' 'Yellow' }\nif (Get-Process -Name 'forzahorizon6' -ErrorAction SilentlyContinue) { throw 'Sluit eerst de game.' }\n$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'\n$backup = Join-Path (Split-Path $GameDir) \"FH6_audio_backup_$stamp\"\n$files = Get-ChildItem $SourceDir -Recurse -File\nif (-not $files) { throw \"Geen bestanden in $SourceDir\" }\nSay \"Bron: $SourceDir\"; Say \"Doel: $target\"; Say \"Back-up: $backup\"\nif ($DryRun) { Say '*** DRY-RUN: er wordt niets gekopieerd ***' 'Yellow' }\n$added = @()\nforeach ($f in $files) {\n  $rel = $f.FullName.Substring((Resolve-Path $SourceDir).Path.Length).TrimStart('\\')\n  $dst = Join-Path $target $rel\n  if (Test-Path $dst) { Say \"Overschrijf (met back-up): $rel\" 'Cyan'; if (-not $DryRun) { $b = Join-Path (Join-Path $backup 'mediapc') $rel; New-Item -ItemType Directory -Force (Split-Path $b) | Out-Null; Copy-Item $dst $b -Force } }\n  else { Say \"Nieuw: $rel\" 'Green'; $added += $rel }\n  if (-not $DryRun) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item $f.FullName $dst -Force }\n}\nif (-not $DryRun) { New-Item -ItemType Directory -Force $backup | Out-Null; $added | Set-Content (Join-Path $backup 'added.txt'); Say \"Installatie klaar. Back-up: $backup\" 'Green' }\nelse { Say \"DRY-RUN klaar: $($files.Count) bestanden, $($added.Count) nieuw.\" 'Yellow' }\n", encoding="utf-8")
