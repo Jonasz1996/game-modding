@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
+import threading
 import json
 from contextlib import closing
 import re
@@ -746,12 +748,14 @@ def register(app, C):
 
     @app.post("/api/workbench/banks/cleanup")
     def wb_banks_cleanup(body: dict):
+        return dedupe_banks(bool(body.get("dry_run", True)))
+
+    def dedupe_banks(dry=True):
         """Webronde 3 punt 5: dubbele banken opruimen. Dubbel = zelfde auto, naam en inhoud (zelfde zip, of bij
         'alleen XML' dezelfde EngineSynth-xml). Per groep blijft de nieuwste staan; een bank waarvan de review
         eigen fixes (patches) heeft blijft ook. Builds die naar een verwijderde bank wezen, wijzen daarna naar
         de bewaarde. Ook review-banken van al verwijderde banken (zonder patches) gaan weg.
         dry_run (standaard true) telt alleen."""
-        dry = bool(body.get("dry_run", True))
         groups = {}
         for d, m in bank_metas():
             if m.get("xml_only"):
@@ -810,6 +814,22 @@ def register(app, C):
         return {**out, "remap": remap, "jobs_updated": remap_job_refs(remap)}
 
     ALIASES = ROOT / "bank_aliases.json"
+
+    def auto_dedupe():
+        """Webcheck 4: dubbels met exact dezelfde inhoud (van vóór PR 79, toen de import ze nog aanmaakte) bij het
+        opstarten zelf samenvoegen, zodat niemand eerst op 'Dubbele banken opruimen' moet drukken. Zelfde regels als
+        de knop: per auto + naam + inhoud blijft de nieuwste, banken met eigen fixes blijven. MODLAB_AUTO_DEDUPE=0 = uit."""
+        if os.environ.get("MODLAB_AUTO_DEDUPE", "1") == "0":
+            return
+        try:
+            r = dedupe_banks(False)
+            if r.get("remove") or r.get("orphan_reviews"):
+                print(f"[audio_workbench] dubbele banken samengevoegd: {r['remove']} bank(en), "
+                      f"{r['orphan_reviews']} losse review(s), {r.get('jobs_updated', 0)} build(s) omgezet")
+        except Exception as e:  # mag het opstarten nooit blokkeren
+            print(f"[audio_workbench] automatisch samenvoegen mislukt: {e}")
+
+    threading.Thread(target=auto_dedupe, name="bank-dedupe", daemon=True).start()
 
     def load_aliases():
         try:
