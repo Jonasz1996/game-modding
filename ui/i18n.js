@@ -259,5 +259,41 @@
     I.apply();
   }
   I.placeSwitcher = placeSwitcher;
-  document.addEventListener('DOMContentLoaded', () => { placeSwitcher(); I.apply(); });
+  // Experimental-label (14-12): plugins die nog niet stabiel zijn. Eén lijst voor de kaarten én de pagina zelf.
+  I.EXPERIMENTAL = ['/fh6-autoaudio.html', '/fh6-audiosim.html', '/fh6-addon.html', '/fh6-parts.html', '/fh6-radio.html',
+    '/fh6-lights.html', '/fh6-weergod.html', '/fh6-fxsounds.html', '/fh6-fxvalues.html', '/fh6-branding.html',
+    '/fh6-tirefx.html', '/fh6-quickstart.html', '/fh6-hud.html', '/fh6-map.html', '/fh6-lucht.html',
+    '/fh6-telemetry.html', '/ai.html'];
+  function markExperimental() {
+    const lbl = () => I.lang === 'en' ? 'Experimental' : 'Experimenteel';
+    const tip = () => I.lang === 'en'
+      ? 'Early stage: this plugin is still experimental. Make a backup of your mods and saves first (FH6 Backup all).'
+      : 'Vroeg stadium: deze plugin is nog experimenteel. Maak eerst een back-up van je mods en saves (FH6 Back-up alles).';
+    const st2 = document.createElement('style');
+    st2.textContent = '.exp-badge{font-size:.68rem;background:#7c4dff;color:#fff;border-radius:9px;padding:1px 7px;margin-left:6px;vertical-align:middle;font-weight:700}.exp-banner{background:rgba(124,77,255,.15);border:1px solid #7c4dff;border-radius:6px;padding:.5rem .8rem;margin:.4rem 0 1rem;font-size:.9rem}';
+    document.head.appendChild(st2);
+    const paint = () => {
+      document.querySelectorAll('.exp-badge').forEach(e => { e.textContent = lbl(); e.title = tip(); });
+      const b = document.querySelector('.exp-banner');
+      if (b) b.innerHTML = '🧪 <b>' + lbl() + '</b> — ' + tip().replace(/^[^:]*: /, '');
+    };
+    document.querySelectorAll('a[href]').forEach(a => {
+      const h = a.getAttribute('href');
+      if (I.EXPERIMENTAL.includes(h) && a.querySelector('h3') && !a.querySelector('.exp-badge')) {
+        const sp = document.createElement('span'); sp.className = 'exp-badge'; sp.setAttribute('data-no-i18n', '');
+        a.querySelector('h3').appendChild(sp);
+      }
+    });
+    if (I.EXPERIMENTAL.includes(location.pathname) && !document.querySelector('.exp-banner')) {
+      const d = document.createElement('div'); d.className = 'exp-banner'; d.setAttribute('data-no-i18n', '');
+      const h = document.querySelector('h1');
+      const anchor = h ? (h.closest('.top') || h) : null;
+      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(d, anchor.nextSibling);
+      else document.body.insertBefore(d, document.body.firstChild);
+    }
+    paint();
+    I.onchange(paint);
+  }
+  I.markExperimental = markExperimental;
+  document.addEventListener('DOMContentLoaded', () => { placeSwitcher(); I.apply(); markExperimental(); });
 })();

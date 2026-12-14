@@ -45,19 +45,25 @@ check("install.sh minimum/aanbevolen", all(s in sh for s in ("MIN_CPUS=2", "REC_
                                                               "REC_RAM_MB=2048", "MIN_DISK_GB=5", "REC_DISK_GB=20")))
 check("install.ps1 minimum/aanbevolen", all(s in ps for s in ("$MinCpus = 2", "$RecCpus = 4", "$MinRamGB = 4",
                                                                "$RecRamGB = 8", "$MinDiskGB = 5", "$RecDiskGB = 20")))
-for name, text in [("README", readme), ("README.nl", (ROOT / "README.nl.md").read_text()), ("install.md", docs_en),
-                   ("install.nl.md", docs_nl)]:
+for name, text in [("install.md", docs_en), ("install.nl.md", docs_nl)]:
     check(f"{name}: vereistentabel", all(s in text for s in ("| 512 MB | 2 GB", "| 4 GB | 8 GB |", "| 5 GB | 20 GB",
                                                             "Compose v2", "WSL 2", "| 20 GB (", "| 50 GB |")))
 
 # README-volgorde
-order = ["ModLab is a self-hosted", "**[Documentation](https://docs.jbogaert.be/modlab/)**", "install.sh | bash",
-         "install.ps1 | iex", "## Requirements", "## About this project"]
+order = ["A modding workbench for Forza Horizon 6", "https://docs.jbogaert.be/modlab/", "> [!WARNING]", "install.sh | bash",
+         "install.ps1 | iex", "## Requirements", "## About this project", "## License"]
 pos = [readme.find(s) for s in order]
 check("README: volgorde", all(p >= 0 for p in pos) and pos == sorted(pos), pos)
 check("README: AI-vermelding", "developed with the help of AI (Claude)" in readme)
 check("README: SMB-stappen", "Advanced Sharing" in readme and "\\\\GAME-PC\\Mods" in readme)
-check("docs NL: SMB-stappen", "Geavanceerd delen" in docs_nl and "\\\\GAME-PC\\Mods" in docs_nl)
+for name, text in [("README", readme), ("README.nl", (ROOT / "README.nl.md").read_text())]:
+    check(f"{name}: vereisten (gemeten waarden)", all(s in text for s in ("| 512 MB", "| 2 GB", "| 5 GB | 20 GB", "Compose v2", "WSL 2")))
+check("README.nl: zelfde opbouw", [l for l in readme.splitlines() if l.startswith("## ")].__len__() == [l for l in (ROOT / "README.nl.md").read_text().splitlines() if l.startswith("## ")].__len__())
+check("LICENSE: AGPL-3.0", "GNU AFFERO GENERAL PUBLIC LICENSE" in (ROOT / "LICENSE").read_text())
+check("screenshots uit de README bestaan", all((ROOT / p).is_file() for p in re.findall(r"docs/assets/[\w/.-]+\.(?:png|svg)", readme)) and "home.png" in readme)
+win_nl = (ROOT / "docs/windows.nl.md").read_text()
+check("docs NL: SMB-stappen", "Geavanceerd delen" in win_nl and "\\\\GAME-PC\\Mods" in win_nl)
+check("docs: Experimental + back-uptip", "make a backup of your mods and saves first" in docs_en and "maak eerst een back-up van je mods en saves" in docs_nl)
 
 # compose.yaml: prebuilt image + bouwen uit broncode
 check("compose: image + build", "image: ghcr.io/jbogaert-labs/modlab:" in compose and "build:" in compose)
@@ -80,6 +86,16 @@ check("release.yml: release published, amd64+arm64, docs", "types: [published]" 
 check("CHANGELOG met versiesectie + LICENSE", re.search(r"(?m)^## \[\d+\.\d+\.\d+\]", (ROOT / "CHANGELOG.md").read_text())
       is not None and (ROOT / "LICENSE").is_file())
 check("geen andere workflows (geen test-CI)", sorted(p.name for p in (ROOT / ".github/workflows").iterdir()) == ["publiceer.yml"])
+
+# ronde 14/12: Over & updates, Experimental-labels
+idx = (ROOT / "ui/index.html").read_text()
+check("Over & updates: sponsor + koffie (NL+EN)", "https://github.com/sponsors/Jonasz1996" in idx
+      and "https://buymeacoffee.com/jbogaertlabs" in idx and "Over & updates" in idx and "About & updates" in idx
+      and "koffie als je updates, nieuwe features en projecten wil blijven ontvangen" in idx
+      and "keep receiving updates, new features and projects" in idx)
+i18 = (ROOT / "ui/i18n.js").read_text()
+check("Experimental-lijst + banner", "I.EXPERIMENTAL" in i18 and "markExperimental()" in i18 and "Experimenteel" in i18)
+check(".release-allow: sponsorlink", "sponsors/Jonasz1996" in (ROOT / ".release-allow").read_text())
 
 if shutil.which("shellcheck"):
     r = subprocess.run(["shellcheck", "-S", "warning", str(ROOT / "docs/install.sh")], capture_output=True, text=True)

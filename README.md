@@ -1,253 +1,119 @@
-# ModLab
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="ModLab" width="96">
+</p>
 
-*English · [Nederlands](README.nl.md)*
+<h1 align="center">ModLab</h1>
 
-ModLab is a self-hosted web app that bundles modding tools for Forza Horizon 6 (engine audio, handling, liveries,
-textures, weather and more) and ReShade, and installs your mods on the game PC over the network with a backup first.
+<p align="center">
+  <b>A modding workbench for Forza Horizon 6 on your own PC: engine sounds, handling, textures and mod health, with automatic backups.</b><br>
+  English · <a href="README.nl.md">Nederlands</a>
+</p>
 
-**[Documentation](https://docs.jbogaert.be/modlab/)** · [💬 Questions & ideas](https://github.com/orgs/jbogaert-labs/discussions) · [☕ Buy me a coffee](BMC_LINK)
+<p align="center">
+  <a href="https://github.com/jbogaert-labs/modlab/releases"><img src="https://img.shields.io/github/v/release/jbogaert-labs/modlab?include_prereleases" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/jbogaert-labs/modlab" alt="License"></a>
+  <!-- Activated after the security test round:
+  <a href="https://scorecard.dev/viewer/?uri=github.com/jbogaert-labs/modlab"><img src="https://api.scorecard.dev/projects/github.com/jbogaert-labs/modlab/badge" alt="OpenSSF Scorecard"></a>
+  <a href="https://github.com/jbogaert-labs/modlab/actions/workflows/codeql.yml"><img src="https://github.com/jbogaert-labs/modlab/actions/workflows/codeql.yml/badge.svg" alt="CodeQL"></a>
+  <a href="https://www.bestpractices.dev/projects/PROJECT_ID"><img src="https://www.bestpractices.dev/projects/PROJECT_ID/badge" alt="OpenSSF Best Practices"></a>
+  -->
+</p>
 
-## Install in one line
+<p align="center">
+  <a href="https://docs.jbogaert.be/modlab/"><b>📖 Documentation</b></a> ·
+  <a href="https://github.com/orgs/jbogaert-labs/discussions">💬 Questions &amp; ideas</a> ·
+  <a href="https://github.com/sponsors/Jonasz1996">💖 Sponsor</a> ·
+  <a href="https://buymeacoffee.com/jbogaertlabs">☕ Buy me a coffee</a>
+</p>
 
-**Linux** (amd64/arm64, Docker is installed for you if it is missing):
+<p align="center">
+  <img src="docs/assets/screenshots/home.png" alt="ModLab home" width="900">
+</p>
 
+<details>
+<summary>More screenshots</summary>
+
+| | |
+|---|---|
+| ![Audio](docs/assets/screenshots/audio.png) | ![Engine sound workbench](docs/assets/screenshots/engine-sound-workbench.png) |
+| ![Handling](docs/assets/screenshots/handling.png) | ![Mod health](docs/assets/screenshots/mod-health.png) |
+
+</details>
+
+> [!WARNING]
+> **Experimental.** Many plugins are still **early stage**: they carry an *Experimental* label in the app. ModLab writes to your game files, so **make a backup of your mods and saves first** (ModLab has a backup page). Not affiliated with or endorsed by Microsoft, Xbox Game Studios or Playground Games.
+
+## Key features
+
+- **Engine sounds**: sound per car, an engine sound workbench and automatic audio mods.
+- **Handling and textures**: tuning advice from live telemetry, grip and force feedback; view, replace and upscale car textures.
+- **Mod health check**: finds broken or conflicting files and offers a fix where it can.
+- **Telemetry**: live data from the game while you drive.
+- **Backups** before every change, restore with one click.
+- **Optional AI** suggestions via a local Ollama server or a cloud API (see also [Lokale AI](https://github.com/jbogaert-labs/lokale-ai)).
+- English and Dutch interface.
+
+## Quick start
+
+**Linux** (Debian, Ubuntu, Proxmox LXC, … with or without Docker installed):
 ```bash
 curl -fsSL https://docs.jbogaert.be/modlab/install.sh | bash
 ```
 
-**Windows** (PowerShell, needs Docker Desktop with WSL 2; the script offers to install it with winget):
-
+**Windows** (PowerShell, Docker Desktop):
 ```powershell
 irm https://docs.jbogaert.be/modlab/install.ps1 | iex
 ```
 
-Run the same command again to update: your `.env` (secrets) and `data` folder are never overwritten. Linux installs
-in `/opt/modlab`, Windows in `%USERPROFILE%\modlab`. Then open `http://<machine>:8000/`.
+The script checks your system, offers to install Docker, creates a `.env` with random secrets and starts ModLab.
+Running the same command again updates it; your `.env` is never overwritten.
+Then open the URL it prints.
+
+## Windows setup
+
+1. **Docker Desktop** (with WSL 2) is needed. The Windows one-liner offers to install it with `winget`.
+2. **Share your mods/game folder over SMB** on the gaming PC: right-click the folder → *Properties* → *Sharing* → *Advanced Sharing* → *Share this folder*, and give access to a separate **local** user (not your Microsoft account).
+3. In ModLab: *Forza Horizon 6 → FH6 Audio → 01 · Game source* → source type SMB, server `GAME-PC`, share `Mods` (`\\GAME-PC\Mods`) with that user. All FH6 tools use this source.
+4. **Local AI on the same PC works** (GPU via Docker Desktop/WSL), but **don't run it while you game**: the game and the AI share the same video memory and both will stutter. The AI page has a pause button and a tip to pause the AI while a game is running.
 
 ## Requirements
 
-Measured on a fresh install (Debian 13, idle after setup): about **170 MB RAM** and **1.8 GB disk**. The minimum is
-that plus a margin; the recommended values are comfortable with real data and heavy audio analyses.
+| | Minimum | Recommended | With local AI on the same machine |
+|---|---|---|---|
+| CPU | 2 cores (amd64 or arm64) | 4 cores (audio analysis) | 4–8 cores |
+| RAM | 512 MB (Windows: 4 GB for Docker Desktop) | 2 GB (Windows: 8 GB) | 4–16 GB, depends on the model |
+| Disk | 5 GB | 20 GB | 20–50 GB |
+| GPU | none | none | optional: NVIDIA with 8 GB VRAM |
+| Software | Windows 10/11 with Docker Desktop (WSL 2), or Linux with Docker and Compose v2 | | |
 
-**Without optional parts** — ModLab itself: all FH6 and ReShade tools, audio analysis and building; AI off or via a
-cloud API. This is what the one-line installers set up and check.
+Measured at rest after a fresh install: about 170 MB RAM and 1.8 GB disk. Details: [Installation](https://docs.jbogaert.be/modlab/install/).
 
-| | Minimum | Recommended |
-|---|---|---|
-| CPU | 2 cores, 64-bit (amd64 or arm64) | 4 cores |
-| RAM, Linux | 512 MB | 2 GB (audio analysis) |
-| RAM, Windows (Docker Desktop + WSL 2) | 4 GB | 8 GB |
-| Free disk space | 5 GB | 20 GB (recordings, banks, backups) |
-| Software, Linux | Docker Engine with Compose v2 | latest Docker Engine |
-| Software, Windows | Windows 10 22H2 or 11 (64-bit), Docker Desktop with WSL 2 | Windows 11, latest Docker Desktop |
+## Other ways to install
 
-**With everything** — the above plus local AI on the same machine (Ollama and the AI worker for texture upscaling and
-cleaning recordings). The AI values depend on the model and are estimates, not measurements.
+- **Docker Compose by hand**: download [`compose.yaml`](compose.yaml) and [`.env.example`](.env.example) (save it as `.env` and fill in the secrets), `docker compose up -d`. See [Installation](https://docs.jbogaert.be/modlab/install/).
+- **Separate server**: ModLab can also run on a Linux server or a ClusterForge host and reach your gaming PC over SMB.
 
-| | Minimum | Recommended |
-|---|---|---|
-| CPU | 4 cores | 8 cores |
-| RAM, Linux | 4 GB (small model, e.g. qwen3:0.6b ≈ 0.5 GB) | 16 GB (8B model ≈ 5-6 GB) |
-| RAM, Windows (Docker Desktop + WSL 2) | 8 GB | 16 GB or more |
-| GPU | none (AI on the CPU, slow) | NVIDIA with 8 GB VRAM (not used by a game at the same time) |
-| Free disk space | 20 GB (models, worker image) | 50 GB |
+## Documentation
 
-Building ModLab from source (`docker compose up -d --build`) temporarily needs about 2 GB of free RAM; the one-line
-installers download a prebuilt image instead. Below the minimum of the first table the installers stop; below the
-recommended value they warn.
+[Installation](https://docs.jbogaert.be/modlab/install/) ·
+[Windows & SMB](https://docs.jbogaert.be/modlab/windows/) ·
+[Audio mods](https://docs.jbogaert.be/modlab/audio/) ·
+[Backups](https://docs.jbogaert.be/modlab/backups/) ·
+[Updating](https://docs.jbogaert.be/modlab/updating/)
 
-## Windows: Docker Desktop and the game share
+## Security
 
-ModLab runs in Docker. On Windows that means **Docker Desktop with WSL 2** (the installer offers
-`winget install -e --id Docker.DockerDesktop`; restart, start Docker Desktop once, then run the one-liner again).
-ModLab can run on the game PC itself or on another machine (Linux server, NAS, homelab); either way it reaches the
-game files through an SMB share on the game PC.
+Found a vulnerability? Please **do not** open a public issue. Report it privately as described in the [security policy](https://github.com/jbogaert-labs/modlab/security/policy).
 
-**Share the game folder (on the game PC):**
+## Support the project
 
-1. Create a local user just for ModLab: Settings → Accounts → Other users → *Add account* → "I don't have this
-   person's sign-in information" → *Add a user without a Microsoft account*, e.g. `modlab` with a strong password.
-2. Right-click the folder that contains your game (for example `D:\Games`) → **Properties** → **Sharing** tab →
-   **Advanced Sharing…**
-3. Tick **Share this folder**, share name `Mods`.
-4. **Permissions** → remove *Everyone* → **Add…** → `modlab` → tick **Change** and **Read** → OK.
-5. **Security** tab → **Edit…** → **Add…** → `modlab` → allow **Modify** → OK.
-6. The share is now `\\GAME-PC\Mods` (`GAME-PC` = the computer name from Settings → System → About, or its IP address).
-
-**Add the share in ModLab:** FH6 Audio → 01 · Game source → Source type **SMB**, Server `GAME-PC`, Share `Mods`, user
-`modlab` + password, game folder on the share e.g. `Forza Horizon 6` (the folder that contains `media` and `mediapc`)
-→ **Test connection** → **Save**. All FH6 tools use this same source.
-
-**Local AI on the same Windows PC:** the AI assistant can use Ollama on your own Windows machine (GPU through WSL;
-ModLab finds it at `http://host.docker.internal:11434`). Better not while gaming: the game and the AI share the same
-VRAM. Pause the AI on the AI page (⏸ Pause AI) before you start a game and resume it afterwards.
-
-More detail: [docs/install.md](docs/install.md) ([Nederlands](docs/install.nl.md)).
-
-## What it does
-
-ModLab puts a set of modding tools behind one web page. The start page has two cards: the **Forza Horizon 6 modding
-tool** (`ui/fh6.html`, all FH6 tools below) and **ReShade**. Every page is available in Dutch and English: use the
-NL/EN button at the top right (the choice is stored per browser in `localStorage['modlab-lang']`).
-
-The detailed feature descriptions are in the [Dutch README](README.md#wat-het-doet). In short:
-
-- **FH6 Engine Audio** (`plugins/fh6_audio.py`, `plugins/audio_workbench.py`, `plugins/fh6_cars.py`): make your own
-  engine sound for Forza Horizon 6. Pick a recording (own wav, Freesound or YouTube), analyse the RPM curve, cut
-  Idle/Acc/Dec pieces, build loops and granules, create the MS-ADPCM zip + EngineSynth xml, compare with the original
-  and install it into the game folder (with a backup) including `zipmanifest.user.xml`. Under the hood this uses the
-  CLI tool `vendor/fh6synth`.
-- **Recording search** (`plugins/fh6_recsearch.py`), **Automatic audio mod** (`plugins/fh6_autoaudio.py`) and the
-  **audio mod simulator** (`plugins/fh6_audiosim.py`): find, score and cut YouTube recordings, build a complete sound
-  set in one go and play a bank offline next to the recording.
-- **Sound per car** (`plugins/fh6_sounds.py`), **Back up everything** (`plugins/fh6_backup.py`), **Crash log /
-  roll back** (`plugins/fh6_crashlog.py`) and **Mod manager & health check** (`plugins/fh6_mods.py`).
-- **Handling** (`plugins/fh6_handling.py`): live telemetry and tuning advice, surface grip and force feedback editor,
-  pack a car.
-- **Game settings, weather, sky & time, lights, tyre smoke, HUD, quick start, map, liveries, textures, logos &
-  loading screens, parts, pause menu addon, radio**: one plugin each in `plugins/fh6_*.py` with a page in `ui/`.
-- **ReShade** (`plugins/reshade.py`, `plugins/reshade_ingame.py`): preset builder, INI editor, live preview and
-  in-game testing.
-- **AI assistant** (`plugins/ai_*.py`): Ollama or a cloud API on the AI server, with a queue and a GPU window.
-
-ModLab never writes game files without a backup first, and refuses to install while `forzahorizon6.exe` is running.
-
-### Turning on FH6 telemetry
-
-In FH6: Settings → HUD and Gameplay → Data Out = On, IP = the machine running ModLab, port 5685
-(`MODLAB_TELEMETRY_PORT`, 0 = off). `compose.yaml` opens UDP 5685; if the server has a firewall, allow UDP 5685
-from the game PC.
-
-## Zip method 22 (original game zips)
-
-The EngineSynth zips in FH6's `media` folder use zip method 22. That is not ordinary compression but Forza's own
-encryption. ModLab deliberately does not extract it and shows a clear message. Ways to work:
-
-1. the same engine from `mediapc` (mod versions are ordinary Deflate zips; the game gives `mediapc` priority);
-2. an existing mod zip as the base;
-3. only the car's XML files plus your own recordings.
-
-Ordinary zip methods (Stored, Deflate, Deflate64, BZip2, LZMA, Zstandard) are read (`vendor/fh6synth/ziputil.py`).
-
-## Architecture
-
-```
-/srv/modlab/
-├── app.py              # FastAPI: jobs, uploads, plugin registration, security headers, static UI
-├── plugins/            # one module per tool (register(app, C))
-├── ui/                 # static frontend; i18n.js + i18n-en.js = Dutch/English
-├── vendor/fh6synth/    # CLI tool, copied into the container as /app/tools/fh6synth
-├── tests/              # python tests/smoke_test.py and tests/test_*.py
-├── Dockerfile
-├── compose.yaml        # also used by the one-line installers (prebuilt image)
-├── docs/               # install.sh, install.ps1, install guides
-└── data/               # runtime (gitignored): modlab.db, uploads/, jobs/, banks/, reshade/, audio-library/
-```
-
-## Installing from source (git checkout)
-
-The container starts as root only to make `./data` writable for its app user (uid 10001), then drops root.
-A `data` folder that Docker created as root therefore works without a manual `chown`.
-
-```bash
-# 1. Secrets
-echo 'FREESOUND_API_KEY=your_key' > /srv/modlab/.env
-chmod 600 /srv/modlab/.env
-
-# 2. ReShade shader packs (optional, for the effect list)
-mkdir -p /srv/modlab/data/reshade/shaders && cd /srv/modlab/data/reshade/shaders
-git clone --depth 1 https://github.com/crosire/reshade-shaders
-git clone --depth 1 https://github.com/martymcmodding/qUINT quintfx
-git clone --depth 1 https://github.com/prod80/prod80-ReShade-Shaders prod80-shaders
-
-# 3. Build & start
-cd /srv/modlab
-MODLAB_VERSION=$(git describe --always --dirty) docker compose up -d --build
-docker compose logs --tail 20
-```
-
-Optional: `MODLAB_GAME_REF=/path/to/game` (read-only) if the game folder is mounted locally instead of via SMB.
-
-## Running locally without Docker
-
-```bash
-python -m venv .venv && .venv/bin/pip install -r requirements.txt   # ffmpeg must be installed
-MODLAB_DATA=./data .venv/bin/uvicorn app:app --port 8000
-.venv/bin/python tests/smoke_test.py                                   # quick self-test
-```
-
-## Behind Nginx Proxy Manager + Authentik (no login of its own)
-
-ModLab has no login of its own and does not need one: Nginx Proxy Manager (NPM) with Authentik handles the login for
-access from outside. The container listens on port 8000 on all interfaces, so NPM can reach it from another CT or VM.
-
-Proxy Host in NPM:
-
-- Forward Hostname/IP: the IP address of the CT or machine running ModLab, port `8000`, scheme `http`;
-- SSL: Let's Encrypt certificate, Force SSL on;
-- connect Authentik as for your other services (forward auth via the outpost, Advanced tab);
-- in the same Advanced tab, for long build jobs and audio playback:
-
-```nginx
-proxy_read_timeout 3600s;
-proxy_buffering off;
-```
-
-Uploads up to 2 GB work with NPM's default setting (`client_max_body_size 2000m`). Do not open port 8000 directly in
-your router: from outside, everything goes through NPM and Authentik.
-
-### Security headers
-
-ModLab sends its own security headers, so a standalone installation without NPM is protected too:
-`Content-Security-Policy` (scripts and styles only from ModLab itself, `frame-ancestors 'self'`, `object-src 'none'`),
-`X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`,
-`Permissions-Policy` (no camera, microphone, location, payment, USB) and `Cross-Origin-Opener-Policy: same-origin`.
-A header the proxy already set is left alone. `MODLAB_CSP` replaces the CSP; `MODLAB_SECURITY_HEADERS=0` turns them
-all off. TLS/HSTS belongs to the proxy, not to ModLab.
-
-## Updating (your data stays)
-
-Your data (banks, jobs, recordings, settings, `modlab.db`) is in `./data` next to `compose.yaml`. That folder is
-not in git and stays in place when you update:
-
-```bash
-cd /srv/modlab
-git fetch origin && git checkout main && git pull
-MODLAB_VERSION=$(git describe --always --dirty) docker compose up -d --build
-```
-
-`MODLAB_VERSION` sets the version/commit shown at the top right of every page (and in `/api/version`). Without it the
-build still works, but the UI shows "version unknown".
-
-### Screenshots for docs/GitHub
-
-Open a page with `?mask=1` (e.g. `/fh6-backup.html?mask=1`): IP addresses, `smb://` and `\\server\share` paths and
-domain names are replaced on screen by sample values, and saving/installing is disabled in that mode. Nothing changes
-in the real configuration. `?mask=0` turns it off again (the choice is kept per browser).
-
-## Development
-
-Test UI changes without a rebuild:
-
-```yaml
-# in compose.yaml under volumes:
-volumes:
-  - ./data:/data
-  - ./ui:/app/ui:ro
-```
-
-Then `docker compose restart modlab` is enough.
-
-Adding a plugin: create `plugins/<name>.py` with `ID`, `NAME`, `OPS` and a `register(app, C)` function, and add it to
-the import list in `app.py`. New Dutch text on a page with `data-auto` needs an entry in `ui/i18n-en.js`; server
-messages can also send an `*_en` field.
-
-## License
-
-ModLab itself: MIT (see [LICENSE](LICENSE)). The underlying tools and shader packs have their own licences (Freesound = CC0/CC-BY per sample,
-ReShade shaders = per repo).
+ModLab is free. If it helps you, you can [💖 sponsor me on GitHub](https://github.com/sponsors/Jonasz1996) or [☕ buy me a coffee](https://buymeacoffee.com/jbogaertlabs). It keeps the updates coming.
 
 ## About this project
 
-Built by a sysadmin as a homelab hobby, developed with the help of AI (Claude) and tested daily on a multi-node
-Proxmox cluster.
+Built by a sysadmin as a homelab hobby, developed with the help of AI (Claude) and tested daily on a multi-node Proxmox cluster.
+The code is largely "vibe-coded" with Claude: I design, test and run it, the AI writes most of the code. Review it like you would any young project before trusting it with important data.
+
+## License
+
+[GNU AGPL-3.0](LICENSE). You may use, change and share it; if you offer a modified version as a service, you must share your changes too. Third-party code in `vendor/` keeps its own licence.
