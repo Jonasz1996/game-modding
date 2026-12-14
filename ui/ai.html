@@ -32,7 +32,8 @@ small,.muted{color:#8d869c}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color
 
 <div class="panel"><div class="row" id="statusRow"></div>
  <div class="row" style="margin-top:.5rem"><button onclick="loadStatus(true)" data-i18n="recheck"></button>
- <button id="pauseBtn" onclick="togglePause()"></button><small data-i18n="pauseHint"></small></div></div>
+ <button id="pauseBtn" onclick="togglePause()"></button><small data-i18n="pauseHint"></small></div>
+ <p class="muted" id="gameTip" style="margin:.5rem 0 0">💡 <span data-i18n="gameTip"></span></p></div>
 
 <div class="tabs" id="tabs">
  <button data-tab="manage" data-i18n="tManage"></button><button data-tab="reshade" data-i18n="tReshade"></button>
@@ -134,6 +135,7 @@ I18N.add({
  title:{nl:'AI-assistent',en:'AI assistant'},back:{nl:'← ModLab',en:'← ModLab'},
  sub:{nl:'Laat AI meewerken aan je mods: een ReShade-look uit een beschrijving, opnames en mix voor motorgeluid, en texturen opschalen. De AI draait op de AI-box (.151); ModLab werkt altijd op een kopie en toont eerst een voorbeeld.',en:'Let AI help with your mods: a ReShade look from a description, recordings and mix for engine sound, and upscaling textures. The AI runs on the AI box (.151); ModLab always works on a copy and shows a preview first.'},
  recheck:{nl:'Opnieuw controleren',en:'Check again'},pause:{nl:'⏸ AI pauzeren (gamen)',en:'⏸ Pause AI (gaming)'},resume:{nl:'▶ AI hervatten',en:'▶ Resume AI'},
+ gameTip:{nl:'Tip: draait er een game op dezelfde pc of GPU? Pauzeer dan de AI. De game en de AI delen hetzelfde VRAM: de game kan haperen of crashen en de AI wordt traag. Hervat de AI na het gamen.',en:'Tip: is a game running on the same PC or GPU? Pause the AI. The game and the AI share the same VRAM: the game may stutter or crash and the AI gets slow. Resume the AI after gaming.'},
  pauseHint:{nl:'Gepauzeerd: GPU-taken wachten in de wachtrij tot je hervat.',en:'Paused: GPU tasks wait in the queue until you resume.'},
  tManage:{nl:'Beheer',en:'Settings'},tReshade:{nl:'ReShade-generator',en:'ReShade generator'},tAudio:{nl:'Motorgeluid',en:'Engine sound'},tTextures:{nl:'Textures',en:'Textures'},tQueue:{nl:'Wachtrij',en:'Queue'},
  provLocal:{nl:'Lokaal: Ollama (standaard)',en:'Local: Ollama (default)'},ollamaUrl:{nl:'Adres van Ollama',en:'Ollama address'},keepAlive:{nl:'Model in geheugen houden',en:'Keep model loaded'},minFree:{nl:'Minimaal vrij VRAM vóór een worker-taak (MB)',en:'Minimum free VRAM before a worker task (MB)'},minFreeHint:{nl:'te weinig: de taak wacht (0 = niet controleren)',en:'too little: the task waits (0 = no check)'},
