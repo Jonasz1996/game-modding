@@ -33,6 +33,10 @@ progress{width:260px}
  <div class="row"><b data-i18n="swCar"></b><span class="sw"><button id="carOff" data-i18n="swOrig"></button><button id="carOn" data-i18n="swOwn"></button></span><span id="carSt" class="muted"></span></div>
  <small data-i18n="swTip"></small>
 </div>
+<details class="section" id="diag"><summary><b data-i18n="dgT"></b></summary>
+ <div class="tip" data-i18n-html="dgTip" style="margin-top:8px"></div>
+ <div class="row"><button id="dgOrig" data-i18n="dg1"></button><button id="dgRe" data-i18n="dg2"></button><button id="dgOff" data-i18n="dgOff"></button><span id="dgSt" class="muted"></span></div>
+</details>
 <details class="section"><summary><b data-i18n="howT"></b></summary><div data-i18n-html="howB" style="margin-top:8px"></div></details>
 
 <div class="section">
@@ -100,6 +104,14 @@ I18N.add({
  swOrig:{nl:'Origineel',en:'Original'},swOwn:{nl:'Eigen versie',en:'Own version'},
  swTip:{nl:'Eén klik: "Origineel" haalt de eigen bestanden uit mediapc (met back-up), "Eigen versie" zet de klaargezette kopie terug, zonder opnieuw te bouwen. Crasht de game of bevalt het niet, klik hier op Origineel. Sluit de game eerst af.',en:'One click: "Original" removes the own files from mediapc (with a backup), "Own version" puts the staged copy back, without rebuilding. If the game crashes or you do not like it, click Original here. Close the game first.'},
  swNone:{nl:'nog niets klaargezet',en:'nothing staged yet'},swStaged:{nl:'klaargezet: {l}',en:'staged: {l}'},swInst:{nl:'actief: {l}',en:'active: {l}'},
+ dgT:{nl:'Kaart zwart in de game? Probleem zoeken',en:'Map black in the game? Find the problem'},
+ dgTip:{nl:'Twee testen die elk één keer de game opstarten vragen. Ze zetten <b>alle seizoenen</b> als zip in mediapc, met back-up, zoals "Eigen versie".<br><b>Test 1</b>: de originele tegels, byte voor byte. Zie je de normale kaart? Dan werken de zip, het manifest en de loader. Zwart? Dan ligt het aan de laadroute, niet aan de tegels.<br><b>Test 2</b>: de originele tegels opnieuw gecodeerd, zonder stijl, net zoals "Klaarzetten" dat doet. Normaal? Dan ligt het aan de stijl. Zwart? Dan ligt het aan de texture-encoder.<br>Daarna "Origineel" of "Test weghalen". Laat me weten wat je bij elke test zag.',
+       en:'Two tests that each need one game start. They put <b>all seasons</b> as a zip in mediapc, with a backup, just like "Own version".<br><b>Test 1</b>: the original tiles, byte for byte. Normal map? Then the zip, the manifest and the loader work. Black? Then the loading route is the problem, not the tiles.<br><b>Test 2</b>: the original tiles re-encoded without a style, the same way "Stage" does it. Normal? Then the style is the problem. Black? Then the texture encoder is the problem.<br>Afterwards use "Original" or "Remove test".'},
+ dg1:{nl:'Test 1: originele tegels',en:'Test 1: original tiles'},
+ dg2:{nl:'Test 2: opnieuw gecodeerd',en:'Test 2: re-encoded'},
+ dgOff:{nl:'Test weghalen',en:'Remove test'},
+ dgAct:{nl:'actief: {l}',en:'active: {l}'},
+ swLeft:{nl:'⚠ nog kaartbestanden in mediapc die de game laadt ({l}): klik "Origineel" om alles op te ruimen',en:'⚠ map files still in mediapc that the game loads ({l}): click "Original" to clean everything up'},
  sub:{nl:'Wereldkaart een andere look geven en het spelersicoon op de minimap vervangen door een auto',en:'Give the world map a different look and replace the player icon on the minimap with a car'},
  copies:{nl:'Mijn eigen kopieën',en:'My own copies'},
  howT:{nl:'Wat kan wel en wat niet?',en:'What is and is not possible?'},
@@ -158,6 +170,9 @@ async function load(){
  $('mapOn').classList.toggle('on',P.map.installed.length>0);$('mapOff').classList.toggle('on',!P.map.installed.length);
  $('mapOn').disabled=!P.map.staged.length;
  $('mapSt').textContent=P.map.staged.length?(P.map.installed.length?t('swInst',{l:P.map.installed.map(x=>t(x)).join(', ')}):t('swStaged',{l:P.map.staged.map(x=>t(x)).join(', ')})):t('swNone');
+ const TS=Object.entries(P.map.installed_as||{}).filter(([k,v])=>v.startsWith('test-')).map(([k,v])=>t(k)+' = '+(v==='test-original'?t('dg1'):t('dg2')));
+ $('dgSt').textContent=TS.length?t('dgAct',{l:TS.join(', ')}):'';if(TS.length)$('diag').open=true;
+ const LO=P.map.leftovers||[];if(LO.length){$('mapSt').innerHTML=`<span class="bad">${esc(t('swLeft',{l:LO.map(x=>t(x)).join(', ')}))}</span>`;$('mapOff').classList.remove('on')}
  $('carOn').classList.toggle('on',!!P.marker.installed);$('carOff').classList.toggle('on',!P.marker.installed);$('carOn').disabled=!P.marker.staged;
  $('carSt').textContent=P.marker.staged?'':t('swNone');
  $('sOrig').src='/api/map/sheet.png?max=512';
@@ -168,8 +183,8 @@ function preview(){const sea=seasonsSel()[0]||'Summer',z=$('ztile').value,st=enc
 async function poll(){const j=await api('/api/map/job');$('prog').hidden=false;$('prog').max=j.total||1;$('prog').value=j.done||0;
  if(j.running){$('jobmsg').textContent=t('jobRun',{d:j.done||0,t:j.total||'?'});setTimeout(poll,1500);return}
  $('stageMap').disabled=false;$('jobmsg').innerHTML=j.state==='fout'?`<span class="bad">${esc(t('jobErr',{e:tr(j.error)}))}</span>`:`<span class="ok">${esc(t('jobDone',{t:j.total}))}</span>`;load()}
-async function doInstall(what,un,all){
- const base={what,seasons:what==='map'?(all?undefined:seasonsSel()):undefined};
+async function doInstall(what,un,all,test){
+ const base={what,seasons:what==='map'?(all?undefined:seasonsSel()):undefined,...(test?{test}:{})};
  try{const plan=await api(un?'/api/map/uninstall':'/api/map/install',{...base,dry_run:true});
   const files=un?plan.results.flatMap(r=>r.files.filter(f=>f.action!=='none')):plan.results.flatMap(r=>r.files);
   if(!files.length)return log([t('nothing')]);
@@ -184,6 +199,7 @@ $('reffile').onchange=async()=>{const f=$('reffile').files[0];REF=f?await upload
 $('bigfile').onchange=async()=>{const f=$('bigfile').files[0];BIG=f?await upload(f):null};
 $('stageMap').onclick=async()=>{const body={...style(),seasons:seasonsSel()};if($('usebig').checked&&BIG)body.image=BIG;
  try{$('stageMap').disabled=true;await api('/api/map/stage',body);poll()}catch(e){$('stageMap').disabled=false;$('jobmsg').innerHTML=`<span class="bad">${esc(e.message)}</span>`}};
+$('dgOrig').onclick=()=>doInstall('map',false,true,'original');$('dgRe').onclick=()=>doInstall('map',false,true,'reencode');$('dgOff').onclick=()=>doInstall('map',true,true);
 $('mapOff').onclick=()=>doInstall('map',true,true);$('mapOn').onclick=()=>doInstall('map',false,true);
 $('carOff').onclick=()=>doInstall('marker',true);$('carOn').onclick=()=>doInstall('marker',false);
 $('instMap').onclick=()=>doInstall('map');$('unMap').onclick=()=>doInstall('map',true);
