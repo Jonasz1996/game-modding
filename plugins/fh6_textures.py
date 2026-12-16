@@ -918,6 +918,18 @@ def register(app, C):
     C.textures_installed_zips = installed_zips
     C.textures_unstage = unstage
 
+    def forget(src):
+        """Registratie van een bron vergeten nadat een andere plugin (fh6_map: restanten opruimen) de bestanden zelf
+        heeft weggehaald. Raakt de game niet aan."""
+        inst = installed()
+        if inst.pop(src, None) is not None:
+            save_json(installed_file, inst)
+        zst = installed_zips()
+        if zst.pop(src, None) is not None:
+            save_json(zips_file, zst)
+            zip_original_path(src).unlink(missing_ok=True)
+    C.textures_forget = forget
+
     # ------------------------------------------------------------------ V3: Mijn eigen kopieën (soort texture)
     def car_of(src):
         m = re.fullmatch(r"media/Cars/([^/]+)\.zip", src, re.I)

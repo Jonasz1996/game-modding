@@ -126,12 +126,38 @@
     }
     return false;
   }
+  /* Pagina's met eigen woordenlijsten (I18N.add, zonder data-auto) tonen ook tekst van de server (logs, status,
+     uitleg) die Nederlands is. Die vertalen we nu ook, maar alleen als de tekst er Nederlands uitziet en niet
+     al een Engelse tekst van de pagina zelf is (anders zou bv. een Engels 'Map' een Nederlandse sleutel raken). */
+  const NLW = /(^|[^A-Za-zÀ-ÿ])(de|het|een|niet|geen|voor|naar|wordt|worden|zijn|bij|uit|nog|ook|eerst|alleen|bestand|bestanden|weggehaald|teruggezet|gevonden|ongeldige?|onbekende?|mislukt|bezig|kies|staat|heeft|tegels?|eigen|regels?|geschreven|verwijderd|toegevoegd|opnames?|knipsels?|zoeken|terugzetten|kopie|kopieën|onderdelen|uitlaat|seizoen|seizoenen|lege?|wissen|laden|niets|moet|deze|dit|dat|wat|welke|hier|daar|zonder|tussen|tegen|sluit|klik|zet|vink|gebruik|geldig|geldige|te|kan|wel|maar|als|wagen|auto's|van|game-pc|back-up)(?=$|[^A-Za-zÀ-ÿ])/i;
+  const EN_WORDS = new Set(['analyse', 'auto', 'curve', 'gas', 'map', 'moment', 'past', 'in-game', 'rem', 'vast', 'idle']);
+  let enVals = null;
+  function pageEnglish(v) {
+    if (!enVals) {
+      enVals = new Set();
+      for (const e of Object.values(I.dict)) if (e && typeof e.en === 'string') enVals.add(e.en.trim().toLowerCase());
+    }
+    return enVals.has(v.trim().toLowerCase());
+  }
+  I.trSafe = function (v) {
+    if (v == null) return null;
+    v = String(v);
+    if (pageEnglish(v)) return null;
+    if (!NLW.test(v)) {
+      const m = v.match(/^[^A-Za-zÀ-ÿ0-9]*([A-Za-zÀ-ÿ'-]+)[\s:.…!?,;·—–\-)\]]*$/);   // één woord: alleen exacte sleutel
+      // Nederlandse sleutels die ook een gewoon Engels woord zijn (bv. 'Map' = folder) laten we hier met rust
+      if (!m || !(m[1].toLowerCase() in PHL) || EN_WORDS.has(m[1].toLowerCase())) return null;
+    }
+    return I.tr(v);
+  };
+  const add0 = I.add;
+  I.add = function (d) { enVals = null; return add0.call(this, d); };
   function doText(n) {
     const rec = orig.get(n);
     if (rec && n.nodeValue === rec.tr) return;          // al vertaald door ons
     const v = n.nodeValue;
     if (!v || !v.trim() || skipEl(n.parentElement)) return;
-    const t = I.tr(v);
+    const t = AUTO ? I.tr(v) : I.trSafe(v);
     if (t != null && t !== v) { orig.set(n, { o: v, tr: t }); n.nodeValue = t; }
   }
   function doAttrs(el) {
@@ -142,7 +168,7 @@
     for (const a of names) {
       const v = el.getAttribute(a);
       if (!v || (rec && rec[a] && rec[a].tr === v)) continue;
-      const t = I.tr(v);
+      const t = AUTO ? I.tr(v) : I.trSafe(v);
       if (t != null && t !== v) { rec = rec || {}; rec[a] = { o: v, tr: t }; oattr.set(el, rec); el.setAttribute(a, t); }
     }
   }
@@ -163,10 +189,10 @@
   }
   let obs = null, ntitle = null;
   function autoApply() {
-    if (!AUTO || !document.body) return;
+    if (!document.body) return;
     if (I.lang === 'en') {
       if (ntitle == null) ntitle = document.title;
-      document.title = I.tr(ntitle) || ntitle;
+      document.title = (AUTO ? I.tr(ntitle) : I.trSafe(ntitle)) || ntitle;
       walk(document.body);
       if (!obs) {
         obs = new MutationObserver(ms => {
@@ -220,17 +246,16 @@
     };
     document.head.appendChild(sc);
   }
-  if (AUTO) {
-    for (const f of ['alert', 'confirm', 'prompt']) {
-      const o = window[f].bind(window);
-      window[f] = (msg, ...rest) => o(I.lang === 'en' && msg != null ? (I.tr(String(msg)) ?? msg) : msg, ...rest);
-    }
-    I.onchange(autoApply);
-    document.addEventListener('DOMContentLoaded', () => {
-      placeSwitcher();
-      autoApply();
-    });
+  // alle pagina's: data-auto vertaalt alles, de andere pagina's alleen tekst die er Nederlands uitziet (I18N.trSafe)
+  for (const f of ['alert', 'confirm', 'prompt']) {
+    const o = window[f].bind(window);
+    window[f] = (msg, ...rest) => o(I.lang === 'en' && msg != null ? ((AUTO ? I.tr(String(msg)) : I.trSafe(String(msg))) ?? msg) : msg, ...rest);
   }
+  I.onchange(autoApply);
+  document.addEventListener('DOMContentLoaded', () => {
+    if (AUTO) placeSwitcher();
+    autoApply();
+  });
   window.I18N = I;
   const st = document.createElement('style');
   st.textContent = '.i18n-sw{display:inline-flex;gap:2px}.i18n-sw button{padding:3px 8px;font-size:12px}.i18n-float{position:absolute;top:8px;right:10px;z-index:9999;background:rgba(20,20,24,.85);border-radius:6px;padding:3px;display:flex;flex-direction:row-reverse;align-items:center;gap:6px}.i18n-ver{font-size:10px;opacity:.55;padding:0 3px;white-space:nowrap}.i18n-sw button.on{background:var(--ac,#ff7a3c);color:#1a1010;border-color:var(--ac,#ff7a3c);font-weight:700}'

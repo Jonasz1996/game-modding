@@ -119,6 +119,16 @@ def manifest_add(raw: bytes, entries):
     return (b"\xef\xbb\xbf" + new if bom else new), added, changed
 
 
+def manifest_paths(raw: bytes, wanted):
+    """Paden (zoals ze letterlijk in het manifest staan) van de regels waarvan het pad in `wanted` (kleine letters) zit."""
+    out = []
+    for line in raw.decode("utf-8-sig", "replace").splitlines():
+        m = re.search(r'path="([^"]+)"', line)
+        if m and m.group(1).lower() in wanted and m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
 def manifest_drop(raw: bytes, paths):
     """Alleen de eigen regels (deze paden) weghalen."""
     bom = raw.startswith(b"\xef\xbb\xbf")
@@ -387,11 +397,36 @@ def register(app, C):
                 if src in {x["src"] for x in seasons} | {SHEET_SRC, CHEVRON_SRC}}
         meta_of = tex("staged_meta")
         zips_ = load_state().get("zips", {})
+        # restanten = wat de game kan laden zonder dat ModLab het bijhoudt: losse tegels (of een lege tegelmap),
+        # een kaart-zip die nergens geregistreerd staat, of een manifestregel zonder zip
+        tzips = C.textures_installed_zips() if getattr(C, "textures_installed_zips", None) else {}
+        try:
+            lf, ld, lp = leftovers(f, [x["season"] for x in seasons])
+            left = set()
+            for s in SEASONS:
+                src = season_src(s)
+                has_zip = any(x["season"] == s and x["kind"] == "zip" for x in lf)
+                line = any(f"map_brio_{s.lower()}.zip" in p.lower() for p in lp)
+                if any(x["season"] == s and x["kind"] == "loose" for x in lf) and not inst.get(src):
+                    left.add(s)
+                if any(d.lower().endswith(f"map_brio_{s.lower()}") for d in ld) and not inst.get(src):
+                    left.add(s)
+                if has_zip and src not in zips_ and src not in tzips:
+                    left.add(s)
+                if line and not has_zip:
+                    left.add(s)
+            left = sorted(left)
+        except Exception:
+            left = []
         parts = {
             "map": {"staged": [x["season"] for x in seasons if meta_of(x["src"])],
-                    "installed": [x["season"] for x in seasons if inst.get(x["src"]) or x["src"] in zips_],
-                    "installed_as": {x["season"]: ("zip" if x["src"] in zips_ else "loose")
-                                     for x in seasons if inst.get(x["src"]) or x["src"] in zips_}},
+                    "installed": [x["season"] for x in seasons
+                                  if inst.get(x["src"]) or x["src"] in zips_ or x["src"] in tzips],
+                    "installed_as": {x["season"]: (("test-" + zips_[x["src"]]["test"]) if zips_.get(x["src"], {}).get("test")
+                                                     else "zip" if (x["src"] in zips_ or x["src"] in tzips) else "loose")
+                                     for x in seasons if inst.get(x["src"]) or x["src"] in zips_ or x["src"] in tzips},
+                    # kaartbestanden in mediapc (of manifestregels), ook als ModLab ze niet bijhoudt
+                    "leftovers": left},
             "marker": {"staged": SHEET_MEMBER in meta_of(SHEET_SRC),
                        "installed": SHEET_MEMBER in inst.get(SHEET_SRC, {})},
         }
@@ -582,13 +617,35 @@ def register(app, C):
         if f.size(rel) != len(data):
             raise HTTPException(502, f"controle mislukt: {rel} heeft na het schrijven een andere grootte")
 
-    def install_zip(srcs, dry):
-        """Kaart als volledige zip in mediapc + regel in zipmanifest.user.xml (zie de uitleg bovenaan)."""
+    def reencoded_tiles(orig: bytes):
+        """Test 'opnieuw gecodeerd': elke tegel uit de originele zip gedecodeerd en ongewijzigd opnieuw gecodeerd,
+        precies zoals 'Klaarzetten' dat doet, maar zonder stijl."""
+        import zipfile
+        out = {}
+        with zipfile.ZipFile(io.BytesIO(orig)) as z:
+            for name in z.namelist():
+                if not name.lower().endswith(".swatchbin"):
+                    continue
+                d = z.read(name)
+                try:
+                    info = T.parse(d)
+                    if info.get("editable"):
+                        out[name] = T.rebuild(d, T.decode(d, info), info)
+                except Exception:
+                    continue
+        return out
+
+    def install_zip(srcs, dry, test=None):
+        """Kaart als volledige zip in mediapc + regel in zipmanifest.user.xml (zie de uitleg bovenaan).
+        test: None = klaargezette tegels; 'original' = originele tegels byte voor byte (test van zip + manifest +
+        loader); 'reencode' = originele tegels opnieuw gecodeerd zonder stijl (test van de texture-encoder)."""
+        if test not in (None, "original", "reencode"):
+            raise HTTPException(400, "test moet 'original' of 'reencode' zijn")
         f = fs()
         inst = tex("installed")()
         plan = []
         for src in srcs:
-            tiles_ = staged_tiles(src)
+            tiles_ = staged_tiles(src) if not test else {"test": True}
             if not tiles_:
                 continue
             tgt = zip_target(src)
@@ -617,7 +674,11 @@ def register(app, C):
         bid = C.backup_to_game(rels, f"kaart als zip ({len(plan)} seizoen(en))")["id"]
         built, ents = [], []
         for p in plan:
-            data = build_zip(original_zip(f, p["src"]), staged_tiles(p["src"]))
+            orig = original_zip(f, p["src"])
+            repl = {} if test == "original" else reencoded_tiles(orig) if test == "reencode" else staged_tiles(p["src"])
+            if test:
+                p["tiles"] = len(repl)
+            data = build_zip(orig, repl)
             ents.append(manifest_entry(data, p["target"]))
             built.append((p, data))
         raw = f.read_bytes(mreal)       # vers gelezen, vlak voor het schrijven
@@ -628,7 +689,7 @@ def register(app, C):
         for (p, data), (path, _) in zip(built, ents):
             write_file(f, p["target"], data)
             zst[p["src"]] = {"target": p["target"], "manifest_path": path, "size": len(data), "backup": bid,
-                             "installed": time.time()}
+                             "installed": time.time(), **({"test": test} if test else {})}
             save_state(st)
         if added or changed:
             write_file(f, mreal, new)
@@ -637,11 +698,18 @@ def register(app, C):
             if inst.get(p["src"]):
                 loose.append(tex("uninstall")({"src": p["src"], "dry_run": False}))
         n_loose = sum(len(r.get("files", [])) for r in loose)
+        # losse tegels die ModLab niet (meer) bijhield: die laadt de game vóór de zip (= zwarte kaart)
+        extra = clean_leftovers(f, [s for s in SEASONS if season_src(s) in {p["src"] for p in plan}], loose_only=True)
         log = [f"back-up (game-pc): {bid}"] + [f"geschreven: {p['target']} ({len(d) / 1e6:.1f} MB, {p['tiles']} tegels)"
                                                 for p, d in built]
+        if test:
+            log.append({"original": "TEST 1: originele tegels ongewijzigd. Start de game en kijk naar de kaart.",
+                        "reencode": "TEST 2: originele tegels opnieuw gecodeerd, zonder stijl. Start de game en kijk "
+                                    "naar de kaart."}[test])
         log.append(f"{MANIFEST}: {added} regel(s) toegevoegd, {changed} bijgewerkt")
         if n_loose:
             log.append(f"{n_loose} losse tegel(s) van de vorige installatie weggehaald")
+        log += extra
         return {**out, "backup": bid, "backups": [bid], "manifest_added": added, "manifest_changed": changed,
                 "loose_removed": n_loose, "results": [{"files": out["results"][0]["files"], "log": log}]}
 
@@ -670,6 +738,104 @@ def register(app, C):
         return {**out, "backup": bid, "log": [f"back-up (game-pc): {bid}"] + [f"verwijderd: {z['target']}" for _, z in todo]
                 + [f"{MANIFEST}: eigen regel(s) weggehaald"]}
 
+    # ------------------------------------------------------------------ restanten (los van wat ModLab bijhoudt)
+    # Na 'Uit' bleef de kaart in de game zwart (15-12-2026): 'Uit' haalde alleen weg wat in de eigen state stond.
+    # Losse tegels van eerdere pogingen (of een lege Map_Brio_<seizoen>-map), een kaart-zip die via FH6 Textures
+    # gezet was en manifestregels die naar een verdwenen zip wijzen bleven staan, en die laadt de game nog.
+    # Daarom kijkt 'Uit' nu ook rechtstreeks in mediapc en haalt alles van de kaart weg (met back-up).
+    def leftovers(f, seasons):
+        """-> (bestanden, lege mappen, manifest-paden) van de kaart in mediapc voor deze seizoenen."""
+        files, dirs = [], []
+        for s in seasons:
+            tgt = zip_target(season_src(s))
+            z = f.find(tgt)
+            if z:
+                files.append({"target": z, "kind": "zip", "season": s, "size": f.size(z) or 0, "action": "remove"})
+            d = f.find(tgt[:-len(".zip")])
+            if d:
+                try:
+                    found = G.walk(f, d)
+                except Exception:
+                    found = None              # geen map (of onleesbaar): dan als los bestand behandelen
+                if found is None:
+                    files.append({"target": d, "kind": "loose", "season": s, "size": f.size(d) or 0, "action": "remove"})
+                else:
+                    files += [{"target": r, "kind": "loose", "season": s, "size": n, "action": "remove"} for r, n in found]
+                    dirs.append(d)
+        paths = []
+        m = f.find(MANIFEST)
+        if m:
+            wanted = {("game:\\" + zip_target(season_src(s)).replace("/", "\\")).lower() for s in seasons}
+            paths = manifest_paths(f.read_bytes(m), wanted)
+        return files, dirs, paths
+
+    def remove_empty_dirs(f, rel):
+        """Lege mappen onder rel (en rel zelf) weghalen, diepste eerst; mappen met inhoud blijven staan."""
+        real = f.find(rel)
+        if not real:
+            return 0
+        n = 0
+        for e in f.listdir(real):
+            if e.is_dir:
+                n += remove_empty_dirs(f, f"{real}/{e.name}")
+        if f.listdir(real):
+            return n
+        if G.is_smb(f):
+            f._smb().rmdir(f._unc(real), **f._kw())
+        else:
+            f._p(real).rmdir()
+        return n + 1
+
+    def clean_leftovers(f, seasons, keep=(), loose_only=False):
+        """Alles van de kaart uit mediapc halen (behalve `keep`: zips die net als origineel van iemand anders zijn
+        teruggezet). loose_only: alleen losse tegels en tegelmappen (bij installeren als zip). Met back-up.
+        -> log-regels (leeg als er niets was)."""
+        keep = {k.lower() for k in keep}
+        files, dirs, paths = leftovers(f, seasons)
+        if loose_only:
+            files, paths = [x for x in files if x["kind"] == "loose"], []
+        files = [x for x in files if x["target"].lower() not in keep]
+        kept = {("game:\\" + k.replace("/", "\\")).lower() for k in keep}
+        paths = [p for p in paths if p.lower() not in kept]
+        if not (files or dirs or paths):
+            return []
+        G.refuse_if_running(f)
+        if not getattr(C, "backup_to_game", None):
+            raise HTTPException(503, "Back-up alles is niet geladen: ModLab verwijdert niets zonder back-up")
+        mreal = f.find(MANIFEST)
+        rels = [x["target"] for x in files] + ([MANIFEST] if (mreal and paths) else [])
+        log = []
+        if rels:
+            bid = C.backup_to_game(rels, f"kaart opgeruimd ({len(files)} bestand(en) in mediapc)")["id"]
+            log.append(f"back-up (game-pc): {bid}")
+        if paths and mreal:
+            raw = f.read_bytes(mreal)
+            new = manifest_drop(raw, paths)
+            if new != raw:
+                write_file(f, mreal, new)
+            log.append(f"{MANIFEST}: {len(paths)} kaartregel(s) weggehaald")
+        for x in files:
+            f.remove(x["target"])
+        nz = sum(1 for x in files if x["kind"] == "zip")
+        if nz:
+            log.append(f"{nz} kaart-zip(s) uit mediapc weggehaald")
+        if len(files) - nz:
+            log.append(f"{len(files) - nz} losse tegel(s) weggehaald die ModLab niet (meer) bijhield")
+        nd = sum(remove_empty_dirs(f, d) for d in dirs)
+        if nd:
+            log.append(f"{nd} lege kaartmap(pen) weggehaald")
+        if loose_only:
+            return log
+        st = load_state()
+        for s in seasons:
+            st.get("zips", {}).pop(season_src(s), None)
+        save_state(st)
+        forget = getattr(C, "textures_forget", None)
+        if forget:
+            for s in seasons:
+                forget(season_src(s))
+        return log
+
     @app.post("/api/map/install")
     def install(body: dict):
         """dry_run (standaard): plan. Kaart: als volledige zip (mode 'zip', standaard) of losse tegels ('loose').
@@ -677,7 +843,7 @@ def register(app, C):
         what = str(body.get("what") or "map")
         dry = bool(body.get("dry_run", True))
         if what == "map" and str(body.get("mode") or "zip") == "zip":
-            return install_zip(srcs_for(what, body.get("seasons")), dry)
+            return install_zip(srcs_for(what, body.get("seasons")), dry, body.get("test") or None)
         meta_of = tex("staged_meta")
         srcs = [s for s in srcs_for(what, body.get("seasons")) if meta_of(s)]
         if not srcs:
@@ -719,15 +885,38 @@ def register(app, C):
     def uninstall(body: dict):
         what = str(body.get("what") or "map")
         dry = bool(body.get("dry_run", True))
-        zip_res = uninstall_zip(srcs_for(what, body.get("seasons")), dry) if what == "map" else None
+        all_srcs = srcs_for(what, body.get("seasons"))
+        zip_res = uninstall_zip(all_srcs, dry) if what == "map" else None
         inst = tex("installed")()
-        srcs = [s for s in srcs_for(what, body.get("seasons")) if inst.get(s)]
+        # een kaart-zip die via de FH6 Textures-pagina gezet is, staat niet in installed() maar in installed_zips()
+        tzips = C.textures_installed_zips() if (what == "map" and getattr(C, "textures_installed_zips", None)) else {}
+        srcs = [s for s in all_srcs if inst.get(s) or s in tzips]
         if what == "marker":
             srcs = [s for s in srcs if SHEET_MEMBER in inst.get(s, {})]
         out = [tex("uninstall")({"src": s, "dry_run": dry, **({"paths": [SHEET_MEMBER]} if what == "marker" else {})})
                for s in srcs]
         if zip_res and zip_res["files"]:
             out = [zip_res] + out
+        if what == "map":
+            f = fs()
+            seasons = [s for s in SEASONS if season_src(s) in all_srcs]
+            if dry:
+                # restanten die hierboven nog niet in het plan staan, zodat de bevestiging ze ook toont
+                files, dirs, paths = leftovers(f, seasons)
+                seen = {x.get("target", "").lower() for r in out for x in r.get("files", [])}
+                extra = [x for x in files if x["target"].lower() not in seen]
+                extra += [{"target": d + "/", "kind": "dir", "size": 0, "action": "remove"} for d in dirs
+                          if not any(x["target"].lower().startswith(d.lower() + "/") for x in files)]
+                if paths and not any(x["kind"] == "zip" for x in files):
+                    extra.append({"target": f"{MANIFEST} ({len(paths)} kaartregel(s) zonder zip)", "kind": "manifest",
+                                  "size": 0, "action": "edit"})
+                if extra:
+                    out.append({"files": extra, "leftovers": True})
+            else:
+                keep = [x["target"] for r in out for x in r.get("files", []) if x.get("action") == "restore"]
+                log = clean_leftovers(f, seasons, keep)
+                if log:
+                    out.append({"files": [], "log": log, "leftovers": True})
         return {"what": what, "dry_run": dry, "results": out, "zip": zip_res,
                 "game_running": (zip_res or {}).get("game_running")}
 
