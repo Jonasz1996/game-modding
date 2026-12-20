@@ -125,6 +125,15 @@ ModLab sends its own security headers, so a standalone installation without NPM 
 A header the proxy already set is left alone. `MODLAB_CSP` replaces the CSP; `MODLAB_SECURITY_HEADERS=0` turns them
 all off. TLS/HSTS belongs to the proxy, not to ModLab.
 
+**Requests from other sites (CSRF).** Behind Authentik the browser also sends the login cookie when a page on another
+site posts a form to ModLab. ModLab therefore refuses every writing request (POST, PUT, DELETE) that a browser marks as
+coming from another site (`Sec-Fetch-Site: cross-site` or `same-site`, or an `Origin` that is not the ModLab host).
+ModLab's own pages, `curl`, scripts and the AI worker keep working. `MODLAB_ALLOWED_ORIGINS` (comma-separated, for
+example `https://tools.example.com`) allows extra origins; `MODLAB_CSRF_CHECK=0` turns the check off.
+
+**Upload limit.** `/api/uploads` accepts files up to `MODLAB_MAX_UPLOAD_MB` (default 4096 MB); larger files get a 413
+and leave nothing behind on disk.
+
 ## Updating (your data stays)
 
 Your data (banks, jobs, recordings, settings, `modlab.db`) is in `./data` next to `compose.yaml`. That folder is

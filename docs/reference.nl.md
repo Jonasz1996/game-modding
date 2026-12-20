@@ -330,6 +330,16 @@ ModLab stuurt zelf security-headers mee, zodat ook een losse installatie zonder 
 Een header die de proxy al zette blijft staan. `MODLAB_CSP` vervangt de CSP; `MODLAB_SECURITY_HEADERS=0` zet ze
 allemaal uit. TLS/HSTS hoort bij de proxy, niet bij ModLab.
 
+**Verzoeken van andere sites (CSRF).** Achter Authentik stuurt de browser de login-cookie ook mee als een pagina op een
+andere site een formulier naar ModLab post. ModLab weigert daarom elk schrijvend verzoek (POST, PUT, DELETE) dat een
+browser markeert als afkomstig van een andere site (`Sec-Fetch-Site: cross-site` of `same-site`, of een `Origin` die niet
+de ModLab-host is). De pagina's van ModLab zelf, `curl`, scripts en de AI-worker blijven werken.
+`MODLAB_ALLOWED_ORIGINS` (komma's, bv. `https://tools.example.com`) staat extra origins toe; `MODLAB_CSRF_CHECK=0` zet
+de controle uit.
+
+**Uploadlimiet.** `/api/uploads` neemt bestanden tot `MODLAB_MAX_UPLOAD_MB` (standaard 4096 MB); grotere krijgen een 413
+en laten niets achter op schijf.
+
 ## Bijwerken (data blijft staan)
 
 Je data (banks, jobs, opnames, instellingen, `modlab.db`) staat in `./data` naast `compose.yaml`. Die map

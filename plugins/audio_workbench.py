@@ -830,14 +830,16 @@ def register(app, C):
         except Exception as e:  # mag het opstarten nooit blokkeren
             print(f"[audio_workbench] automatisch samenvoegen mislukt: {e}")
 
-    threading.Thread(target=auto_dedupe, name="bank-dedupe", daemon=True).start()
-
     def load_aliases():
         try:
             a = json.loads(ALIASES.read_text())
             return {str(k): str(v) for k, v in a.items()} if isinstance(a, dict) else {}
         except (OSError, ValueError):
             return {}
+
+    # pas starten als load_aliases bestaat: anders faalde het samenvoegen ná het weghalen van de dubbels
+    # (NameError), en kregen de oude id's geen alias (controleronde 20-12)
+    threading.Thread(target=auto_dedupe, name="bank-dedupe", daemon=True).start()
 
     @app.get("/api/workbench/banks/{bid}")
     def wb_bank(bid: str):
