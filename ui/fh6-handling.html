@@ -246,7 +246,7 @@ async function loadAnalysis(){try{const sel=$('telCarSel').value;const d=await a
   <tr><td>bocht-samples</td><td>${s.corner_samples.entry}</td><td>${s.corner_samples.mid}</td><td>${s.corner_samples.exit}</td></tr></table>
   <div class="muted" style="margin-top:6px">wielspin ${p(s.wheelspin)} · blokkeren voor ${p(s.lockup_front)} / achter ${p(s.lockup_rear)} · doorslaan voor ${p(s.bottoming_front)} / achter ${p(s.bottoming_rear)} · in de lucht ${p(s.airborne)} · topsnelheid ${s.top_speed_kmh} km/u · max ${s.max_power_kw} kW${s.tire_temp_avg_c?' · banden gem. '+s.tire_temp_avg_c.join(' / ')+' °C':''}</div>`;
  $('telAdvice').innerHTML='<h3>Advies voor het tuningmenu</h3>'+s.advice.map(t=>`<div class="tip"><b>${esc(t.title)}</b><br><small>${esc(t.why)}</small>${t.steps.length?'<ul>'+t.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':''}</div>`).join('');
- const r=await api('/api/handling/telemetry/recordings');$('telRecs').innerHTML=r.length?r.map(x=>`<a href="/api/handling/telemetry/recordings/${x.name}">${x.name}</a> <small>${Math.round(x.size/1024)} kB</small>`).join('<br>'):'geen';
+ const r=await api('/api/handling/telemetry/recordings');$('telRecs').innerHTML=r.length?r.map(x=>`<a href="/api/handling/telemetry/recordings/${encodeURIComponent(x.name)}">${esc(x.name)}</a> <small>${Math.round(x.size/1024)} kB</small>`).join('<br>'):'geen';
 }catch(e){$('telSummary').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}
 async function telReset(){await post('/api/handling/telemetry/reset',{});loadAnalysis()}
 async function toggleRec(){await post('/api/handling/telemetry/record',{on:!recOn});telTick();loadAnalysis()}

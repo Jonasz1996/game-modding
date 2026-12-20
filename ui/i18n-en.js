@@ -2506,5 +2506,6 @@ I18N.phrases({
 "Zwaarte van het stuur bij stilstand": "Steering weight when standing still",
 "Zwaartepunt van het spectrum gaat in de build van": "Spectral centroid goes in the build from",
 "back-up (game-pc)": "backup (game PC)",
-"# bijgewerkt": "# updated"
+"# bijgewerkt": "# updated",
+"Geweigerd: verzoek van een andere site (CSRF-bescherming)": "Refused: request from another site (CSRF protection)"
 });

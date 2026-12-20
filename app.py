@@ -41,6 +41,8 @@ from plugins import fh6_fxsounds, fh6_fxvalues  # noqa: E402
 from plugins import fh6_audiosim  # noqa: E402
 
 SAFE = re.compile(r"[^A-Za-z0-9._-]")
+# Controleronde 20-12: bovengrens voor /api/uploads (opnames, video's, game-zips); standaard 4 GB
+MAX_UPLOAD = int(float(os.environ.get("MODLAB_MAX_UPLOAD_MB", "4096")) * (1 << 20))
 
 
 class Ctx:
@@ -89,10 +91,13 @@ class Ctx:
         size = f.stat().st_size
         rng = request.headers.get("range", "")
         if rng.startswith("bytes="):
-            a, _, b = rng[6:].partition("-")
-            start = int(a) if a.isdigit() else 0
-            end = min(int(b) if b.isdigit() else size - 1, size - 1)
-            if start > end:
+            a, _, b = rng[6:].split(",")[0].strip().partition("-")
+            if not a and b.isdigit():           # 'bytes=-500' = de laatste 500 bytes (RFC 9110), niet de eerste
+                start, end = max(size - int(b), 0), size - 1
+            else:
+                start = int(a) if a.isdigit() else 0
+                end = min(int(b) if b.isdigit() else size - 1, size - 1)
+            if start > end or size == 0:
                 raise HTTPException(416, "range")
             n = end - start + 1
 
@@ -204,6 +209,53 @@ class SecurityHeaders:
         await self.app(scope, receive, send_h)
 
 
+class CrossSiteGuard:
+    """Controleronde 20-12: geen schrijvende verzoeken vanaf een andere site (CSRF). Achter Authentik stuurt de browser
+    de login-cookie ook mee als een vreemde pagina een formulier naar ModLab post; uploads (multipart) en POST's met
+    alleen query-parameters gingen dan gewoon door. De pagina's van ModLab zelf zijn altijd same-origin. Verzoeken
+    zonder Sec-Fetch-Site/Origin (curl, scripts, de AI-worker) blijven toegestaan.
+    MODLAB_ALLOWED_ORIGINS: extra toegestane origins (komma's), MODLAB_CSRF_CHECK=0 zet de controle uit."""
+    SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+    def __init__(self, app_):
+        self.app = app_
+        self.extra = {o.strip().rstrip("/").lower() for o in os.environ.get("MODLAB_ALLOWED_ORIGINS", "").split(",")
+                      if o.strip()}
+
+    def allowed(self, scope):
+        h = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        origin = h.get("origin", "").strip().rstrip("/").lower()
+        if origin and origin in self.extra:
+            return True
+        site = h.get("sec-fetch-site", "").lower()
+        if site in ("cross-site", "same-site"):
+            return False
+        if site in ("same-origin", "none"):
+            return True
+        if not origin:
+            return True
+        if origin == "null":
+            return False
+        from urllib.parse import urlparse
+        net = urlparse(origin).netloc
+        hosts = {h.get("host", "").lower()} | {x.strip().lower() for x in h.get("x-forwarded-host", "").split(",")}
+        return net in hosts
+
+    async def __call__(self, scope, receive, send):
+        if (scope["type"] == "http" and scope.get("method", "GET") not in self.SAFE_METHODS) or scope["type"] == "websocket":
+            if not self.allowed(scope):
+                if scope["type"] == "websocket":
+                    return await send({"type": "websocket.close", "code": 1008})
+                resp = JSONResponse({"detail": "Geweigerd: verzoek van een andere site (CSRF-bescherming)",
+                                     "detail_en": "Refused: request from another site (CSRF protection)"},
+                                    status_code=403)
+                return await resp(scope, receive, send)
+        return await self.app(scope, receive, send)
+
+
+if os.environ.get("MODLAB_CSRF_CHECK", "1") != "0":
+    app.add_middleware(CrossSiteGuard)
+# SecurityHeaders als laatste toegevoegd = buitenste laag: ook een 403 van de guard krijgt de headers
 if os.environ.get("MODLAB_SECURITY_HEADERS", "1") != "0":
     app.add_middleware(SecurityHeaders)
 
@@ -300,11 +352,19 @@ def plugins():
 
 @app.post("/api/uploads")
 async def upload(file: UploadFile = File(...)):
-    name = SAFE.sub("_", file.filename or "upload.bin")
+    name = SAFE.sub("_", file.filename or "upload.bin").lstrip(".") or "upload.bin"   # nooit '.' of '..'
     d = UPLOAD / uuid.uuid4().hex[:8]; d.mkdir(parents=True)
+    n = 0
     with (d / name).open("wb") as f:
         while chunk := await file.read(1 << 20):
+            n += len(chunk)
+            if n > MAX_UPLOAD:
+                break
             f.write(chunk)
+    if n > MAX_UPLOAD:
+        import shutil as _sh
+        _sh.rmtree(d, ignore_errors=True)
+        raise HTTPException(413, f"bestand groter dan {MAX_UPLOAD >> 20} MB (MODLAB_MAX_UPLOAD_MB)")
     return {"path": str(d / name), "name": name}
 
 

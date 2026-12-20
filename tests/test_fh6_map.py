@@ -219,7 +219,7 @@ def main():
     ob = data / "map" / "originals" / r["orig_backup"] / "media/UI/Textures/Data_Bound/Map_Brio_Summer.zip"
     check(ob.is_file() and ob.read_bytes() == orig_zip, "eerst back-up van de originele kaart-zip (op de server)")
     st = cl.get("/api/map/info").json()["parts"]
-    check(st["map"] == {"staged": ["Summer"], "installed": ["Summer"], "installed_as": {"Summer": "loose"}}, "status: kaart klaargezet en geïnstalleerd")
+    check(st["map"] == {"staged": ["Summer"], "installed": ["Summer"], "installed_as": {"Summer": "loose"}, "leftovers": []}, "status: kaart klaargezet en geïnstalleerd")
     t = T.parse((out / "2-1-3.swatchbin").read_bytes())
     check((t["width"], t["height"], t["format"], t["mips"]) == (S, S, "BC1", 1), "tegel: zelfde formaat (BC1, 1 mip)")
     check((game / "media/UI/Textures/Data_Bound/Map_Brio_Summer.zip").read_bytes() == orig_zip, "media/ onaangeroerd")

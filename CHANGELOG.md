@@ -4,7 +4,20 @@ All notable changes to ModLab are listed here. Versions follow [Semantic Version
 
 ## [Unreleased]
 
+### Security
+- ModLab refuses writing requests (POST, PUT, DELETE) that come from another website (CSRF). Behind Authentik the
+  browser sends the login cookie along, so a foreign page could post uploads or forms to ModLab. ModLab's own pages,
+  scripts and the AI worker are not affected. `MODLAB_ALLOWED_ORIGINS` and `MODLAB_CSRF_CHECK=0` are available.
+- `/api/uploads` has an upper limit (`MODLAB_MAX_UPLOAD_MB`, default 4096 MB) and never uses `.` or `..` as file name.
+- Old automod page: Freesound names, users and links (third-party text) were placed in the page as HTML. They are
+  now escaped, and only `http(s)` links are used. Also escaped: telemetry recording names and AI audio assignments.
+
 ### Fixed
+- Duplicate banks were not merged automatically at startup: the background task could start before a helper existed,
+  so it stopped after removing the duplicates and before writing the aliases for the old bank ids.
+- Audio streaming: a `Range: bytes=-N` request (the last N bytes, used by some players) returned the first N bytes.
+- FH6 Map: the map test was not updated for the new `leftovers` status field.
+- FH6 Map: the Dutch and English help text of *Find the problem* now say the same thing.
 - FH6 Map: the in-game map stayed black, even after switching back to *Original*. *Original* only removed what ModLab
   had recorded itself, so loose tiles from earlier attempts (or an empty `Map_Brio_<season>` folder), a map zip set
   from the Textures page and `zipmanifest.user.xml` lines pointing to a missing zip stayed behind, and the game kept

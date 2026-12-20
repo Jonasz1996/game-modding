@@ -274,7 +274,7 @@ async function auPlan(wait){try{$('auState').textContent=I18N.t('working');$('au
  const d=await api('/api/ai/audio/plan',J({description:$('auDesc').value,vehicle:$('auVeh').value,engine:$('auEng').value,wait}));
  started(d,'auState',j=>showAu(j.result))}catch(e){$('auState').innerHTML=`<span class="bad">${esc(e.message)}</span>`}}
 function showAu(r){$('auResult').style.display='block';$('auNotes').textContent=(r.car?r.car+': ':'')+I18N.pick(r.notes_nl,r.notes_en);$('auWarn').innerHTML=(r.warnings||[]).map(esc).join('<br>');
- $('auRows').innerHTML=r.assign.map(a=>`<tr><td>${a.part}</td><td>${a.role}</td><td>${esc(a.label)}</td><td>${esc(a.why)}</td></tr>`).join('')||`<tr><td colspan="4" class="muted">${I18N.t('noAssign')}</td></tr>`;
+ $('auRows').innerHTML=r.assign.map(a=>`<tr><td>${esc(a.part)}</td><td>${esc(a.role)}</td><td>${esc(a.label)}</td><td>${esc(a.why)}</td></tr>`).join('')||`<tr><td colspan="4" class="muted">${I18N.t('noAssign')}</td></tr>`;
  $('auMix').innerHTML=Object.entries(r.mix).map(([k,v])=>`<span style="margin-right:1.2rem">${I18N.t('mix_'+k)}: <b>${v}</b></span>`).join('');
  const q=[...r.queries.youtube.map(x=>['youtube',x]),...r.queries.freesound.map(x=>['freesound',x])];
  $('auQ').innerHTML=q.map(([k,x])=>`<div class="row"><span class="muted">${k}</span> <code>${esc(x)}</code> <button data-k="${k}" data-q="${esc(x)}">${I18N.t('search')}</button></div>`).join('')||`<small class="muted">${I18N.t('none')}</small>`;

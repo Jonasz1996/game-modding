@@ -163,11 +163,16 @@ async function search(){
   if(!r.ok){say('✗ '+(j.detail||'fout'));return}
   say(`${j.count} kandidaten`);
   $('res').innerHTML='<table><thead><tr><th>score</th><th>naam</th><th>duur</th><th>Hz</th><th>lic.</th><th>door</th><th>▶</th><th>gebruik</th></tr></thead><tbody>'+
-    j.results.map(x=>`<tr><td>${x.score}</td><td><a href="${x.url}" target="_blank">${x.name}</a></td><td>${x.dur}s</td>
-    <td>${x.sr}</td><td>${x.license}</td><td>${x.user}</td>
-    <td><button onclick="prev('${x.preview}')">▶</button></td>
-    <td><button class="pri" onclick='useFreesound(${JSON.stringify(x).replace(/'/g,"&#39;")})'>→ bron</button></td></tr>`).join('')+'</tbody></table>';
+    j.results.map((x,i)=>`<tr><td>${esc(x.score)}</td><td><a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">${esc(x.name)}</a></td><td>${esc(x.dur)}s</td>
+    <td>${esc(x.sr)}</td><td>${esc(x.license)}</td><td>${esc(x.user)}</td>
+    <td><button onclick="prev(FS[${i}].preview)">▶</button></td>
+    <td><button class="pri" onclick="useFreesound(FS[${i}])">→ bron</button></td></tr>`).join('')+'</tbody></table>';
+  FS=j.results;
 }
+// Freesound-namen en -gebruikers zijn tekst van derden: altijd escapen, links alleen http(s) (controleronde 20-12)
+let FS=[];
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function safeUrl(u){return /^https?:\/\//i.test(String(u||''))?u:'#'}
 function prev(u){au.pause();au.src=u;au.play().catch(()=>{})}
 async function useFreesound(x){
   say('preview ophalen…');
@@ -189,7 +194,7 @@ async function loadSource(path, label){
   SRC=path;
   const info=await responseJson(await fetch('/api/audio/info?path='+encodeURIComponent(path)));
   DUR=info.dur; WAVE=info.waveform;
-  $('srcInfo').innerHTML=`<span class="ok">✓</span> ${label} — ${DUR.toFixed(1)}s`;
+  $('srcInfo').innerHTML=`<span class="ok">✓</span> ${esc(label)} — ${DUR.toFixed(1)}s`;
   $('ttot').textContent=DUR.toFixed(2)+'s';
   $('splitter').style.display='';
   buildSegTable();syncInputs();
@@ -430,7 +435,7 @@ async function poll(){
   const j=await responseJson(await fetch('/api/jobs/'+jid));
   $('stat').innerHTML=`<span style="color:${j.status==='done'?'#6cc24a':j.status==='failed'?'#ff5d5d':'#ffc04d'}">${j.status}</span> (exit ${j.exit_code})`;
   $('log').textContent=j.log||'(leeg)';
-  $('files').innerHTML=j.artifacts.map(a=>`<div><a href="/api/jobs/${jid}/file?path=${encodeURIComponent(a)}">${a}</a></div>`).join('');
+  $('files').innerHTML=j.artifacts.map(a=>`<div><a href="/api/jobs/${jid}/file?path=${encodeURIComponent(a)}">${esc(a)}</a></div>`).join('');
   clearTimeout(timer);
   if(j.status==='queued'||j.status==='running') timer=setTimeout(poll,1500);
 }
