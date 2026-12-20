@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> **Archief.** De ontwikkeling van ModLab is op 20-12-2026 verhuisd naar [jbogaert-labs/modlab](https://github.com/jbogaert-labs/modlab). Deze repo wordt niet meer bijgewerkt; issues en pull requests graag daar.
+
 <p align="center">
   <img src="docs/assets/logo.svg" alt="ModLab" width="96">
 </p>
